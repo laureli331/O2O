@@ -1,0 +1,99 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.resolve(__dirname, '..');
+
+function readJson(relativePath) {
+  return JSON.parse(fs.readFileSync(path.join(root, relativePath), 'utf8'));
+}
+
+test('F09 physical mapping stays source-backed and leaves physical decisions open', () => {
+  const mapping = readJson('docs/sp08-f09-address-book-physical-mapping-20261110.json');
+  const markdown = fs.readFileSync(
+    path.join(root, 'docs', 'sp08-f09-address-book-physical-mapping-20261110.md'),
+    'utf8',
+  );
+  const prd = fs.readFileSync(path.join(root, 'docs', 'prd.md'), 'utf8');
+  const sharedContract = fs.readFileSync(
+    path.join(root, 'packages', 'shared', 'src', 'contracts', 'private-address-book.ts'),
+    'utf8',
+  );
+  const ownership = readJson('docs/sp08-object-ownership-map-20261105.json');
+  const ownershipGroup = ownership.fieldGroups.find((group) => group.prdFieldId === 'F09');
+
+  assert.equal(mapping.taskId, 'SP08');
+  assert.equal(mapping.featureId, 'F09');
+  assert.equal(mapping.productAcceptancePassed, false);
+  assert.equal(mapping.cloudMutationsPerformed, false);
+  assert.equal(mapping.physicalDesignSelected, false);
+  assert.equal(mapping.runtimeVerified, false);
+  assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
+    'contact',
+    'phone',
+    'community',
+    'detailAddress',
+    'remark',
+  ]);
+  assert.deepEqual(mapping.fields.map((field) => field.requirement), [
+    '必填；去首尾空白后 1–20 个 Unicode 码点',
+    '必填；11 位 ASCII 数字',
+    '必填；去首尾空白后非空；PRD 未给最大长度或允许值目录',
+    '必填；去首尾空白后 1–200 个 Unicode 码点',
+    '选填；0–100 个 Unicode 码点；shared draft parser 将缺省备注规范为空字符串',
+  ]);
+  assert.match(prd, /\| F09 \|[^\r\n]*联系人1—20、联系电话11位数字、村\/社区、详细地址1—200必填；备注0—100选填；默认地址最多1个/);
+  assert.match(sharedContract, /contact: \{ minimumCodePoints: 1, maximumCodePoints: 20 \}/);
+  assert.match(sharedContract, /detailAddress: \{ minimumCodePoints: 1, maximumCodePoints: 200 \}/);
+  assert.match(sharedContract, /remark: \{ minimumCodePoints: 0, maximumCodePoints: 100 \}/);
+  assert.match(sharedContract, /!\/\^\[0-9\]\{11\}\$\//);
+  assert.ok(mapping.fields.every((field) => (
+    field.physicalFieldName === null && field.physicalType === null
+  )));
+  assert.equal(mapping.logicalOwner.module, ownershipGroup.ownerModule);
+  assert.equal(mapping.logicalOwner.task, ownershipGroup.ownerTask);
+  assert.equal(mapping.logicalOwner.physicalOwnerField, null);
+  assert.equal(mapping.logicalOwner.trustedIdentitySource, null);
+  assert.deepEqual(mapping.taskSnapshot.fields, ['contact', 'phone', 'community', 'detailAddress']);
+  assert.equal(mapping.taskSnapshot.addressBookRemarkIncluded, false);
+  assert.ok(mapping.logicalOperations.every((accessPath) => (
+    accessPath.interfaceName === null
+    && accessPath.databaseMethod === null
+    && accessPath.indexes.length === 0
+  )));
+  assert.deepEqual(mapping.physicalDesign.collectionNames, []);
+  assert.deepEqual(mapping.physicalDesign.indexes, []);
+
+  const unresolvedIds = mapping.unresolved.map((item) => item.id);
+  for (const requiredId of [
+    'collection-and-physical-field-layout',
+    'owner-identity-and-access-enforcement',
+    'query-paths-and-indexes',
+    'persisted-version-source-and-transition',
+    'default-pointer-uniqueness-and-concurrency',
+    'delete-cleanup-and-snapshot-retention',
+    'e03-retention-and-erasure',
+    'community-allowlist',
+    'phone-control-verification',
+    'transaction-and-idempotency-integration',
+  ]) {
+    assert.ok(unresolvedIds.includes(requiredId), `missing unresolved item: ${requiredId}`);
+  }
+
+  for (const marker of [
+    '物理字段名、类型、集合及索引均未选定',
+    'expectedVersion',
+    '仅本人管理',
+    '四字段任务快照',
+    'E03',
+    '未证明',
+  ]) {
+    assert.ok(markdown.includes(marker), `Markdown missing scope marker: ${marker}`);
+  }
+  assert.ok(mapping.sources.some((source) => source.path === 'docs/prd.md'));
+  assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-object-ownership-map-20261105.json'));
+  assert.ok(mapping.sources.some((source) => source.path === 'packages/shared/src/contracts/private-address-book.ts'));
+});
