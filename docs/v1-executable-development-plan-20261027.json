@@ -3363,7 +3363,8 @@
         "E06"
       ],
       "features": [],
-      "status": "planned",
+      "status": "in-progress",
+      "progressSummary": "已有本地逻辑实现；物理数据库映射尚未完成；真实 CloudBase 运行时尚未验证；产品验收尚未通过。",
       "productAcceptancePassed": false,
       "qualityContract": {
         "document": "docs/v1-quality-acceptance-20261027.md",

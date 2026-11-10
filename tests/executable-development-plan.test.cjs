@@ -23,6 +23,23 @@ function validate(p){
 }
 test('executable plan covers all first-release modules and all 60 legacy references with a gated acyclic task graph',()=>a.equal(validate(load()),true));
 test('human plan and structured 36 delivery cards agree on work, dependencies and acceptance',()=>{const p=load(),s=read(p.document);for(const t of p.tasks){const start=s.indexOf('### '+t.id+' '+t.title);a(start>=0,t.id);const next=s.indexOf('\n### ',start+1),block=s.slice(start,next<0?s.indexOf('\n## 7.',start):next);a(block.includes(t.deliverable),t.id+' deliverable');for(const v of [...t.dependsOn,...t.steps,...t.acceptance])a(block.includes(v),t.id+' '+v);}for(const [,target]of s.matchAll(/\]\(([^)]+)\)/g))if(!/^https?:/.test(target))a(fs.existsSync(path.resolve(path.dirname(path.join(root,p.document)),target.split('#')[0])),target);a(s.indexOf('## 1. 验证方案')<s.indexOf('## 6. 36张'));});
+test('SP08 overall status stays synchronized without implying cloud or product acceptance',()=>{
+ const plan=load(),sp08=plan.tasks.find(task=>task.id==='SP08'),sp09=plan.tasks.find(task=>task.id==='SP09');
+ const progress=JSON.parse(read('docs/sp08-data-request-contract-progress-20261105.json'));
+ const markdown=read('docs/v1-executable-development-plan-20261027.md');
+ const start=markdown.indexOf('### SP08 '+sp08.title),next=markdown.indexOf('\n### ',start+1),section=markdown.slice(start,next);
+ a.equal(sp08.status,'in-progress');
+ a.equal(progress.status,'in-progress');
+ a.match(section,/状态：进行中/);
+ a.match(section,/已有本地逻辑实现/);
+ a.match(section,/物理数据库映射尚未完成/);
+ a.match(section,/真实 CloudBase 运行时尚未验证/);
+ a.equal(sp08.productAcceptancePassed,false);
+ a.equal(progress.productAcceptancePassed,false);
+ a.equal(progress.cloudMutationsPerformed,false);
+ a.equal(sp09.status,'planned');
+ a.deepEqual(sp09.dependsOn,['SP08']);
+});
 test('SP01 signoff evidence closes only its preparation card and preserves downstream gates',()=>{
  const signoff=JSON.parse(read('docs/sp01-task-signoff-20261104.json'));
  a.equal(signoff.task,'SP01');a.equal(signoff.decision.status,'complete');
