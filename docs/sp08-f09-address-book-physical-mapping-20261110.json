@@ -10,6 +10,27 @@
   "cloudMutationsPerformed": false,
   "physicalDesignSelected": false,
   "runtimeVerified": false,
+  "userDecisions": [
+    {
+      "id": "f09-owner-default-pointer",
+      "status": "candidate-selected",
+      "decision": "Represent the default address as one owner-scoped logical pointer whose value is null or one address ID.",
+      "physicalLocation": null,
+      "atomicityVerified": false
+    },
+    {
+      "id": "f09-address-version-lifecycle",
+      "status": "rule-selected",
+      "decision": "Create initializes version to 1; each successfully committed update increments it by exactly 1; delete must compare expectedVersion with the current persisted version before deletion and does not increment the deleted record.",
+      "physicalFieldName": null,
+      "atomicityVerified": false
+    },
+    {
+      "id": "f09-e03-retention",
+      "status": "deferred",
+      "decision": "Keep purposes, retention periods, deletion triggers, and legal retention basis unresolved under E03; do not process real address-book or task-snapshot data until confirmed."
+    }
+  ],
   "scope": [
     "map F09 source-backed logical fields to an explicitly unselected physical representation",
     "record owner-scoped access requirements without inventing endpoint or SDK method names",
@@ -135,7 +156,7 @@
     {
       "id": "resolve-default-address",
       "operations": ["read-default", "set-default", "clear-default", "delete-current-default"],
-      "accessRequirement": "逻辑默认指针为零或一个非空地址 ID；具体持久化位置及并发约束未决定",
+      "accessRequirement": "用户已选择 owner 级单指针候选，逻辑值为 null 或一个地址 ID；具体持久化位置与并发约束未决定",
       "interfaceName": null,
       "databaseMethod": null,
       "queryPredicate": null,
@@ -157,15 +178,18 @@
       "physicalIdMapping": null
     },
     "expectedVersion": {
-      "logicalRule": "update/delete 命令要求大于等于 1 的安全整数，并与调用方提供的当前版本投影精确比较",
+      "logicalRule": "update/delete 命令要求大于等于 1 的安全整数，并与当前持久版本精确比较；新地址版本为 1，每次成功提交的 update 命令递增 1；delete 在删除前核对 expectedVersion，不递增已删除记录",
       "persistedFieldName": null,
-      "initialValue": null,
-      "incrementRule": null,
+      "initialValue": 1,
+      "incrementRule": "Each successfully committed update command increments the persisted address version by exactly 1.",
+      "deleteRule": "Compare expectedVersion with the current persisted version before deletion; do not increment the deleted record.",
       "trustedReadPath": null
     },
     "makeDefault": {
-      "logicalRule": "表示保存命令的默认地址意图，不等同于已验证的数据库约束",
-      "persistedRepresentation": null
+      "logicalRule": "用户已选择 owner 级单指针候选；其逻辑值为 null 或一个默认地址 ID。该选择不等同于已验证的数据库约束。",
+      "persistedRepresentation": "owner-scoped single pointer candidate",
+      "physicalLocation": null,
+      "atomicityVerified": false
     },
     "operationKey": {
       "logicalRule": "由现有共享命令/幂等合同处理；本映射不决定物理幂等记录与地址写入的事务接线",
@@ -207,13 +231,13 @@
     },
     {
       "id": "persisted-version-source-and-transition",
-      "question": "版本字段存在哪里、如何初始化/递增，当前版本由哪个可信 owner-scoped 读取取得？",
-      "reason": "当前只定义命令的 expectedVersion 和纯比较；没有定义持久版本。"
+      "question": "持久版本字段放在哪里，以及当前版本如何通过可信 owner-scoped 读取并原子比较/更新？",
+      "reason": "版本生命周期已由用户确认，但物理字段、可信读取路径及原子条件写仍未选定或证明。"
     },
     {
       "id": "default-pointer-uniqueness-and-concurrency",
-      "question": "默认地址指针存在哪里，以及并发设置/取消/删除如何原子地维持最多一个默认地址？",
-      "reason": "shared 函数只表达逻辑转换，不证明存在性、归属、唯一性或事务。"
+      "question": "Owner 级单指针候选实际放在哪里，以及并发设置/取消/删除如何原子地维持它与地址记录一致？",
+      "reason": "存储位置与身份归属仍未选择；shared 函数只表达逻辑转换，当前没有原子性或并发证明。"
     },
     {
       "id": "delete-cleanup-and-snapshot-retention",
@@ -244,7 +268,7 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "确认每个 access path 未命名具体接口、SDK 方法或索引。",
-    "确认版本、默认唯一性、删除/清理及 E03 留存保持未决。",
+    "确认版本生命周期及 owner 级默认指针候选已记录，同时物理字段/位置、可信读取、并发原子性、删除/清理及 E03 留存仍保持未决。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],

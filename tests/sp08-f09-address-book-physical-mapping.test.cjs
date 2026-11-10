@@ -35,6 +35,23 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.cloudMutationsPerformed, false);
   assert.equal(mapping.physicalDesignSelected, false);
   assert.equal(mapping.runtimeVerified, false);
+  const defaultPointerDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-owner-default-pointer'
+  ));
+  const versionDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-address-version-lifecycle'
+  ));
+  const retentionDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-e03-retention'
+  ));
+  assert.equal(defaultPointerDecision.status, 'candidate-selected');
+  assert.equal(defaultPointerDecision.physicalLocation, null);
+  assert.equal(defaultPointerDecision.atomicityVerified, false);
+  assert.equal(versionDecision.status, 'rule-selected');
+  assert.equal(versionDecision.physicalFieldName, null);
+  assert.equal(versionDecision.atomicityVerified, false);
+  assert.equal(retentionDecision.status, 'deferred');
+  assert.match(retentionDecision.decision, /do not process real address-book or task-snapshot data/);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
     'contact',
     'phone',
@@ -78,6 +95,14 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   const snapshotRead = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-read-entry-for-task-snapshot');
   assert.deepEqual(versionRead.operations, ['update', 'delete']);
   assert.deepEqual(snapshotRead.operations, ['select-for-task-snapshot']);
+  assert.equal(mapping.commandSemantics.expectedVersion.initialValue, 1);
+  assert.match(mapping.commandSemantics.expectedVersion.incrementRule, /increments.*exactly 1/);
+  assert.match(mapping.commandSemantics.expectedVersion.deleteRule, /before deletion/);
+  assert.equal(mapping.commandSemantics.expectedVersion.persistedFieldName, null);
+  assert.equal(mapping.commandSemantics.expectedVersion.trustedReadPath, null);
+  assert.equal(mapping.commandSemantics.makeDefault.persistedRepresentation, 'owner-scoped single pointer candidate');
+  assert.equal(mapping.commandSemantics.makeDefault.physicalLocation, null);
+  assert.equal(mapping.commandSemantics.makeDefault.atomicityVerified, false);
   assert.deepEqual(mapping.physicalDesign.collectionNames, []);
   assert.deepEqual(mapping.physicalDesign.indexes, []);
 
@@ -102,6 +127,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     'expectedVersion',
     '仅本人管理',
     '四字段任务快照',
+    '用户已确认的策略候选',
+    '新建地址版本从 `1` 开始',
+    'Owner 级单指针候选',
     'E03',
     '未证明',
   ]) {
