@@ -1,2 +1,6 @@
 # Local tools, installers and verification artifacts are not project source.
 .local/
+node_modules/
+**/node_modules/
+apps/*/dist/
+apps/*/coverage/
