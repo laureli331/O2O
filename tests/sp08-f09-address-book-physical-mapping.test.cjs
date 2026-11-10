@@ -50,6 +50,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   const defaultConcurrencyDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-default-concurrency-conflict'
   ));
+  const pointerRevisionCandidate = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-default-pointer-revision-precondition'
+  ));
   assert.equal(defaultPointerDecision.status, 'candidate-selected');
   assert.equal(defaultPointerDecision.physicalLocation, null);
   assert.equal(defaultPointerDecision.atomicityVerified, false);
@@ -65,6 +68,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(defaultConcurrencyDecision.refreshRequired, true);
   assert.equal(defaultConcurrencyDecision.concurrencyMechanism, null);
   assert.equal(defaultConcurrencyDecision.atomicityVerified, false);
+  assert.equal(pointerRevisionCandidate.status, 'candidate-for-review');
+  assert.equal(pointerRevisionCandidate.commandPreconditionName, null);
+  assert.equal(pointerRevisionCandidate.physicalRevisionField, null);
+  assert.equal(pointerRevisionCandidate.atomicityVerified, false);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
     'contact',
     'phone',
@@ -151,6 +158,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     'Owner 级单指针候选',
     '具体账号主键与平台身份映射待 SP09 定义',
     '冲突者必须刷新当前默认值后重试',
+    'Owner 指针修订号 + 命令携带期望修订号（待评审）',
     'E03',
     '未证明',
   ]) {
