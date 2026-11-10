@@ -36,13 +36,21 @@
       "decision": "Represent the owner logically as a server-resolved authenticated account principal; defer the concrete account primary key and platform-identity mapping to SP09.",
       "concreteAccountPrimaryKey": null,
       "platformIdentityMapping": null
+    },
+    {
+      "id": "f09-default-concurrency-conflict",
+      "status": "rule-selected",
+      "decision": "When concurrent commands for one owner attempt to set different default addresses, the conflicting command must fail, refresh the current default, and retry.",
+      "refreshRequired": true,
+      "concurrencyMechanism": null,
+      "atomicityVerified": false
     }
   ],
   "scope": [
     "map F09 source-backed logical fields to an explicitly unselected physical representation",
     "record owner-scoped access requirements without inventing endpoint or SDK method names",
     "preserve the confirmed four-field detached task snapshot rule",
-    "keep version, default-pointer concurrency, deletion/cleanup, retention, and physical access decisions unresolved"
+    "keep physical version source, default-pointer conflict detection/atomicity, deletion/cleanup, retention, and physical access decisions unresolved"
   ],
   "sources": [
     {
@@ -163,7 +171,7 @@
     {
       "id": "resolve-default-address",
       "operations": ["read-default", "set-default", "clear-default", "delete-current-default"],
-      "accessRequirement": "用户已选择 owner 级单指针候选，逻辑值为 null 或一个地址 ID；具体持久化位置与并发约束未决定",
+      "accessRequirement": "用户已选择 owner 级单指针候选，逻辑值为 null 或一个地址 ID；并发设置不同默认地址时冲突者必须刷新后重试；具体持久化位置、冲突检测与原子机制未决定",
       "interfaceName": null,
       "databaseMethod": null,
       "queryPredicate": null,
@@ -243,8 +251,8 @@
     },
     {
       "id": "default-pointer-uniqueness-and-concurrency",
-      "question": "Owner 级单指针候选实际放在哪里，以及并发设置/取消/删除如何原子地维持它与地址记录一致？",
-      "reason": "存储位置与身份归属仍未选择；shared 函数只表达逻辑转换，当前没有原子性或并发证明。"
+      "question": "Owner 级单指针候选实际放在哪里，如何检测并发设置冲突，并原子地维持它与地址记录一致？",
+      "reason": "冲突者刷新后重试的逻辑规则已确认；存储位置、冲突检测/前置条件及原子机制仍未选择或证明。"
     },
     {
       "id": "delete-cleanup-and-snapshot-retention",

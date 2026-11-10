@@ -47,6 +47,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   const ownerIdentityDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-owner-identity'
   ));
+  const defaultConcurrencyDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-default-concurrency-conflict'
+  ));
   assert.equal(defaultPointerDecision.status, 'candidate-selected');
   assert.equal(defaultPointerDecision.physicalLocation, null);
   assert.equal(defaultPointerDecision.atomicityVerified, false);
@@ -58,6 +61,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(ownerIdentityDecision.status, 'logical-rule-confirmed-key-deferred');
   assert.equal(ownerIdentityDecision.concreteAccountPrimaryKey, null);
   assert.equal(ownerIdentityDecision.platformIdentityMapping, null);
+  assert.equal(defaultConcurrencyDecision.status, 'rule-selected');
+  assert.equal(defaultConcurrencyDecision.refreshRequired, true);
+  assert.equal(defaultConcurrencyDecision.concurrencyMechanism, null);
+  assert.equal(defaultConcurrencyDecision.atomicityVerified, false);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
     'contact',
     'phone',
@@ -111,6 +118,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.commandSemantics.makeDefault.persistedRepresentation, 'owner-scoped single pointer candidate');
   assert.equal(mapping.commandSemantics.makeDefault.physicalLocation, null);
   assert.equal(mapping.commandSemantics.makeDefault.atomicityVerified, false);
+  const defaultOperation = mapping.logicalOperations.find((accessPath) => (
+    accessPath.id === 'resolve-default-address'
+  ));
+  assert.match(defaultOperation.accessRequirement, /冲突者必须刷新后重试/);
   assert.deepEqual(mapping.physicalDesign.collectionNames, []);
   assert.deepEqual(mapping.physicalDesign.indexes, []);
 
@@ -139,6 +150,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     '新建地址版本从 `1` 开始',
     'Owner 级单指针候选',
     '具体账号主键与平台身份映射待 SP09 定义',
+    '冲突者必须刷新当前默认值后重试',
     'E03',
     '未证明',
   ]) {
