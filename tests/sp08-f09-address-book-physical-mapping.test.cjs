@@ -59,8 +59,14 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(versionDecision.status, 'rule-selected');
   assert.equal(versionDecision.physicalFieldName, null);
   assert.equal(versionDecision.atomicityVerified, false);
-  assert.equal(retentionDecision.status, 'deferred');
-  assert.match(retentionDecision.decision, /do not process real address-book or task-snapshot data/);
+  assert.equal(retentionDecision.status, 'logical-triggers-confirmed-evidence-open');
+  assert.match(retentionDecision.decision, /do not invent day counts or process real address-book\/task-snapshot data/);
+  assert.match(retentionDecision.addressBookDeletionRule, /stop reuse.*clean active address-book data/i);
+  assert.match(retentionDecision.taskSnapshotRule, /fulfillment or dispute.*delete when those purposes end/i);
+  assert.equal(retentionDecision.unresolvedEvidence.exactRetentionPeriod, null);
+  assert.equal(retentionDecision.unresolvedEvidence.legalOrContractRetentionBasis, null);
+  assert.equal(retentionDecision.unresolvedEvidence.backupAndLogDeletionPropagation, null);
+  assert.equal(retentionDecision.realDataProcessingAllowed, false);
   assert.equal(ownerIdentityDecision.status, 'logical-rule-confirmed-key-deferred');
   assert.equal(ownerIdentityDecision.concreteAccountPrimaryKey, null);
   assert.equal(ownerIdentityDecision.platformIdentityMapping, null);
@@ -176,6 +182,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     '冲突者必须刷新当前默认值后重试',
     '逻辑修订号从 `0` 开始',
     '`expectedDefaultPointerRevision`',
+    '注销账号后，停止复用并清理活动地址簿数据',
+    '仅在履约或争议仍需要时按角色限制访问',
+    '具体期限、法定/合同保留依据、备份及日志副本的删除传播仍未确认；不填天数',
     '`create(makeDefault=true)`、全部 `update` 和全部 `delete` 携带读取时的期望修订号',
     '默认指针值实际改变时递增 `1`',
     'E03',

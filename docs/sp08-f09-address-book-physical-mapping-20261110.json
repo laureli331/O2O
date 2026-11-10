@@ -27,8 +27,16 @@
     },
     {
       "id": "f09-e03-retention",
-      "status": "deferred",
-      "decision": "Keep purposes, retention periods, deletion triggers, and legal retention basis unresolved under E03; do not process real address-book or task-snapshot data until confirmed."
+      "status": "logical-triggers-confirmed-evidence-open",
+      "decision": "The user confirmed these logical lifecycle triggers: when an address-book entry is deleted or the account is cancelled, stop reusing it and clean active address-book data. Keep task snapshots separate; restrict access to authorized roles only while fulfillment or dispute handling needs them, then delete when those purposes end. Exact periods, any legal or contractual retention basis, and deletion propagation to backups/logs remain unconfirmed; do not invent day counts or process real address-book/task-snapshot data until required evidence is confirmed.",
+      "addressBookDeletionRule": "On entry deletion or account cancellation, stop reuse and clean active address-book data; this does not rewrite existing task snapshots.",
+      "taskSnapshotRule": "Keep snapshots separate and role-restricted while fulfillment or dispute handling needs them; delete when those purposes end.",
+      "unresolvedEvidence": {
+        "exactRetentionPeriod": null,
+        "legalOrContractRetentionBasis": null,
+        "backupAndLogDeletionPropagation": null
+      },
+      "realDataProcessingAllowed": false
     },
     {
       "id": "f09-owner-identity",
@@ -278,12 +286,12 @@
     {
       "id": "delete-cleanup-and-snapshot-retention",
       "question": "删除当前地址时哪些地址簿记录/指针需要同步处理，历史任务快照如何保持独立且可按权限访问？",
-      "reason": "已确认不得改写既有快照；物理删除、关联清理和访问回收机制未确定。"
+      "reason": "地址簿删除/账号注销后停止复用并清理活动数据、任务快照目的结束后删除的逻辑触发已确认；物理删除、关联清理和访问回收机制仍未确定。"
     },
     {
       "id": "e03-retention-and-erasure",
-      "question": "地址及任务快照的用途、期限、删除触发、注销处理与必要合法保留依据是什么？",
-      "reason": "E03 尚未提供已确认的地址数据保留/删除期限与依据。"
+      "question": "地址簿项与任务快照的具体期限、法定/合同保留依据，以及备份和日志副本的删除传播如何确定？",
+      "reason": "用户已确认逻辑删除/注销触发，但 E03 尚未提供具体期限、法定/合同保留依据或备份/日志删除传播证据；不填天数，不处理真实数据。"
     },
     {
       "id": "community-allowlist",
@@ -304,7 +312,7 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "确认每个 access path 未命名具体接口、SDK 方法或索引。",
-    "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；物理字段/位置、可信读取、并发原子性、删除/清理及 E03 留存仍保持未决。",
+    "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],
