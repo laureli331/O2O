@@ -16,6 +16,13 @@ export interface PrivateAddressBookEntryDraft {
   readonly remark: string;
 }
 
+export interface PrivateAddressBookTaskSnapshot {
+  readonly contact: string;
+  readonly phone: string;
+  readonly community: string;
+  readonly detailAddress: string;
+}
+
 export type PrivateAddressBookEntryDraftField =
   | 'contact'
   | 'phone'
@@ -282,19 +289,18 @@ export function parsePrivateAddressBookEntryDraft(
 
 /**
  * Copies a previously validated address-book value into a detached task value.
- * Only the five F09 address fields are copied; identifiers, owner metadata and
- * default-address state are intentionally outside the task snapshot. This is
- * an in-memory value copy only: it does not persist the snapshot or enforce
- * authorization, ownership, privacy, or transaction boundaries.
+ * Copies the four fields approved for task snapshots; the address-book remark,
+ * identifiers, owner metadata and default-address state are intentionally
+ * excluded. This is an in-memory value copy only: it does not persist the
+ * snapshot or enforce authorization, ownership, privacy, or transaction boundaries.
  */
 export function createPrivateAddressBookTaskSnapshot(
   entry: PrivateAddressBookEntryDraft,
-): PrivateAddressBookEntryDraft {
+): PrivateAddressBookTaskSnapshot {
   return {
     contact: entry.contact,
     phone: entry.phone,
     community: entry.community,
     detailAddress: entry.detailAddress,
-    remark: entry.remark,
   };
 }

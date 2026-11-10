@@ -298,3 +298,9 @@
 - 在 `preparePrivateAddressBookIdempotencyDecision` 中接入共享 `compareExpectedVersion`：已有幂等结果先按摘要判定重放或载荷不匹配；只有没有旧结果的新 `update`/`delete` 才比较 `expectedVersion` 与调用方提供的当前版本语义投影。精确匹配产生新声明候选，冲突拒绝，当前版本缺失/非有限/非数值时返回通用无效结果；不做字符串转换。
 - 先添加回归用例并观察到新版本缺陷，再完成最小实现。专项覆盖新更新版本匹配/冲突、地址版本已推进时相同请求仍重放、删除的畸形当前版本拒绝。输入投影的来源由可信生产调用方负责，本 helper 不证明来源。
 - 仅验证本地纯逻辑，没有持久化读取、CAS/条件写、版本递增、事务或云端调用。生产端仍须在可信 handler 中读取正确归属记录，并将版本比较、幂等声明、业务更新和原结果保存纳入合同要求的原子边界；并发与未知结果恢复证据仍未完成。专项及全量验证数字以配套 JSON 更新为准。
+
+## 2026-11-10 F09 任务地址快照收敛为四字段
+
+- 按已确认的条件性 A2 设计基线，新增 `PrivateAddressBookTaskSnapshot` 并将快照投影收敛为 `contact`、`phone`、`community`、`detailAddress` 四字段；地址簿 `remark`、ID、owner 和默认标记不进入任务快照。
+- 专项测试验证精确字段白名单、来源备注仍保留且未被复制、快照与来源对象脱离引用。验证结果：本文件对应 SP08 专项 96/96、全量测试 1779/1779 通过，`npm run check:shared` 与 `npm run check:boundaries` 通过。
+- 验证环境为 Windows / Node v24.18.0；根包要求 Node `>=20.19.0 <21`，当前 PATH 未发现 Node 20，目标版本复验仍待补。没有调用 CloudBase；权限、物理存储、事务原子性及产品验收仍未证明。

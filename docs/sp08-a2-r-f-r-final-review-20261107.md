@@ -423,4 +423,11 @@ CloudBase 官方事务指南介绍服务端事务读写 API，但它不证明目
 - 第 3.1 节的有限待决事项继续开放，仍由文中指定责任任务或后续获准的运行时证据处理；未确认事项不推定为已批准，也不阻断与其无关的工作。
 - A3-03 继续 `HOLD`。本确认不授权 A3-03 云端实测、A3-04、SP09、harness、云资源创建、权限或预算调整，也不表示产品验收或云端变更状态发生改变。
 - 当前状态保持：SP08 `in-progress`；SP09 `planned`；`productAcceptancePassed=false`；`cloudMutationsPerformed=false`。
-- 共享快照 helper 仍复制 `remark`，保持 `implementation-pending`；本确认记录本身不修改产品代码。
+- A2 确认时，共享快照 helper 仍复制 `remark`，保持 `implementation-pending`；该确认记录本身没有修改产品代码，后续整改见第 10 节。
+
+## 10. 四字段地址快照本地整改（2026-11-10）
+
+- 根据已确认的 A2 基线，新增独立 `PrivateAddressBookTaskSnapshot` 类型，字段仅为 `contact`、`phone`、`community`、`detailAddress`；`createPrivateAddressBookTaskSnapshot` 不再复制地址簿 `remark`、ID、owner 或默认标记。
+- 保持原有边界：这是 shared 层脱离式内存值投影，不证明持久化、权限、所有权、隐私或事务原子性；未操作 CloudBase。
+- 回归测试核对四字段白名单、`remark` 不进入快照、来源对象备注保持不变和快照脱离引用。SP08 专项 96/96、全量测试 1779/1779 通过；`npm run check:shared` 与 `npm run check:boundaries` 通过。
+- 验证环境为 Windows / Node v24.18.0；根 `package.json` 声明的 Node 范围为 `>=20.19.0 <21`，当前 PATH 未发现 Node 20，符合声明版本的复验仍未完成。以上本地检查不改变 A3-03 `HOLD`、SP08 `in-progress`、SP09 `planned` 或产品验收状态。

@@ -254,7 +254,7 @@
     "platform": "可信上下文解析只验证由服务端认证/时钟适配器提供的对象结构，不调用平台 API，也不认证身份或证明时间来源；真实适配仍需按实际运行环境验证。",
     "thirdParty": "不新增运行依赖；F09普通文本使用 ECMAScript String.trim() 与 Array.from() 去边缘空白并按Unicode码点计数，不引入额外分词库；有限联合类型收窄无需额外 schema 库，Node 内置 node:test 可覆盖验证。",
     "f09EntryDraft": "复用项目既有 validatePrivateAddressBookPhone、validatePrivateAddressBookText 与 contracts/index.ts 导出链；当前未发现另一套地址簿草稿解析器。它是共享层固定小对象的纯输入校验，没有适用的平台 SDK 可替代；不引入 Zod 等第三方 schema 运行依赖，以显式白名单解析减少依赖并保持字段错误可审阅。node:test 覆盖正常规范化、必填字段、额外字段和字段级失败。",
-    "f09TaskSnapshot": "复用同一模块的 PrivateAddressBookEntryDraft 与现有导出链，显式投影五个已验证字符串字段到新内存对象。没有适用的平台 SDK 纯值转换，也不引入克隆库，因为五个字符串字段的显式复制更小、更易审阅；测试验证字段白名单和源值修改隔离。该实现不持久化、不定义读取权限或服务端创建事务。",
+    "f09TaskSnapshot": "2026-11-06 初始实现复用同一模块的 PrivateAddressBookEntryDraft 与现有导出链，显式投影五个已验证字符串字段到新内存对象。2026-11-10 按已确认的条件性 A2 基线新增独立 PrivateAddressBookTaskSnapshot 类型，投影改为 contact、phone、community、detailAddress 四字段并排除 remark。没有适用的平台 SDK 纯值转换，也不引入克隆库；测试验证字段白名单、来源备注保留和快照脱离引用。该实现不持久化、不定义读取权限或服务端创建事务。",
     "f02PublicTextProjection": "复用 PRD F02 的逻辑公开字段和 sp08-object-ownership-map-20261105 的白名单；项目内没有既有 F02 投影函数。CloudBase field() 是数据库查询层字段投影，但物理集合/字段/API 尚未定义，不能作为共享纯投影替代，也不能单独证明访问控制；未来服务端需在可信读取路径实施实际裁剪。对五个文本字段显式复制并去边缘空白，比引入 schema/克隆依赖更小且易审查。无第三方运行依赖，node:test 验证字段白名单、私密字段丢弃、输入不变和无效必填字段。只执行逻辑字段结构和基础文本形状检查，不检查 F02 长度或计数口径。",
     "f02F03PublicImageCount": "复用 PRD F02 与 F03 明确相同的公开图片数量范围 0–9；将既有 F02 校验提取到 packages/shared/src/contracts/public-image-count.ts，旧 F02 函数名保留为委托兼容入口。平台 SDK 不定义 shared 字段范围，第三方依赖不适用且无必要，不新增依赖。node:test 核对 PRD 来源及合法边界、非整数和越界。该校验不验证图片格式、大小、内容、所有权、上传状态或存储权限；F04 附件未推断为图片。",
     "f03IdleListingPrice": "复用项目已有 packages/shared/src/contracts/money.ts#parseCnyFen，不复制金额解析逻辑或新增第三方依赖。薄层解析器只接受 PRD 字面值面议，或精确解析后大于零且不超过 9,999,999 分的字符串；保留既有最多两位小数约束，不按未说明的规则去空白。node:test 核对 PRD F03 原文、面议、0.01、最大值、零、畸形、精度、范围和非字符串边界。本函数只验证发布价格字段，不证明交易成交金额、支付/退款或服务端权限。",
@@ -727,6 +727,34 @@
       "cloudMutationsPerformed": false,
       "productAcceptancePassed": false,
       "environment": "Windows local workspace; local pure application helper only; no CloudBase calls or mutations"
+    },
+    "f09TaskSnapshotCorrectionValidation": {
+      "date": "2026-11-10",
+      "source": "packages/shared/src/contracts/private-address-book.ts#createPrivateAddressBookTaskSnapshot",
+      "type": "packages/shared/src/contracts/private-address-book.ts#PrivateAddressBookTaskSnapshot",
+      "fields": [
+        "contact",
+        "phone",
+        "community",
+        "detailAddress"
+      ],
+      "remarkIncluded": false,
+      "sourceRemarkPreserved": true,
+      "test": "tests/sp08-data-request-contract.test.cjs",
+      "focusedCommand": "node --test tests/sp08-data-request-contract.test.cjs",
+      "focusedTestsPassed": 96,
+      "focusedTestsFailed": 0,
+      "fullRegressionCommand": "node --test tests/*.test.cjs",
+      "fullRegressionPassed": 1779,
+      "fullRegressionFailed": 0,
+      "fullRegressionSkipped": 0,
+      "sharedTypecheckCommand": "npm run check:shared",
+      "sharedTypecheckResult": "passed",
+      "workspaceBoundaryCommand": "npm run check:boundaries",
+      "workspaceBoundaryResult": "passed",
+      "cloudMutationsPerformed": false,
+      "productAcceptancePassed": false,
+      "environment": "Windows local workspace; Node v24.18.0; root package engine requires >=20.19.0 <21; Node 20 not found on current PATH; no CloudBase calls or mutations; Node 20 verification remains pending"
     }
   }
 }

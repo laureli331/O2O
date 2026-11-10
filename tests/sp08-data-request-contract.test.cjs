@@ -663,7 +663,7 @@ test('F09 private address-book entry draft parser reports field-specific validat
   });
 });
 
-test('F09 selecting a validated address creates a detached task snapshot without address-book metadata', () => {
+test('F09 selecting a validated address creates a detached four-field task snapshot without remark or address-book metadata', () => {
   const {
     createPrivateAddressBookTaskSnapshot,
     parsePrivateAddressBookEntryDraft,
@@ -689,9 +689,9 @@ test('F09 selecting a validated address creates a detached task snapshot without
     phone: '13800138000',
     community: '湘阴渡社区',
     detailAddress: '1号楼101室',
-    remark: '请先电话联系',
   });
   assert.notEqual(snapshot, source);
+  assert.equal(source.remark, '请先电话联系');
   source.contact = '修改后的联系人';
   assert.equal(snapshot.contact, '张三');
   assert.deepEqual(Object.keys(snapshot).sort(), [
@@ -699,7 +699,6 @@ test('F09 selecting a validated address creates a detached task snapshot without
     'contact',
     'detailAddress',
     'phone',
-    'remark',
   ]);
 });
 
@@ -1886,6 +1885,14 @@ test('SP08 progress record keeps this local contract slice distinct from cloud/p
   assert.ok(record.scope.includes('f09-private-address-book-entry-draft-payload-validation'));
   assert.ok(record.scope.includes('f09-private-address-book-default-pointer-and-delete-transition'));
   assert.ok(record.scope.includes('f09-selected-address-detached-task-snapshot-copy'));
+  assert.deepEqual(record.evidence.f09TaskSnapshotCorrectionValidation.fields, [
+    'contact',
+    'phone',
+    'community',
+    'detailAddress',
+  ]);
+  assert.equal(record.evidence.f09TaskSnapshotCorrectionValidation.remarkIncluded, false);
+  assert.equal(record.evidence.f09TaskSnapshotCorrectionValidation.cloudMutationsPerformed, false);
   assert.ok(record.scope.includes('f02-repair-other-public-text-projection'));
   assert.ok(record.scope.includes('f02-repair-other-text-length-validation'));
   assert.ok(record.scope.includes('f02-repair-other-public-image-count-validation'));
