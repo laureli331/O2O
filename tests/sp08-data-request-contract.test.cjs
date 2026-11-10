@@ -558,11 +558,24 @@ test('F09 command parser and digest reject ambiguous or malformed commands befor
     { operation: 'update', expectedVersion: Number.NaN, payload: { addressId: 'addr-1', draft: validDraft, makeDefault: false } },
     { operation: 'delete', expectedVersion: 1, payload: { addressId: 'addr-1', ownerId: 'client-asserted' } },
   ];
+  for (const operation of ['update', 'delete']) {
+    const payload = operation === 'update'
+      ? { addressId: 'addr-1', draft: validDraft, makeDefault: false }
+      : { addressId: 'addr-1' };
+    for (const expectedVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      invalidInputs.push({ operation, expectedVersion, payload });
+    }
+  }
 
   for (const input of invalidInputs) {
     assert.equal(parsePrivateAddressBookCommand(input).ok, false);
     assert.equal(createPrivateAddressBookCommandPayloadDigest(input, hash).ok, false);
   }
+  assert.equal(parsePrivateAddressBookCommand({
+    operation: 'delete',
+    expectedVersion: Number.MAX_SAFE_INTEGER,
+    payload: { addressId: 'addr-1' },
+  }).ok, true);
   assert.deepEqual(parsePrivateAddressBookCommand({ operation: 'delete', expectedVersion: 1, payload: {} }), {
     ok: false,
     reason: { code: 'missing-field', field: 'payload.addressId' },

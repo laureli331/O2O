@@ -78,7 +78,7 @@ function readAddressId(input: unknown): string | undefined {
 }
 
 function readExpectedVersion(input: unknown): number | undefined {
-  return typeof input === 'number' && Number.isFinite(input) ? input : undefined;
+  return typeof input === 'number' && Number.isSafeInteger(input) && input >= 1 ? input : undefined;
 }
 
 /**
