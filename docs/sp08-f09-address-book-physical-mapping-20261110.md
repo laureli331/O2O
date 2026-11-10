@@ -9,6 +9,7 @@
 ## 范围和复用
 
 - 业务来源为 [PRD 第 13.1 节 F09](prd.md#L701)、第 3.2 节及 TOOL04；逻辑视图和任务归属沿用 [对象归属图](sp08-object-ownership-map-20261105.md) 中的 F09 与 `selected-address` 快照。
+- 四字段任务快照的决策来源是[进度记录中的 F09 任务地址快照增量](sp08-data-request-contract-progress-20261105.md#L302)：沿用用户已确认的条件性 A2 设计基线。
 - 字段形状复用 [`private-address-book.ts`](../packages/shared/src/contracts/private-address-book.ts)；命令形状复用 [`private-address-book-command-digest.ts`](../packages/shared/src/contracts/private-address-book-command-digest.ts)。这些 shared 类型和函数描述逻辑，不定义数据库字段名、存储类型、接口或授权。
 - 数据库平台边界复用 [SP08 数据库能力映射](sp08-database-capability-map-20261105.md)：事务仅为服务端 Node SDK 能力，事务内使用文档引用操作且最长 10 秒；唯一索引虽有文档说明，但缺失字段按 `null` 处理。官方[事务说明](https://docs.cloudbase.net/database/transaction)和[索引说明](https://docs.cloudbase.net/database/data-index)于 2026-11-10 复核。这些通用能力不能证明 F09 索引存在或满足默认唯一性。
 - 不新增 SDK 或第三方库，也不决定 CloudBase 资源、集合、索引、安全规则或事务方案。
@@ -34,11 +35,12 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 | 逻辑操作 | 必须保留的边界 | 物理路径 |
 |---|---|---|
 | 本人创建、更新或删除地址 | 先核验可信操作者与地址所有权；更新/删除还要核对当前版本 | 未选定。接口名、数据库方法、查询条件和索引均未定义 |
-| 为更新/删除或任务选址读取地址 | 读取必须受同一可信 owner 范围约束；不能仅按客户端地址 ID 读取 | 未选定。owner 字段及归属查询能力未证明 |
+| 为更新/删除读取地址 | 读取必须受同一可信 owner 范围约束，并核对当前版本；不能仅按客户端地址 ID 读取 | 未选定。owner 字段及归属查询能力未证明 |
+| 为任务选址读取地址 | 按可信 owner 范围读取当前地址，再生成四字段快照；任务选址没有独立的版本比较要求 | 未选定。owner 字段及归属查询能力未证明 |
 | 读取/修改默认地址意图 | shared 逻辑指针表达零个或一个非空地址 ID；指针是否指向现存且归属正确的地址仍须服务端核实 | 未选定。指针位置和并发唯一性机制未决定 |
 | 选址并建立任务快照 | 只复制 `contact`、`phone`、`community`、`detailAddress`；不复制地址簿备注、地址簿 ID、owner 或默认标记 | 未选定。任务侧物理字段和访问策略仍须由具体任务合同确定 |
 
-这些是从 PRD 操作与逻辑合同归纳出的**访问要求**，不是现存端点、SDK 签名、查询或已实施的服务端权限。更新/删除命令的 `expectedVersion` 已在 shared 层限制为大于等于 1 的安全整数；当前版本来自可信 owner-scoped 持久读取、持久字段如何递增及如何进行原子条件写均未证明。`makeDefault` 是命令意图，不是已落实的数据库唯一约束。
+这些是从 PRD 操作与逻辑合同归纳出的**访问要求**，不是现存端点、SDK 签名、查询或已实施的服务端权限。更新/删除命令的 `expectedVersion` 已在 shared 层限制为大于等于 1 的安全整数；当前版本来自可信 owner-scoped 持久读取、持久字段如何递增及如何进行原子条件写均未证明。该版本前置条件不扩展到任务选址。`makeDefault` 是命令意图，不是已落实的数据库唯一约束。
 
 ## 四字段任务快照
 

@@ -18,6 +18,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     'utf8',
   );
   const prd = fs.readFileSync(path.join(root, 'docs', 'prd.md'), 'utf8');
+  const progress = fs.readFileSync(
+    path.join(root, 'docs', 'sp08-data-request-contract-progress-20261105.md'),
+    'utf8',
+  );
   const sharedContract = fs.readFileSync(
     path.join(root, 'packages', 'shared', 'src', 'contracts', 'private-address-book.ts'),
     'utf8',
@@ -45,11 +49,17 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     '必填；去首尾空白后 1–200 个 Unicode 码点',
     '选填；0–100 个 Unicode 码点；shared draft parser 将缺省备注规范为空字符串',
   ]);
+  assert.deepEqual(mapping.fields.map((field) => field.currentSharedContract), [
+    "validatePrivateAddressBookText('contact', input)",
+    'validatePrivateAddressBookPhone(input)',
+    "validatePrivateAddressBookText('community', input)",
+    "validatePrivateAddressBookText('detailAddress', input)",
+    "validatePrivateAddressBookText('remark', input)",
+  ]);
   assert.match(prd, /\| F09 \|[^\r\n]*联系人1—20、联系电话11位数字、村\/社区、详细地址1—200必填；备注0—100选填；默认地址最多1个/);
-  assert.match(sharedContract, /contact: \{ minimumCodePoints: 1, maximumCodePoints: 20 \}/);
-  assert.match(sharedContract, /detailAddress: \{ minimumCodePoints: 1, maximumCodePoints: 200 \}/);
-  assert.match(sharedContract, /remark: \{ minimumCodePoints: 0, maximumCodePoints: 100 \}/);
-  assert.match(sharedContract, /!\/\^\[0-9\]\{11\}\$\//);
+  assert.match(progress, /按已确认的条件性 A2 设计基线，新增 `PrivateAddressBookTaskSnapshot` 并将快照投影收敛/);
+  assert.match(sharedContract, /export function validatePrivateAddressBookText\(/);
+  assert.match(sharedContract, /export function validatePrivateAddressBookPhone\(/);
   assert.ok(mapping.fields.every((field) => (
     field.physicalFieldName === null && field.physicalType === null
   )));
@@ -64,6 +74,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     && accessPath.databaseMethod === null
     && accessPath.indexes.length === 0
   )));
+  const versionRead = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-read-entry-for-command');
+  const snapshotRead = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-read-entry-for-task-snapshot');
+  assert.deepEqual(versionRead.operations, ['update', 'delete']);
+  assert.deepEqual(snapshotRead.operations, ['select-for-task-snapshot']);
   assert.deepEqual(mapping.physicalDesign.collectionNames, []);
   assert.deepEqual(mapping.physicalDesign.indexes, []);
 
@@ -95,5 +109,6 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   }
   assert.ok(mapping.sources.some((source) => source.path === 'docs/prd.md'));
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-object-ownership-map-20261105.json'));
+  assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-data-request-contract-progress-20261105.md'));
   assert.ok(mapping.sources.some((source) => source.path === 'packages/shared/src/contracts/private-address-book.ts'));
 });

@@ -26,6 +26,10 @@
       "reference": "fieldGroups.F09 and snapshots.selected-address: logical owner, private view, and detached snapshot boundary"
     },
     {
+      "path": "docs/sp08-data-request-contract-progress-20261105.md",
+      "reference": "2026-11-10 F09 task snapshot correction: the user-confirmed conditional A2 baseline narrows the selected-address snapshot to four fields"
+    },
+    {
       "path": "packages/shared/src/contracts/private-address-book.ts",
       "reference": "PrivateAddressBookEntryDraft, PrivateAddressBookDefaultPointer, PrivateAddressBookTaskSnapshot, and field validators; these are logical contracts, not physical schema"
     },
@@ -112,8 +116,17 @@
     },
     {
       "id": "owner-read-entry-for-command",
-      "operations": ["update", "delete", "select-for-task-snapshot"],
+      "operations": ["update", "delete"],
       "accessRequirement": "按可信所有者范围核对目标地址存在及其当前语义版本；实际权限与读路径须服务端执行",
+      "interfaceName": null,
+      "databaseMethod": null,
+      "queryPredicate": null,
+      "indexes": []
+    },
+    {
+      "id": "owner-read-entry-for-task-snapshot",
+      "operations": ["select-for-task-snapshot"],
+      "accessRequirement": "按可信所有者范围读取当前地址并生成快照；任务选址没有独立的版本比较要求",
       "interfaceName": null,
       "databaseMethod": null,
       "queryPredicate": null,
