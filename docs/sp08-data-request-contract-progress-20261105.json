@@ -687,6 +687,35 @@
       "cloudMutationsPerformed": false,
       "environment": "Windows local workspace; Node v20.19.3; no CloudBase calls or mutations"
     },
+    "f09PositiveSafeIntegerExpectedVersionValidation": {
+      "date": "2026-11-10",
+      "source": "packages/shared/src/contracts/private-address-book.ts#compareExpectedVersion",
+      "test": "tests/sp08-f09-version-precondition.test.cjs",
+      "contract": "expectedVersion must be a JavaScript safe integer greater than or equal to 1; it is then compared by exact equality with the caller-supplied current-version projection",
+      "cases": [
+        "matches expectedVersion 1",
+        "matches Number.MAX_SAFE_INTEGER",
+        "conflicts when currentVersion has advanced",
+        "rejects zero, negative, fractional, unsafe-integer, non-number, and NaN expectedVersion values",
+        "rejects non-number and non-finite currentVersion values"
+      ],
+      "implementationCommit": "776360060fc5d1559c82d62607a791927cd54fd4",
+      "redObserved": true,
+      "focusedCommand": "node --test tests/sp08-f09-version-precondition.test.cjs",
+      "focusedTestsPassed": 3,
+      "focusedTestsFailed": 0,
+      "sp08ContractCommand": "node --test tests/sp08-data-request-contract.test.cjs",
+      "sp08ContractTestsPassed": 96,
+      "sharedTypecheckCommand": "node node_modules/typescript/bin/tsc --project packages/shared/tsconfig.json --noEmit",
+      "sharedTypecheckResult": "passed",
+      "workspaceBoundaryCommand": "node scripts/check-workspace-boundaries.cjs",
+      "workspaceBoundariesResult": "passed",
+      "environment": "Windows local workspace; Node v20.19.3; no CloudBase calls or mutations",
+      "persistedRecordReadConnected": false,
+      "serverConflictEnforcementProven": false,
+      "cloudMutationsPerformed": false,
+      "productAcceptancePassed": false
+    },
     "f09LocalIdempotencyDecisionValidation": {
       "date": "2026-11-06",
       "source": "apps/cloud-functions/src/application/private-address-book-idempotency.ts",
