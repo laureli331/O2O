@@ -428,11 +428,13 @@ test('F09 address command parser normalizes create, update, and delete payloads 
 
   assert.deepEqual(parsePrivateAddressBookCommand({
     operation: 'create',
+    expectedDefaultPointerRevision: 0,
     payload: { draft, makeDefault: true },
   }), {
     ok: true,
     value: {
       operation: 'create',
+      expectedDefaultPointerRevision: 0,
       payload: {
         draft: {
           contact: '张三',
@@ -449,12 +451,14 @@ test('F09 address command parser normalizes create, update, and delete payloads 
   assert.deepEqual(parsePrivateAddressBookCommand({
     operation: 'update',
     expectedVersion: 3,
+    expectedDefaultPointerRevision: 5,
     payload: { addressId: 'addr-1', draft, makeDefault: false },
   }), {
     ok: true,
     value: {
       operation: 'update',
       expectedVersion: 3,
+      expectedDefaultPointerRevision: 5,
       payload: {
         addressId: 'addr-1',
         draft: {
@@ -472,12 +476,14 @@ test('F09 address command parser normalizes create, update, and delete payloads 
   assert.deepEqual(parsePrivateAddressBookCommand({
     operation: 'delete',
     expectedVersion: 4,
+    expectedDefaultPointerRevision: 6,
     payload: { addressId: 'addr-1' },
   }), {
     ok: true,
     value: {
       operation: 'delete',
       expectedVersion: 4,
+      expectedDefaultPointerRevision: 6,
       payload: { addressId: 'addr-1' },
     },
   });
@@ -493,6 +499,7 @@ test('F09 command payload digest hashes normalized operation, target, default ch
   const first = createPrivateAddressBookCommandPayloadDigest({
     operation: 'update',
     expectedVersion: 3,
+    expectedDefaultPointerRevision: 7,
     payload: {
       addressId: 'addr-1',
       draft: {
@@ -516,6 +523,7 @@ test('F09 command payload digest hashes normalized operation, target, default ch
       addressId: 'addr-1',
     },
     expectedVersion: 3,
+    expectedDefaultPointerRevision: 7,
     operation: 'update',
   }, hash);
 
@@ -523,14 +531,14 @@ test('F09 command payload digest hashes normalized operation, target, default ch
   assert.match(first.digest, /^[a-f0-9]{64}$/);
   assert.deepEqual(same, first);
   assert.equal(hashInputs[0], hashInputs[1]);
-  assert.equal(hashInputs[0], '["o2o.f09.private-address-book-command",1,{"expectedVersion":3,"operation":"update","payload":{"addressId":"addr-1","draft":{"community":"湘阴渡社区","contact":"张三","detailAddress":"1号楼101室","phone":"13800138000","remark":""},"makeDefault":true}}]');
+  assert.equal(hashInputs[0], '["o2o.f09.private-address-book-command",1,{"expectedDefaultPointerRevision":7,"expectedVersion":3,"operation":"update","payload":{"addressId":"addr-1","draft":{"community":"湘阴渡社区","contact":"张三","detailAddress":"1号楼101室","phone":"13800138000","remark":""},"makeDefault":true}}]');
   assert.doesNotMatch(JSON.stringify(first), /张三|13800138000|湘阴渡社区|101室/);
 
   const differentCases = [
-    { operation: 'update', expectedVersion: 4, payload: { addressId: 'addr-1', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: true } },
-    { operation: 'update', expectedVersion: 3, payload: { addressId: 'addr-2', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: true } },
-    { operation: 'update', expectedVersion: 3, payload: { addressId: 'addr-1', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: false } },
-    { operation: 'delete', expectedVersion: 3, payload: { addressId: 'addr-1' } },
+    { operation: 'update', expectedVersion: 4, expectedDefaultPointerRevision: 7, payload: { addressId: 'addr-1', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: true } },
+    { operation: 'update', expectedVersion: 3, expectedDefaultPointerRevision: 8, payload: { addressId: 'addr-2', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: true } },
+    { operation: 'update', expectedVersion: 3, expectedDefaultPointerRevision: 7, payload: { addressId: 'addr-1', draft: { contact: '张三', phone: '13800138000', community: '湘阴渡社区', detailAddress: '1号楼101室' }, makeDefault: false } },
+    { operation: 'delete', expectedVersion: 3, expectedDefaultPointerRevision: 7, payload: { addressId: 'addr-1' } },
   ];
   for (const input of differentCases) {
     const result = createPrivateAddressBookCommandPayloadDigest(input, hash);
@@ -551,19 +559,24 @@ test('F09 command parser and digest reject ambiguous or malformed commands befor
     null,
     { operation: 'unknown', payload: {} },
     { operation: 'create', expectedVersion: 1, payload: { draft: validDraft, makeDefault: false } },
+    { operation: 'create', payload: { draft: validDraft, makeDefault: true } },
+    { operation: 'create', expectedDefaultPointerRevision: 0, payload: { draft: validDraft, makeDefault: false } },
     { operation: 'create', payload: { draft: validDraft, makeDefault: 'false' } },
     { operation: 'create', payload: { draft: validDraft, makeDefault: false, ownerId: 'client-asserted' } },
     { operation: 'update', payload: { addressId: 'addr-1', draft: validDraft, makeDefault: false } },
-    { operation: 'update', expectedVersion: 1, payload: { addressId: ' ', draft: validDraft, makeDefault: false } },
-    { operation: 'update', expectedVersion: Number.NaN, payload: { addressId: 'addr-1', draft: validDraft, makeDefault: false } },
-    { operation: 'delete', expectedVersion: 1, payload: { addressId: 'addr-1', ownerId: 'client-asserted' } },
+    { operation: 'update', expectedVersion: 1, expectedDefaultPointerRevision: 0, payload: { addressId: ' ', draft: validDraft, makeDefault: false } },
+    { operation: 'update', expectedVersion: Number.NaN, expectedDefaultPointerRevision: 0, payload: { addressId: 'addr-1', draft: validDraft, makeDefault: false } },
+    { operation: 'delete', expectedVersion: 1, expectedDefaultPointerRevision: 0, payload: { addressId: 'addr-1', ownerId: 'client-asserted' } },
   ];
   for (const operation of ['update', 'delete']) {
     const payload = operation === 'update'
       ? { addressId: 'addr-1', draft: validDraft, makeDefault: false }
       : { addressId: 'addr-1' };
     for (const expectedVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-      invalidInputs.push({ operation, expectedVersion, payload });
+      invalidInputs.push({ operation, expectedVersion, expectedDefaultPointerRevision: 0, payload });
+    }
+    for (const expectedDefaultPointerRevision of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      invalidInputs.push({ operation, expectedVersion: 1, expectedDefaultPointerRevision, payload });
     }
   }
 
@@ -574,9 +587,10 @@ test('F09 command parser and digest reject ambiguous or malformed commands befor
   assert.equal(parsePrivateAddressBookCommand({
     operation: 'delete',
     expectedVersion: Number.MAX_SAFE_INTEGER,
+    expectedDefaultPointerRevision: Number.MAX_SAFE_INTEGER,
     payload: { addressId: 'addr-1' },
   }).ok, true);
-  assert.deepEqual(parsePrivateAddressBookCommand({ operation: 'delete', expectedVersion: 1, payload: {} }), {
+  assert.deepEqual(parsePrivateAddressBookCommand({ operation: 'delete', expectedVersion: 1, expectedDefaultPointerRevision: 0, payload: {} }), {
     ok: false,
     reason: { code: 'missing-field', field: 'payload.addressId' },
   });

@@ -47,8 +47,8 @@
     },
     {
       "id": "f09-default-pointer-revision-precondition",
-      "status": "logical-rule-confirmed-implementation-unselected",
-      "decision": "Use an owner-scoped logical default-pointer revision as a concurrency precondition. Require the expected revision on create with makeDefault=true and on every update and delete; create with makeDefault=false does not require it. Start at 0, increment exactly 1 only when the pointer value changes, and reject a stale expected revision so the caller must refresh before resubmitting. This does not select a command field, physical storage, or transaction implementation.",
+      "status": "logical-rule-and-shared-contract-confirmed-physical-unselected",
+      "decision": "Use an owner-scoped logical default-pointer revision as a concurrency precondition carried in expectedDefaultPointerRevision, a nonnegative JavaScript safe integer. Require the field on create with makeDefault=true and on every update and delete; omit it on create with makeDefault=false. Start at 0, increment exactly 1 only when the pointer value changes, and reject a stale expected revision so the caller must refresh before resubmitting. If a command would change the pointer when the current revision is Number.MAX_SAFE_INTEGER, reject without writing rather than wrapping. The shared parser validates field presence and shape, and the command payload digest includes it; this does not select physical storage or prove server-side atomic comparison.",
       "preconditionScope": {
         "createMakeDefaultTrue": true,
         "createMakeDefaultFalse": false,
@@ -59,7 +59,10 @@
       "incrementRule": "Increment by exactly 1 only when the logical default pointer value changes.",
       "unchangedPointerRule": "Do not increment the revision when the logical pointer value remains unchanged.",
       "staleRevisionRule": "Reject the command as a conflict; caller refreshes the default and explicitly resubmits.",
-      "commandPreconditionName": null,
+      "commandPreconditionName": "expectedDefaultPointerRevision",
+      "commandPreconditionType": "nonnegative JavaScript safe integer from 0 through Number.MAX_SAFE_INTEGER",
+      "revisionExhaustionRule": "Reject without writing if a command would change the pointer while its current revision is Number.MAX_SAFE_INTEGER; never wrap.",
+      "sharedContractStatus": "parser-enforced-and-included-in-command-payload-digest; server-side comparison and atomicity unproven",
       "physicalRevisionField": null,
       "atomicityVerified": false
     }
@@ -189,7 +192,7 @@
     {
       "id": "resolve-default-address",
       "operations": ["read-default", "set-default", "clear-default", "delete-current-default"],
-      "accessRequirement": "用户已选择 owner 级单指针候选，逻辑值为 null 或一个地址 ID；默认指针修订号从 0 开始，仅在指针值变化时递增 1；create(makeDefault=true)、全部 update 和全部 delete 携带期望修订号，create(makeDefault=false) 不需要；修订不匹配则冲突，并发设置不同默认地址时冲突者必须刷新后重试。命令字段、物理位置、冲突检测与原子机制未决定或证明",
+      "accessRequirement": "用户已选择 owner 级单指针候选，逻辑值为 null 或一个地址 ID；默认指针修订号从 0 开始，仅在指针值变化时递增 1；命令字段 expectedDefaultPointerRevision 为非负 JavaScript 安全整数；create(makeDefault=true)、全部 update 和全部 delete 携带该前置字段，create(makeDefault=false) 不携带；修订不匹配则冲突，并发设置不同默认地址时冲突者必须刷新后重试；达到 Number.MAX_SAFE_INTEGER 且指针需改变时拒绝写入。shared parser 校验字段形状且摘要包含该字段，但物理位置、服务端比较、冲突检测与原子机制仍未决定或证明",
       "interfaceName": null,
       "databaseMethod": null,
       "queryPredicate": null,
@@ -270,7 +273,7 @@
     {
       "id": "default-pointer-uniqueness-and-concurrency",
       "question": "Owner 级单指针候选实际放在哪里，如何检测并发设置冲突，并原子地维持它与地址记录一致？",
-      "reason": "冲突者刷新后重试及逻辑修订号前置条件已确认；命令字段、存储位置、冲突检测及原子机制仍未选择或证明。"
+      "reason": "冲突者刷新后重试及逻辑修订号前置条件已确认；命令字段名/形状已在 shared parser 与摘要合同中实现，物理存储位置、服务端冲突检测及原子机制仍未选择或证明。"
     },
     {
       "id": "delete-cleanup-and-snapshot-retention",
@@ -301,7 +304,7 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "确认每个 access path 未命名具体接口、SDK 方法或索引。",
-    "确认版本生命周期及 owner 级默认指针候选已记录；Owner 指针修订号候选仍未采纳，物理字段/位置、可信读取、并发原子性、删除/清理及 E03 留存仍保持未决。",
+    "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；物理字段/位置、可信读取、并发原子性、删除/清理及 E03 留存仍保持未决。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],

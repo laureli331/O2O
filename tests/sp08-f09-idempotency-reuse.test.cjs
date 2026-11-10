@@ -40,6 +40,7 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
 function command(name = 'New address') {
   return {
     operation: 'create',
+    expectedDefaultPointerRevision: 0,
     payload: {
       draft: {
         contact: name,
@@ -57,6 +58,7 @@ function updateCommand(expectedVersion = 3) {
   return {
     operation: 'update',
     expectedVersion,
+    expectedDefaultPointerRevision: 4,
     payload: {
       addressId: 'addr-1',
       draft: {
@@ -207,7 +209,7 @@ test('F09 same-key lookup scope and operation remain part of the deterministic I
   });
   const differentOperation = preparePrivateAddressBookIdempotencyDecision({
     ...input,
-    command: { operation: 'delete', expectedVersion: 1, payload: { addressId: 'addr-1' } },
+    command: { operation: 'delete', expectedVersion: 1, expectedDefaultPointerRevision: 0, payload: { addressId: 'addr-1' } },
     currentAddressVersion: 1,
   });
 
@@ -274,7 +276,7 @@ test('F09 new delete candidate rejects a malformed current version without coerc
   const result = preparePrivateAddressBookIdempotencyDecision({
     trustedScope: 'owner:account-1',
     operationKey: 'client-key-1',
-    command: { operation: 'delete', expectedVersion: 3, payload: { addressId: 'addr-1' } },
+    command: { operation: 'delete', expectedVersion: 3, expectedDefaultPointerRevision: 0, payload: { addressId: 'addr-1' } },
     existingOutcome: null,
     currentAddressVersion: '3',
     sha256Utf8Hex,

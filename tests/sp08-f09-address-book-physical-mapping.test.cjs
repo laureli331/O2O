@@ -68,7 +68,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(defaultConcurrencyDecision.refreshRequired, true);
   assert.equal(defaultConcurrencyDecision.concurrencyMechanism, null);
   assert.equal(defaultConcurrencyDecision.atomicityVerified, false);
-  assert.equal(pointerRevisionCandidate.status, 'logical-rule-confirmed-implementation-unselected');
+  assert.equal(pointerRevisionCandidate.status, 'logical-rule-and-shared-contract-confirmed-physical-unselected');
   assert.deepEqual(pointerRevisionCandidate.preconditionScope, {
     createMakeDefaultTrue: true,
     createMakeDefaultFalse: false,
@@ -79,7 +79,13 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.match(pointerRevisionCandidate.incrementRule, /exactly 1 only when.*changes/);
   assert.match(pointerRevisionCandidate.unchangedPointerRule, /Do not increment/);
   assert.match(pointerRevisionCandidate.staleRevisionRule, /Reject.*conflict.*refresh/);
-  assert.equal(pointerRevisionCandidate.commandPreconditionName, null);
+  assert.equal(pointerRevisionCandidate.commandPreconditionName, 'expectedDefaultPointerRevision');
+  assert.equal(
+    pointerRevisionCandidate.commandPreconditionType,
+    'nonnegative JavaScript safe integer from 0 through Number.MAX_SAFE_INTEGER',
+  );
+  assert.match(pointerRevisionCandidate.revisionExhaustionRule, /reject without writing.*never wrap/i);
+  assert.match(pointerRevisionCandidate.sharedContractStatus, /parser-enforced.*digest.*atomicity unproven/i);
   assert.equal(pointerRevisionCandidate.physicalRevisionField, null);
   assert.equal(pointerRevisionCandidate.atomicityVerified, false);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
@@ -169,6 +175,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     '具体账号主键与平台身份映射待 SP09 定义',
     '冲突者必须刷新当前默认值后重试',
     '逻辑修订号从 `0` 开始',
+    '`expectedDefaultPointerRevision`',
     '`create(makeDefault=true)`、全部 `update` 和全部 `delete` 携带读取时的期望修订号',
     '默认指针值实际改变时递增 `1`',
     'E03',

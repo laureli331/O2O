@@ -7,14 +7,23 @@ export type PrivateAddressBookCommandOperation = 'create' | 'update' | 'delete';
 export type PrivateAddressBookCommand =
   | {
     readonly operation: 'create';
+    readonly expectedDefaultPointerRevision: number;
     readonly payload: {
       readonly draft: PrivateAddressBookEntryDraft;
-      readonly makeDefault: boolean;
+      readonly makeDefault: true;
+    };
+  }
+  | {
+    readonly operation: 'create';
+    readonly payload: {
+      readonly draft: PrivateAddressBookEntryDraft;
+      readonly makeDefault: false;
     };
   }
   | {
     readonly operation: 'update';
     readonly expectedVersion: number;
+    readonly expectedDefaultPointerRevision: number;
     readonly payload: {
       readonly addressId: string;
       readonly draft: PrivateAddressBookEntryDraft;
@@ -24,6 +33,7 @@ export type PrivateAddressBookCommand =
   | {
     readonly operation: 'delete';
     readonly expectedVersion: number;
+    readonly expectedDefaultPointerRevision: number;
     readonly payload: { readonly addressId: string };
   };
 
@@ -39,6 +49,7 @@ export type ParsePrivateAddressBookCommandResult =
           | 'operation'
           | 'payload'
           | 'expectedVersion'
+          | 'expectedDefaultPointerRevision'
           | 'payload.addressId'
           | 'payload.draft'
           | 'payload.makeDefault';
@@ -46,6 +57,7 @@ export type ParsePrivateAddressBookCommandResult =
       | { readonly code: 'unexpected-field'; readonly field: string }
       | { readonly code: 'unknown-operation' }
       | { readonly code: 'invalid-expected-version' }
+      | { readonly code: 'invalid-default-pointer-revision' }
       | { readonly code: 'invalid-address-id' }
       | { readonly code: 'invalid-make-default' }
       | { readonly code: 'invalid-draft' };
@@ -63,7 +75,12 @@ export type PrivateAddressBookCommandPayloadDigestResult =
 const PRIVATE_ADDRESS_BOOK_COMMAND_DIGEST_DOMAIN = 'o2o.f09.private-address-book-command';
 const PRIVATE_ADDRESS_BOOK_COMMAND_DIGEST_VERSION = 1;
 
-const ROOT_FIELDS = ['operation', 'expectedVersion', 'payload'] as const;
+const ROOT_FIELDS = [
+  'operation',
+  'expectedVersion',
+  'expectedDefaultPointerRevision',
+  'payload',
+] as const;
 
 function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === 'object' && input !== null && !Array.isArray(input);
@@ -81,15 +98,20 @@ function readExpectedVersion(input: unknown): number | undefined {
   return typeof input === 'number' && Number.isSafeInteger(input) && input >= 1 ? input : undefined;
 }
 
+function readExpectedDefaultPointerRevision(input: unknown): number | undefined {
+  return typeof input === 'number' && Number.isSafeInteger(input) && input >= 0 ? input : undefined;
+}
+
 /**
  * Parses the F09 operation-specific portion of a command after the generic
  * command envelope has been checked. Create has no expected version; update
  * and delete require one. The version is preserved exactly and must still be
  * compared with the current server record before writing.
  *
- * `makeDefault` records the V09 form toggle intent on create/update. The
- * caller must use the trusted owner pointer and commit the pointer with the
- * entry change in the same proven server transaction.
+ * `makeDefault` records the V09 form toggle intent on create/update. Commands
+ * that may change the owner default pointer carry its caller-observed logical
+ * revision. This parser validates only the command shape; the server must
+ * compare the revision and commit related pointer/entry changes atomically.
  */
 export function parsePrivateAddressBookCommand(
   input: unknown,
@@ -109,6 +131,10 @@ export function parsePrivateAddressBookCommand(
   }
 
   const hasExpectedVersion = Object.prototype.hasOwnProperty.call(input, 'expectedVersion');
+  const hasExpectedDefaultPointerRevision = Object.prototype.hasOwnProperty.call(
+    input,
+    'expectedDefaultPointerRevision',
+  );
   if (operation === 'create' && hasExpectedVersion) {
     return { ok: false, reason: { code: 'unexpected-field', field: 'expectedVersion' } };
   }
@@ -124,6 +150,19 @@ export function parsePrivateAddressBookCommand(
   const expectedVersion = hasExpectedVersion ? readExpectedVersion(input.expectedVersion) : undefined;
   if (hasExpectedVersion && expectedVersion === undefined) {
     return { ok: false, reason: { code: 'invalid-expected-version' } };
+  }
+
+  if (operation !== 'create' && !hasExpectedDefaultPointerRevision) {
+    return {
+      ok: false,
+      reason: { code: 'missing-field', field: 'expectedDefaultPointerRevision' },
+    };
+  }
+  const expectedDefaultPointerRevision = hasExpectedDefaultPointerRevision
+    ? readExpectedDefaultPointerRevision(input.expectedDefaultPointerRevision)
+    : undefined;
+  if (hasExpectedDefaultPointerRevision && expectedDefaultPointerRevision === undefined) {
+    return { ok: false, reason: { code: 'invalid-default-pointer-revision' } };
   }
 
   if (!isRecord(input.payload)) {
@@ -142,7 +181,15 @@ export function parsePrivateAddressBookCommand(
     if (addressId === undefined) {
       return { ok: false, reason: { code: 'invalid-address-id' } };
     }
-    return { ok: true, value: { operation, expectedVersion: expectedVersion!, payload: { addressId } } };
+    return {
+      ok: true,
+      value: {
+        operation,
+        expectedVersion: expectedVersion!,
+        expectedDefaultPointerRevision: expectedDefaultPointerRevision!,
+        payload: { addressId },
+      },
+    };
   }
 
   const unexpectedPayloadField = hasUnexpectedField(input.payload, operation === 'create'
@@ -167,9 +214,27 @@ export function parsePrivateAddressBookCommand(
   }
 
   if (operation === 'create') {
+    if (input.payload.makeDefault === true && !hasExpectedDefaultPointerRevision) {
+      return {
+        ok: false,
+        reason: { code: 'missing-field', field: 'expectedDefaultPointerRevision' },
+      };
+    }
+    if (input.payload.makeDefault === false && hasExpectedDefaultPointerRevision) {
+      return {
+        ok: false,
+        reason: { code: 'unexpected-field', field: 'expectedDefaultPointerRevision' },
+      };
+    }
     return {
       ok: true,
-      value: { operation, payload: { draft: draft.value, makeDefault: input.payload.makeDefault } },
+      value: input.payload.makeDefault
+        ? {
+          operation,
+          expectedDefaultPointerRevision: expectedDefaultPointerRevision!,
+          payload: { draft: draft.value, makeDefault: true },
+        }
+        : { operation, payload: { draft: draft.value, makeDefault: false } },
     };
   }
 
@@ -185,6 +250,7 @@ export function parsePrivateAddressBookCommand(
     value: {
       operation,
       expectedVersion: expectedVersion!,
+      expectedDefaultPointerRevision: expectedDefaultPointerRevision!,
       payload: { addressId, draft: draft.value, makeDefault: input.payload.makeDefault },
     },
   };
@@ -192,10 +258,11 @@ export function parsePrivateAddressBookCommand(
 
 /**
  * Hashes the strict, normalized F09 command payload for same-key replay checks.
- * Expected version, target address and default-toggle intent are part of the
- * digest; request key and trusted owner scope belong in the idempotency record
- * ID. No personal address fields are returned by this helper. This digest is
- * not an access-control or confidentiality mechanism.
+ * Expected address version, expected default-pointer revision, target address
+ * and default-toggle intent are part of the digest; request key and trusted
+ * owner scope belong in the idempotency record ID. No personal address fields
+ * are returned by this helper. This digest is not an access-control or
+ * confidentiality mechanism.
  */
 export function createPrivateAddressBookCommandPayloadDigest(
   input: unknown,
