@@ -44,6 +44,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   const retentionDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-e03-retention'
   ));
+  const ownerIdentityDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-owner-identity'
+  ));
   assert.equal(defaultPointerDecision.status, 'candidate-selected');
   assert.equal(defaultPointerDecision.physicalLocation, null);
   assert.equal(defaultPointerDecision.atomicityVerified, false);
@@ -52,6 +55,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(versionDecision.atomicityVerified, false);
   assert.equal(retentionDecision.status, 'deferred');
   assert.match(retentionDecision.decision, /do not process real address-book or task-snapshot data/);
+  assert.equal(ownerIdentityDecision.status, 'logical-rule-confirmed-key-deferred');
+  assert.equal(ownerIdentityDecision.concreteAccountPrimaryKey, null);
+  assert.equal(ownerIdentityDecision.platformIdentityMapping, null);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
     'contact',
     'phone',
@@ -84,6 +90,8 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.logicalOwner.task, ownershipGroup.ownerTask);
   assert.equal(mapping.logicalOwner.physicalOwnerField, null);
   assert.equal(mapping.logicalOwner.trustedIdentitySource, null);
+  assert.match(mapping.logicalOwner.rule, /服务端解析的已认证账号主体/);
+  assert.match(mapping.logicalOwner.rule, /具体账号主键与平台身份映射待 SP09 定义/);
   assert.deepEqual(mapping.taskSnapshot.fields, ['contact', 'phone', 'community', 'detailAddress']);
   assert.equal(mapping.taskSnapshot.addressBookRemarkIncluded, false);
   assert.ok(mapping.logicalOperations.every((accessPath) => (
@@ -130,6 +138,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     '用户已确认的策略候选',
     '新建地址版本从 `1` 开始',
     'Owner 级单指针候选',
+    '具体账号主键与平台身份映射待 SP09 定义',
     'E03',
     '未证明',
   ]) {

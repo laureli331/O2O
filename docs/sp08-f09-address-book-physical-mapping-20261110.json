@@ -29,6 +29,13 @@
       "id": "f09-e03-retention",
       "status": "deferred",
       "decision": "Keep purposes, retention periods, deletion triggers, and legal retention basis unresolved under E03; do not process real address-book or task-snapshot data until confirmed."
+    },
+    {
+      "id": "f09-owner-identity",
+      "status": "logical-rule-confirmed-key-deferred",
+      "decision": "Represent the owner logically as a server-resolved authenticated account principal; defer the concrete account primary key and platform-identity mapping to SP09.",
+      "concreteAccountPrimaryKey": null,
+      "platformIdentityMapping": null
     }
   ],
   "scope": [
@@ -78,7 +85,7 @@
   "logicalOwner": {
     "module": "私人工具",
     "task": "SP14",
-    "rule": "地址簿仅供本人管理；地址簿字段没有公开视图。任务选用后只向当前合法履约当事人提供所需快照。",
+    "rule": "地址簿仅供本人管理；逻辑 Owner 为服务端解析的已认证账号主体，具体账号主键与平台身份映射待 SP09 定义；地址簿字段没有公开视图。任务选用后只向当前合法履约当事人提供所需快照。",
     "physicalOwnerField": null,
     "trustedIdentitySource": null,
     "serverEnforcementStatus": "required-but-unproven"
@@ -221,8 +228,8 @@
     },
     {
       "id": "owner-identity-and-access-enforcement",
-      "question": "可信 owner 身份由哪条已验证服务端上下文取得，并如何对每条读取和写入强制归属？",
-      "reason": "当前 shared context 解析只检查形状，不建立身份信任；云端身份/权限适配未证明。"
+      "question": "SP09 如何确定具体账号主键并映射可信服务端身份，以及 F09 如何对每条读取和写入强制归属？",
+      "reason": "逻辑主体已确认；具体主键/平台映射、当前请求的可信身份来源及云端权限执行均未实现或证明。"
     },
     {
       "id": "query-paths-and-indexes",
