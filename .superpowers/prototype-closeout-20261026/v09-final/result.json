@@ -1,0 +1,18 @@
+{
+  "passed": true,
+  "checks": [
+    "favorites validity and cancel",
+    "private draft continue/delete",
+    "public-only source transfer",
+    "V04 single-use bridge",
+    "addresses add/edit/delete/default",
+    "inline errors and correction",
+    "unsaved edit confirmation",
+    "independent selected address snapshot",
+    "guest/empty/loading/retry",
+    "V05 gates and direct entrances",
+    "320/375/414px four pages",
+    "images/touch/footer/focus/reduced motion",
+    "no browser errors"
+  ]
+}

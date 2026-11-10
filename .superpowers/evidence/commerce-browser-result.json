@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "groups": 4,
+  "views": 24,
+  "widths": [
+    320,
+    375,
+    414,
+    1280
+  ],
+  "errors": []
+}
