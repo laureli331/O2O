@@ -135,7 +135,11 @@ export function compareExpectedVersion(
   expectedVersion: unknown,
   currentVersion: unknown,
 ): CompareExpectedVersionResult {
-  if (typeof expectedVersion !== 'number' || !Number.isFinite(expectedVersion)) {
+  if (
+    typeof expectedVersion !== 'number'
+    || !Number.isSafeInteger(expectedVersion)
+    || expectedVersion < 1
+  ) {
     return { kind: 'invalid-expected-version' };
   }
   if (typeof currentVersion !== 'number' || !Number.isFinite(currentVersion)) {

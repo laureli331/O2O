@@ -36,12 +36,17 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   return module.exports;
 }
 
-test('F09 version precondition accepts a finite exact current-version match', () => {
+test('F09 version precondition accepts positive safe integer exact matches', () => {
   const { compareExpectedVersion } = loadTypeScriptModule(
     'packages/shared/src/contracts/private-address-book.ts',
   );
 
+  assert.deepEqual(compareExpectedVersion(1, 1), { kind: 'matches' });
   assert.deepEqual(compareExpectedVersion(3, 3), { kind: 'matches' });
+  assert.deepEqual(
+    compareExpectedVersion(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+    { kind: 'matches' },
+  );
 });
 
 test('F09 version precondition reports a conflict when the stored version has advanced', () => {
@@ -59,6 +64,13 @@ test('F09 version precondition rejects malformed expected or stored version valu
 
   assert.deepEqual(compareExpectedVersion('3', 3), { kind: 'invalid-expected-version' });
   assert.deepEqual(compareExpectedVersion(Number.NaN, 3), { kind: 'invalid-expected-version' });
+  assert.deepEqual(compareExpectedVersion(0, 0), { kind: 'invalid-expected-version' });
+  assert.deepEqual(compareExpectedVersion(-1, -1), { kind: 'invalid-expected-version' });
+  assert.deepEqual(compareExpectedVersion(1.5, 1.5), { kind: 'invalid-expected-version' });
+  assert.deepEqual(
+    compareExpectedVersion(Number.MAX_SAFE_INTEGER + 1, Number.MAX_SAFE_INTEGER + 1),
+    { kind: 'invalid-expected-version' },
+  );
   assert.deepEqual(compareExpectedVersion(3, '3'), { kind: 'invalid-current-version' });
   assert.deepEqual(compareExpectedVersion(3, Number.POSITIVE_INFINITY), { kind: 'invalid-current-version' });
 });
