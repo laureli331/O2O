@@ -716,6 +716,32 @@
       "cloudMutationsPerformed": false,
       "productAcceptancePassed": false
     },
+    "f09CommandExpectedVersionPreDigestValidation": {
+      "date": "2026-11-10",
+      "source": "packages/shared/src/contracts/private-address-book-command-digest.ts#readExpectedVersion",
+      "test": "tests/sp08-data-request-contract.test.cjs",
+      "contract": "create omits expectedVersion; update and delete require a safe integer expectedVersion greater than or equal to 1, rejected by the parser before command digest hashing",
+      "cases": [
+        "update and delete reject zero, negative, fractional, and unsafe-integer expectedVersion values",
+        "update and delete accept Number.MAX_SAFE_INTEGER",
+        "invalid commands do not invoke the injected hash function"
+      ],
+      "implementationCommit": "b6a2e5011770fd61cec746dc4666bae5c086d87d",
+      "redObserved": true,
+      "focusedCommand": "node --test --test-name-pattern=F09 command parser and digest reject ambiguous or malformed commands before hashing tests/sp08-data-request-contract.test.cjs",
+      "focusedTestsPassed": 1,
+      "focusedTestsSkipped": 95,
+      "sp08ContractCommand": "node --test tests/sp08-data-request-contract.test.cjs",
+      "sp08ContractTestsPassed": 96,
+      "sharedTypecheckCommand": "node node_modules/typescript/bin/tsc --project packages/shared/tsconfig.json --noEmit",
+      "sharedTypecheckResult": "passed",
+      "workspaceBoundaryCommand": "node scripts/check-workspace-boundaries.cjs",
+      "workspaceBoundariesResult": "passed",
+      "environment": "Windows local workspace; Node v20.19.3; no CloudBase calls or mutations",
+      "serverConflictEnforcementProven": false,
+      "cloudMutationsPerformed": false,
+      "productAcceptancePassed": false
+    },
     "f09LocalIdempotencyDecisionValidation": {
       "date": "2026-11-06",
       "source": "apps/cloud-functions/src/application/private-address-book-idempotency.ts",
