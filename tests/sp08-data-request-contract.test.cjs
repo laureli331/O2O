@@ -1070,7 +1070,7 @@ test('F04 errand attachment count accepts only the inclusive zero-to-nine count 
   const f04 = ownership.fieldGroups.find((fieldGroup) => fieldGroup.prdFieldId === 'F04');
 
   assert.match(prd, /\| F04 \|[^\n]*附件0—9/);
-  assert.match(f04.snapshotRule, /附件公开范围尚未由 PRD 明确/);
+  assert.match(f04.snapshotRule, /附件仅获准任务参与方可见/);
 
   for (const count of [0, 1, 9]) {
     assert.deepEqual(validateErrandAttachmentCount(count), {
@@ -2031,6 +2031,25 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   assert.ok(map.snapshots.some((snapshot) => snapshot.id === 'selected-address' && snapshot.editAfterSelectionChangesPriorSnapshot === false));
   assert.ok(map.snapshots.some((snapshot) => snapshot.id === 'rating-publication' && snapshot.onlyApprovedVersionIsPublic === true));
   assert.ok(map.unresolved.some((item) => item.id === 'errand-attachment-visibility'));
+  const f04 = map.fieldGroups.find((group) => group.prdFieldId === 'F04');
+  const f11 = map.fieldGroups.find((group) => group.prdFieldId === 'F11');
+  assert.ok(f04.conditionalView.some((view) => view.includes('附件仅获准任务参与方可见')));
+  assert.match(f04.snapshotRule, /附件仅获准任务参与方可见/);
+  assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /逻辑可见范围已确认为仅获准任务参与方.*物理授权及上传\/读取路径仍未实现或验证/);
+  assert.ok(f11.conditionalView.some((view) => view.includes('仅相关申请/履约角色可见')));
+  assert.ok(f11.publicView.some((view) => view.includes('不暴露具体时段/忙碌信息')));
+  assert.match(f11.snapshotRule, /仅相关申请\/履约角色可见/);
+  assert.match(map.unresolved.find((item) => item.id === 'provider-schedule-view').impact, /逻辑读者范围已确认.*页面\/阶段\/字段.*SP14/);
+  assert.ok(map.decisions.some((decision) => (
+    decision.id === 'f04-authorized-participant-attachments'
+    && decision.status === 'confirmed'
+    && decision.selectedOption === 'authorized-task-participants-only'
+  )));
+  assert.ok(map.decisions.some((decision) => (
+    decision.id === 'f11-schedule-related-roles-only'
+    && decision.status === 'confirmed'
+    && decision.selectedOption === 'related-application-fulfillment-roles-only'
+  )));
   const f22 = map.fieldGroups.find((group) => group.prdFieldId === 'F22');
   const bm11 = backend.modules.find((module) => module.id === 'BM11');
   const bm17 = backend.modules.find((module) => module.id === 'BM17');
