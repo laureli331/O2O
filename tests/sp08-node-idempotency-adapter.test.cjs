@@ -145,6 +145,82 @@ test('CloudBase add response guard remains independent of SDK, environment, and 
   assert.doesNotMatch(code, /(?:process\.env|\b(?:window|document|wx)\s*\.|:\s*any\b|\bas\s+any\b)/);
 });
 
+test('pinned CloudBase Node SDK sends the selected ID through a transaction and the adapter rejects SDK errors', async () => {
+  const manifest = JSON.parse(fs.readFileSync(
+    path.join(root, 'apps/cloud-functions/package.json'),
+    'utf8',
+  ));
+  assert.equal(manifest.dependencies['@cloudbase/node-sdk'], '3.18.7');
+
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  assert.equal(cloudbaseSdk.version, '3.18.7');
+  const apiRequester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = apiRequester.request;
+  const calls = [];
+
+  apiRequester.request = async ({ params }) => {
+    calls.push(params);
+    if (params.action === 'database.startTransaction') return { transactionId: 'tx-test-1' };
+    if (params.action === 'database.insertDocument') {
+      if (JSON.parse(params.data[0]).forceError === true) {
+        return { code: 'DATABASE_DUPLICATE_WRITE', message: 'private backend detail' };
+      }
+      return { data: { insertedIds: ['idem_v1_selected'] }, requestId: 'req-test-1' };
+    }
+    if (params.action === 'database.commitTransaction' || params.action === 'database.abortTransaction') return {};
+    throw new Error(`unexpected SDK action: ${params.action}`);
+  };
+
+  try {
+    const db = cloudbaseSdk.init({
+      env: 'local-adapter-test',
+      secretId: 'local-test-secret-id',
+      secretKey: 'local-test-secret-key',
+    }).database();
+    const result = await db.runTransaction(async (transaction) => {
+      const addResult = await transaction.collection('idempotency').add({
+        _id: 'idem_v1_selected',
+        operation: 'provider.profile.update',
+      });
+      const { requireSingleDocumentAddReceipt } = loadTypeScriptModule(
+        'apps/cloud-functions/src/adapters/cloudbase-add-result.ts',
+      );
+      return requireSingleDocumentAddReceipt(addResult, 'transaction');
+    }, 0);
+
+    assert.deepEqual(result, { documentId: 'idem_v1_selected', requestId: 'req-test-1' });
+    assert.deepEqual(calls.map(({ action }) => action), [
+      'database.startTransaction',
+      'database.insertDocument',
+      'database.commitTransaction',
+    ]);
+    assert.equal(calls[1].transactionId, 'tx-test-1');
+    assert.equal(JSON.parse(calls[1].data[0])._id, 'idem_v1_selected');
+
+    calls.length = 0;
+    await assert.rejects(db.runTransaction(async (transaction) => {
+      const addResult = await transaction.collection('idempotency').add({
+        _id: 'idem_v1_selected',
+        operation: 'provider.profile.update',
+        forceError: true,
+      });
+      const { requireSingleDocumentAddReceipt } = loadTypeScriptModule(
+        'apps/cloud-functions/src/adapters/cloudbase-add-result.ts',
+      );
+      return requireSingleDocumentAddReceipt(addResult, 'transaction');
+    }, 0), {
+      code: 'CLOUDBASE_ADD_UNCONFIRMED',
+    });
+    assert.deepEqual(calls.map(({ action }) => action), [
+      'database.startTransaction',
+      'database.insertDocument',
+      'database.abortTransaction',
+    ]);
+  } finally {
+    apiRequester.request = originalRequest;
+  }
+});
+
 test('paired SP08 records distinguish local adapter evidence from target-runtime and cloud proof', () => {
   const mapping = JSON.parse(fs.readFileSync(
     path.join(root, 'docs/sp08-idempotency-physical-mapping-20261106.json'),

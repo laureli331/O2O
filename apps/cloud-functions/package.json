@@ -6,6 +6,9 @@
   "engines": {
     "node": ">=20.19.0 <21"
   },
+  "dependencies": {
+    "@cloudbase/node-sdk": "3.18.7"
+  },
   "scripts": {
     "check": "tsc --project tsconfig.json"
   }
