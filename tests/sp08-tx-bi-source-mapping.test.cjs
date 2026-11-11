@@ -12,6 +12,7 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
 
   assert.equal(mapping.taskId, 'SP08');
   assert.equal(mapping.status, 'contract-indexed-physical-mapping-open');
+  assert.equal(mapping.logicalReviewStatus, 'candidate-source-traced-not-physically-mapped');
   assert.equal(mapping.productAcceptancePassed, false);
   assert.equal(mapping.cloudMutationsPerformed, false);
   assert.deepEqual(mapping.transactions.map((entry) => entry.id), contract.transactions.map((entry) => entry.id));
@@ -26,12 +27,32 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
     && entry.physicalConstraint === null
     && entry.productResult === 'not-executed'
   )));
+  for (const entry of [...mapping.transactions, ...mapping.invariants]) {
+    const review = entry.logicalReview;
+    assert.equal(review.status, 'logical-candidate-source-traced-not-physical', entry.id);
+    assert.ok(review.facts.length > 0, `${entry.id} has no confirmed logical fact`);
+    assert.ok(review.sourceRefs.length > 0, `${entry.id} has no source references`);
+    assert.ok(
+      review.responsibleModules.length > 0 || review.responsibleCards.length > 0,
+      `${entry.id} has no responsibility boundary`,
+    );
+    assert.ok(review.responsibleCards.every((card) => /^SP\d{2}/.test(card)), `${entry.id} mixes Module IDs into card owners`);
+    assert.ok(review.unresolvedInputs.length > 0, `${entry.id} has no unresolved-input disclosure`);
+    assert.ok(review.runtimeGates.length > 0, `${entry.id} has no runtime-gate disclosure`);
+    for (const source of review.sourceRefs) {
+      assert.ok(fs.existsSync(path.join(root, source.path)), `missing logical source: ${source.path}`);
+    }
+  }
 
   const tx01 = mapping.transactions.find((entry) => entry.id === 'TX01');
   const bi01 = mapping.invariants.find((entry) => entry.id === 'BI01');
   assert.match(tx01.limitation, /F09-specific.*does not map TX01/);
   assert.match(bi01.limitation, /F09-specific.*does not prove BI01/);
   assert.match(markdown, /does not define physical collections, fields, indexes, SDK calls, or transaction read\/write sets/i);
+  assert.match(markdown, /^## 逻辑候选来源审阅/m);
+  for (const entry of [...mapping.transactions, ...mapping.invariants]) {
+    assert.match(markdown, new RegExp(`\\| ${entry.id} \\|`), `${entry.id} is absent from the readable index`);
+  }
   assert.match(markdown, /A3-03 remains HOLD/);
 
   for (const evidence of mapping.localCodeEvidence) {

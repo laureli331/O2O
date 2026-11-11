@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "仅将后端架构合同的 TX01-TX12 与 BI01-BI10 纳入覆盖索引；不设计物理 schema、读写集、索引、SDK 调用或云端验证方案。",
+  "scope": "仅将后端架构合同 TX01-TX12 与 BI01-BI10 纳入覆盖索引，并补充来源可追溯的逻辑候选、责任卡、未决输入和验证门槛；不设计物理 schema、读写集、索引、SDK 调用或云端验证方案。",
   "transactions": [
     {
       "id": "TX01",
@@ -18,7 +18,33 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "F09-specific candidate: does not map TX01. F09 deterministic ID plus add is a local candidate and does not map the generic TX01 fact set, permission check, or transaction read/write set. Current repository evidence does not define physical collections, fields, indexes, SDK calls, or transaction read/write sets for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization."
+      "limitation": "F09-specific candidate: does not map TX01. F09 deterministic ID plus add is a local candidate and does not map the generic TX01 fact set, permission check, or transaction read/write set. Current repository evidence does not define physical collections, fields, indexes, SDK calls, or transaction read/write sets for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization.",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "同一主体、操作与请求键绑定当前权限/对象版本；同键同载荷重放原结果，异载荷拒绝；结果未知先查原请求。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/sp08-idempotency-physical-mapping-20261106.md",
+            "locator": "F09 局部候选与边界"
+          }
+        ],
+        "responsibleCards": [],
+        "unresolvedInputs": [
+          "F09 以外各命令的规范化载荷/等价规则；可信主体与授权范围构造；持久化原结果查询接口。"
+        ],
+        "runtimeGates": [
+          "同键并发唯一胜者；接受记录与业务写原子性；请求超时后的查原结果与恢复。"
+        ],
+        "responsibleModules": [
+          "共用命令入口"
+        ]
+      }
     },
     {
       "id": "TX02",
@@ -30,7 +56,40 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "当前有效申请、时间/费用版本与必要授权参与正式选人；同需求当前轮次最多一个承接；闲置确认绑定买家确认的当前版本。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§5.2–§5.3"
+          },
+          {
+            "path": "docs/sp08-object-ownership-map-20261105.md",
+            "locator": "F04 角色/阶段边界"
+          }
+        ],
+        "responsibleCards": [
+          "SP15",
+          "SP18–SP20"
+        ],
+        "unresolvedInputs": [
+          "当前轮次、申请、资格与授权的可信服务端来源；F04 附件具体角色/阶段由 SP15 细化。"
+        ],
+        "runtimeGates": [
+          "多人真实重叠竞争仅一人成功；失败不留下部分交易、授权或快照。"
+        ],
+        "responsibleModules": [
+          "交易与履约"
+        ]
+      }
     },
     {
       "id": "TX03",
@@ -42,7 +101,39 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "费用/内容/延期按当前版本和双方明确同意生效；关联内容与费用必须一起满足；拒绝/撤回保留历史。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§6.3、§7.1–§7.2"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03"
+          }
+        ],
+        "responsibleCards": [
+          "SP18–SP20"
+        ],
+        "unresolvedInputs": [
+          "双方可信身份、当前版本与关联变更事实来源；F20 数据保留期限及依据仍待 E03。"
+        ],
+        "runtimeGates": [
+          "旧同意不能覆盖新内容；关联变更不部分生效；撤回与确认竞争结果一致。"
+        ],
+        "responsibleModules": [
+          "交易与履约"
+        ]
+      }
     },
     {
       "id": "TX04",
@@ -54,7 +145,39 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "只有严格晚于当前有效到期且无有效异议/取消/故障保护阻断时才正常结束；截止时刻服务端有效收到的异议仍及时；取消不复活。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§6.2–§6.5"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR03、QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP18–SP20"
+        ],
+        "unresolvedInputs": [
+          "可信服务端接收时点、调度与故障保护事实来源；不得用客户端时间或自行增加宽限。"
+        ],
+        "runtimeGates": [
+          "截止边界与异议到达竞争；结束、权限回收、事件意图的持久化顺序；重复扫描和恢复不重复结束。"
+        ],
+        "responsibleModules": [
+          "交易与履约"
+        ]
+      }
     },
     {
       "id": "TX05",
@@ -66,7 +189,41 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "合法正常结束、有效费用/补费窗口及原佣金标准快照满足时形成唯一主计佣；费用未知不填零；更正不新造主记录或二次封顶。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§7.4–§8.2"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR01、QP06"
+          }
+        ],
+        "responsibleCards": [
+          "SP17",
+          "SP20",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "有效费用、原标准、补费窗口及交易事实的可信来源；计佣锁定点由 SP17 按原合同落实。"
+        ],
+        "runtimeGates": [
+          "并发/重复扫描不产生第二主记录；截止异议优先；更正、回滚与重放保持金额一致。"
+        ],
+        "responsibleModules": [
+          "佣金"
+        ]
+      }
     },
     {
       "id": "TX06",
@@ -78,7 +235,46 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "仅按已核实的实际付款事实分配可缴项；按最早到期抵付；不同实收保留独立事实，多收待退与抵付分离。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§8.1–§8.3"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E04"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP13",
+          "SP29",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "实际支付/查单/回调适用渠道和标识由 E04、SP13 核实；可信可缴项和账单来源由 SP29 落实。"
+        ],
+        "runtimeGates": [
+          "重复回调不重复入账；不同付款并发分配后余额一致；未知结果先查并可恢复。"
+        ],
+        "responsibleModules": [
+          "平台支付",
+          "账单"
+        ]
+      }
     },
     {
       "id": "TX07",
@@ -90,7 +286,48 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "退款累计不得超过原付款；处理中/已退金额计入上限；未知先查；零元不发起转账，费用类型各按原规则处理。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§8.3、§8.7"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03、E04"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP13",
+          "SP23",
+          "SP27",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "适用真实支付/退款通道和可查单字段依 E04、SP13；数据保留依据/期限依 E03；已开始制作的人工核实须遵循既有规则。"
+        ],
+        "runtimeGates": [
+          "并发申请不超退；渠道未知/重放不重复退款；实际退款事实与业务变更可恢复对账。"
+        ],
+        "responsibleModules": [
+          "平台支付",
+          "商家入驻/广告内容/广告位",
+          "账单"
+        ]
+      }
     },
     {
       "id": "TX08",
@@ -102,7 +339,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "每微信账号每活动最多领一张；所属商家对每券最多核销一次；停领/会员到期不作废已领且未过期券；活动优惠不构造居民交易佣金或付款。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/v1-scope-confirmed-20261026.md",
+            "locator": "首版活动券范围"
+          },
+          {
+            "path": "docs/sp08-object-ownership-map-20261105.md",
+            "locator": "活动券逻辑边界"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QC06–QC13"
+          }
+        ],
+        "responsibleCards": [
+          "SP25"
+        ],
+        "unresolvedInputs": [
+          "可信微信账号、商家归属、活动/券当前版本与操作接口；拒绝兑现、申诉/投诉异常细节由 SP25 责任范围补齐；E03 限真实数据处理。"
+        ],
+        "runtimeGates": [
+          "最后一张并发不超发；换码后旧确认失效；多端核销最多一次；故障后查原结果。"
+        ],
+        "responsibleModules": [
+          "活动券"
+        ]
+      }
     },
     {
       "id": "TX09",
@@ -114,7 +387,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "同位置时间区间不重售；同经营主体重叠最多一位；区间左闭右开；保留 24 小时；付款未知先查，不盲释放。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/banner-standard-service-confirmed-20261026.md",
+            "locator": "区间与保留规则"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QC16"
+          },
+          {
+            "path": "docs/v1-scope-confirmed-20261026.md",
+            "locator": "首版广告范围"
+          }
+        ],
+        "responsibleCards": [
+          "SP26–SP28"
+        ],
+        "unresolvedInputs": [
+          "已审核素材/经营主体/付款和时间事实来源；正式素材规格及整体制作边界按责任卡补齐。"
+        ],
+        "runtimeGates": [
+          "真实重叠与相邻区间竞争、跨位置同主体限制、迟到付款/未知释放及恢复。"
+        ],
+        "responsibleModules": [
+          "广告"
+        ]
+      }
     },
     {
       "id": "TX10",
@@ -126,7 +435,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "合法经历、自然人作者与方向共同限定有效评价；同方向最多一次成功修改和一条公开回应；公开审核版本与数值分离。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§10"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "RT04、RT16、QS01"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03、QG01"
+          }
+        ],
+        "responsibleCards": [
+          "SP21"
+        ],
+        "unresolvedInputs": [
+          "可信自然人/合法经历和审核版本来源；QG01 适用资格条件需核实；E03 期限/删除依据未定。"
+        ],
+        "runtimeGates": [
+          "跨账号自然人去重；并发评价/修改/回应；审核版替换与汇总一致；越权负例。"
+        ],
+        "responsibleModules": [
+          "评价"
+        ]
+      }
     },
     {
       "id": "TX11",
@@ -138,7 +483,45 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "BM11 负责审核与入驻窗口，SP11 负责通知/发送意图；72 小时从站内消息实际成功生成起算，未读或微信发送失败不改变起点。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/v1-scope-confirmed-20261026.md",
+            "locator": "通知窗口起算规则"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02、入驻审核相关验收"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03"
+          }
+        ],
+        "responsibleCards": [
+          "SP11",
+          "SP23"
+        ],
+        "unresolvedInputs": [
+          "入驻材料/审核标准仍按计划责任卡确认；站内成功生成的可信时间与事件/接收者版本需工程接入；E03 保留规则待定。"
+        ],
+        "runtimeGates": [
+          "消息生成/发送重试不重置窗口；业务事实与持久发送意图一致；失败恢复不漏发/重复生效。"
+        ],
+        "responsibleModules": [
+          "商家入驻（BM11）",
+          "通知"
+        ]
+      }
     },
     {
       "id": "TX12",
@@ -150,7 +533,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "账单按实际归账账户/月唯一且项目版本一致；72 小时仅在实际成功出账后起算。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§8.2–§8.3"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "账单与恢复验收"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03"
+          }
+        ],
+        "responsibleCards": [
+          "SP29"
+        ],
+        "unresolvedInputs": [
+          "可信账户、实际形成月份、应缴来源及成功发布/分批协议由 SP29 明确；财务数据保留依据/期限依 E03。"
+        ],
+        "runtimeGates": [
+          "批次失败/部分成功不形成完整公开账单或启期限；并发/重跑不重复出账；成功时间及结果可追溯。"
+        ],
+        "responsibleModules": [
+          "账单"
+        ]
+      }
     }
   ],
   "invariants": [
@@ -163,7 +582,37 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "F09-specific candidate: does not prove BI01. F09 deterministic ID plus add is an idempotency persistence candidate; it does not prove trusted scope, payload binding, original result replay, atomicity, or end-to-end enforcement. Current repository evidence does not define a physical constraint for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization."
+      "limitation": "F09-specific candidate: does not prove BI01. F09 deterministic ID plus add is an idempotency persistence candidate; it does not prove trusted scope, payload binding, original result replay, atomicity, or end-to-end enforcement. Current repository evidence does not define a physical constraint for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization.",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "可信主体、业务范围、操作与请求键绑定；同键同载荷重放原结果，异载荷拒绝；未知结果先查原请求。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/sp08-idempotency-physical-mapping-20261106.md",
+            "locator": "F09 局部候选与边界"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02"
+          }
+        ],
+        "responsibleCards": [],
+        "unresolvedInputs": [
+          "F09 以外操作的规范化/等价载荷规则；可信 actor/scope 和持久化原结果查询接口。"
+        ],
+        "runtimeGates": [
+          "同键并发唯一胜者；请求记录与业务写原子性；断网后的原结果查询和恢复。"
+        ],
+        "responsibleModules": [
+          "共用命令入口"
+        ]
+      }
     },
     {
       "id": "BI02",
@@ -174,7 +623,39 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "每需求当前轮次最多一个正式承接；重开形成新轮次；正式交易绑定当前双方、条件/时间/费用版本和必要授权。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§5.2–§5.3"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR01"
+          }
+        ],
+        "responsibleCards": [
+          "SP18–SP20"
+        ],
+        "unresolvedInputs": [
+          "轮次、申请/资格、当前版本和授权的可信服务端来源由业务实现落实。"
+        ],
+        "runtimeGates": [
+          "多人真实重叠竞争仅一人成功；失败不留下部分交易/授权/快照。"
+        ],
+        "responsibleModules": [
+          "交易与履约"
+        ]
+      }
     },
     {
       "id": "BI03",
@@ -185,7 +666,41 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "每笔正式交易仅一条主计佣；更正引用原记录并只体现获准差额；原标准与补费规则按合同计算。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§7.4、§8.2"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR01、QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP17",
+          "SP20",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "正式交易、有效费用、原标准/时间及主记录关联的可信事实接口。"
+        ],
+        "runtimeGates": [
+          "并发形成/更正、边界时钟、回滚与重放均不产生重复主记录或二次封顶。"
+        ],
+        "responsibleModules": [
+          "佣金"
+        ]
+      }
     },
     {
       "id": "BI04",
@@ -196,7 +711,40 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "本人账户与实际归账月唯一；账单仅归集有权且未重复的事实；72 小时从实际成功出账起算。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR01、QR06"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§8.2–§8.3"
+          }
+        ],
+        "responsibleCards": [
+          "SP29",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "可信账户、形成月份、应缴来源及成功出账/分批发布协议。"
+        ],
+        "runtimeGates": [
+          "并发归集不重复；失败或部分批次不形成完整账单、不启动期限；恢复后与来源一致。"
+        ],
+        "responsibleModules": [
+          "账单"
+        ]
+      }
     },
     {
       "id": "BI05",
@@ -207,7 +755,46 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "实际通道与外部付款交易唯一；退款操作/渠道结果唯一；累计退款受原付款约束。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§8.3、支付回调规则"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E04"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP13",
+          "SP23",
+          "SP27",
+          "SP30"
+        ],
+        "unresolvedInputs": [
+          "E04/SP13 核实真实收款、查单/退款能力、通道交易标识及回调验真；各业务渠道适用范围需由责任卡确认。"
+        ],
+        "runtimeGates": [
+          "重复/未知付款结果、并发退款额度、查单恢复与重复回调；须对接实际适用渠道验证。"
+        ],
+        "responsibleModules": [
+          "平台支付"
+        ]
+      }
     },
     {
       "id": "BI06",
@@ -218,7 +805,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "每合法经历/交易＋自然人作者＋方向一条有效评价；同方向至多一次成功修改和一条公开回应。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/prd.md",
+            "locator": "§10"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "RT04、RT16"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03、QG01"
+          }
+        ],
+        "responsibleCards": [
+          "SP21"
+        ],
+        "unresolvedInputs": [
+          "SP09/SP21 的可信自然人映射、合法经历与审核版本来源；QG01 适用准入需核实；E03 保存/删除依据未定。"
+        ],
+        "runtimeGates": [
+          "换账号仍识别同一自然人；并发评价/修改/回应、审核版竞争和恢复一致。"
+        ],
+        "responsibleModules": [
+          "评价"
+        ]
+      }
     },
     {
       "id": "BI07",
@@ -229,7 +852,43 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "微信账号＋活动最多领取一张；每券仅所属商家可核销一次；停领/到期不废止已领有效券。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/v1-scope-confirmed-20261026.md",
+            "locator": "首版活动券范围"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QC06–QC13"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03"
+          }
+        ],
+        "responsibleCards": [
+          "SP25"
+        ],
+        "unresolvedInputs": [
+          "可信微信账号/商家归属、活动/券版本与库存事实；异常拒兑/申诉细节按 SP25 补齐；E03 限真实数据处理。"
+        ],
+        "runtimeGates": [
+          "最后库存并发、同券多端核销、旧码请求及未知结果查询。"
+        ],
+        "responsibleModules": [
+          "活动券"
+        ]
+      }
     },
     {
       "id": "BI08",
@@ -240,7 +899,39 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "同位置不允许重叠区间；同经营主体重叠最多一个位置；区间为左闭右开，普通唯一字段不等价于区间冲突证明。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "BI08/TX09"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QC16"
+          }
+        ],
+        "responsibleCards": [
+          "SP26–SP28"
+        ],
+        "unresolvedInputs": [
+          "可信经营主体、位置/时间/状态输入和经验证的冲突协调协议；素材/退款细节由广告责任卡落实。"
+        ],
+        "runtimeGates": [
+          "同位置重叠、相邻区间、同主体跨位置和并发竞争及未知结果恢复。"
+        ],
+        "responsibleModules": [
+          "广告"
+        ]
+      }
     },
     {
       "id": "BI09",
@@ -251,7 +942,40 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "原业务事件＋有效版本＋接收者/渠道唯一投递意图；真实新事件不被旧去重键吞掉。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§6/BI09 与通知 Module"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QR02"
+          }
+        ],
+        "responsibleCards": [
+          "SP11"
+        ],
+        "unresolvedInputs": [
+          "SP11 按事件逐类明确稳定事件身份、有效版本、收件角色/渠道及失败恢复接口。"
+        ],
+        "runtimeGates": [
+          "业务事实与发送意图原子一致；重放、发送失败恢复不漏事件、不重复有效通知。"
+        ],
+        "responsibleModules": [
+          "通知",
+          "业务事件生产 Module"
+        ]
+      }
     },
     {
       "id": "BI10",
@@ -262,7 +986,44 @@
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
       "physicalMappingStatus": "not-mapped",
       "physicalConstraint": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "logicalReview": {
+        "status": "logical-candidate-source-traced-not-physical",
+        "facts": [
+          "授权须绑定原业务对象、当前轮次/双方/版本；新对象不继承旧授权，结束后不恢复旧地址/凭据访问。"
+        ],
+        "sourceRefs": [
+          {
+            "path": "docs/backend-architecture-contract-20261103.md",
+            "locator": "§5–§6; item-specific TX/BI clause"
+          },
+          {
+            "path": "docs/sp08-object-ownership-map-20261105.md",
+            "locator": "F04/F20 权限边界"
+          },
+          {
+            "path": "docs/v1-quality-acceptance-20261027.md",
+            "locator": "QS01、QS02、QS07"
+          },
+          {
+            "path": "docs/external-evidence.md",
+            "locator": "E03"
+          }
+        ],
+        "responsibleCards": [
+          "SP08",
+          "SP09"
+        ],
+        "unresolvedInputs": [
+          "SP09 定义账号主键/可信身份映射；F04 附件角色/阶段由 SP15 细化；E03 保存/删除依据未定。"
+        ],
+        "runtimeGates": [
+          "未授权读取负例、结束撤权、旧地址/凭据访问、不同会话竞态须受控验证。"
+        ],
+        "responsibleModules": [
+          "共用对象归属/权限边界"
+        ]
+      }
     }
   ],
   "localCodeEvidence": [
@@ -286,5 +1047,6 @@
       "scope": "说明 Cloud Function 工作区状态与无部署入口/SDK 的边界。",
       "limit": "文档声明不是运行时行为实证。"
     }
-  ]
+  ],
+  "logicalReviewStatus": "candidate-source-traced-not-physically-mapped"
 }
