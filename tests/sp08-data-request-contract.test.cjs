@@ -2014,6 +2014,10 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   const map = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'sp08-object-ownership-map-20261105.json'), 'utf8'));
   const backend = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'backend-architecture-contract-20261103.json'), 'utf8'));
   const progress = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'sp08-data-request-contract-progress-20261105.json'), 'utf8'));
+  const ownershipMarkdown = fs.readFileSync(path.join(root, 'docs', 'sp08-object-ownership-map-20261105.md'), 'utf8');
+  const confirmedScope = fs.readFileSync(path.join(root, 'docs', 'v1-scope-confirmed-20261026.md'), 'utf8');
+  const qualityContract = fs.readFileSync(path.join(root, 'docs', 'v1-quality-acceptance-20261027.md'), 'utf8');
+  const prd = fs.readFileSync(path.join(root, 'docs', 'prd.md'), 'utf8');
 
   assert.equal(map.taskId, 'SP08');
   assert.equal(map.status, 'logical-draft');
@@ -2035,11 +2039,44 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   const f11 = map.fieldGroups.find((group) => group.prdFieldId === 'F11');
   assert.ok(f04.conditionalView.some((view) => view.includes('附件仅获准任务参与方可见')));
   assert.match(f04.snapshotRule, /附件仅获准任务参与方可见/);
+  const publicRequestProjection = map.snapshots.find((snapshot) => snapshot.id === 'public-request-projection');
+  assert.match(publicRequestProjection.rule, /F04附件仅获准任务参与方可见/);
+  assert.doesNotMatch(publicRequestProjection.rule, /F04附件.*未定/);
   assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /逻辑可见范围已确认为仅获准任务参与方.*物理授权及上传\/读取路径仍未实现或验证/);
   assert.ok(f11.conditionalView.some((view) => view.includes('仅相关申请/履约角色可见')));
   assert.ok(f11.publicView.some((view) => view.includes('不暴露具体时段/忙碌信息')));
   assert.match(f11.snapshotRule, /仅相关申请\/履约角色可见/);
   assert.match(map.unresolved.find((item) => item.id === 'provider-schedule-view').impact, /逻辑读者范围已确认.*页面\/阶段\/字段.*SP14/);
+  const f08 = map.fieldGroups.find((group) => group.prdFieldId === 'F08');
+  assert.equal(f08.releaseScope, 'first-edition');
+  assert.match(f08.source, /v1-scope-confirmed-20261026/);
+  assert.doesNotMatch(f08.snapshotRule, /第二版延后|PRD 延后业务边界/);
+  assert.match(confirmedScope, /V11—V13广告放到首版/);
+  assert.match(ownershipMarkdown, /F08.*广告.*首版范围/);
+  const f20 = map.fieldGroups.find((group) => group.prdFieldId === 'F20');
+  assert.match(f20.snapshotRule, /实际支出凭据仅当前必要双方可见/);
+  assert.match(f20.snapshotRule, /不自动给运营旧凭据权限/);
+  assert.doesNotMatch(f20.snapshotRule, /必要运营可读/);
+  assert.match(prd, /每实际支出项目凭据.*仅当前必要双方可看.*不自动给运营旧凭据权限/);
+  const feeAndEvidence = map.snapshots.find((snapshot) => snapshot.id === 'fee-and-evidence');
+  assert.match(feeAndEvidence.rule, /F20.*不自动给运营旧凭据权限/);
+  assert.match(feeAndEvidence.rule, /F21.*必要处置范围/);
+  assert.doesNotMatch(feeAndEvidence.rule, /F20.*必要运营可读/);
+  const activityCoupon = map.nonFieldObjects.find((object) => object.id === 'activity-coupon');
+  assert.equal(activityCoupon.ownerModule, '活动券');
+  assert.equal(activityCoupon.ownerTask, 'SP25');
+  assert.equal(activityCoupon.physicalMappingStatus, 'not-mapped');
+  assert.ok(activityCoupon.sourceReferences.some((source) => source.includes('backend-architecture-contract-20261103.md')));
+  assert.ok(activityCoupon.sourceReferences.some((source) => source.includes('v1-scope-confirmed-20261026.md')));
+  assert.match(activityCoupon.logicalRules, /每个微信账号每个活动最多?限领1张/);
+  assert.match(activityCoupon.logicalRules, /(?:该|所属)商家核销1次/);
+  assert.match(activityCoupon.logicalRules, /已领取.*固定有效期/);
+  assert.match(activityCoupon.unresolvedInputs.join(' '), /物理.*读写集.*并发/);
+  assert.match(ownershipMarkdown, /非 F01–F22 字段对象的逻辑来源/);
+  assert.match(ownershipMarkdown, /活动券不新增 PRD 字段组/);
+  assert.match(qualityContract, /QC08 最后一张券与限领/);
+  assert.match(qualityContract, /QC09 核销归属换码与过期/);
+  assert.match(qualityContract, /QC10 一次核销与未知重放/);
   assert.ok(map.decisions.some((decision) => (
     decision.id === 'f04-authorized-participant-attachments'
     && decision.status === 'confirmed'
