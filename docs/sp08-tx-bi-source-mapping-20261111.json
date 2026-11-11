@@ -1,0 +1,290 @@
+{
+  "taskId": "SP08",
+  "createdOn": "2026-11-11",
+  "status": "contract-indexed-physical-mapping-open",
+  "productAcceptancePassed": false,
+  "cloudMutationsPerformed": false,
+  "cloudbaseExecutionAuthorized": false,
+  "sourceContract": "docs/backend-architecture-contract-20261103.json",
+  "scope": "仅将后端架构合同的 TX01-TX12 与 BI01-BI10 纳入覆盖索引；不设计物理 schema、读写集、索引、SDK 调用或云端验证方案。",
+  "transactions": [
+    {
+      "id": "TX01",
+      "scenario": "接受任一副作用命令",
+      "consistentFacts": "当前权限/对象版本、幂等接受记录、操作结果及同次业务变更",
+      "failureAndRaceAcceptance": "同键异载荷拒绝；请求成功后断网、重复请求和不同actor同键不能重复或串单",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "F09-specific candidate: does not map TX01. F09 deterministic ID plus add is a local candidate and does not map the generic TX01 fact set, permission check, or transaction read/write set. Current repository evidence does not define physical collections, fields, indexes, SDK calls, or transaction read/write sets for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization."
+    },
+    {
+      "id": "TX02",
+      "scenario": "正式选人/闲置确认",
+      "consistentFacts": "当前有效申请/时间/费用告知、需求当前轮次唯一承接、交易、原佣金标准快照、必要联系授权、事件意图",
+      "failureAndRaceAcceptance": "两人并发只能一成功；闲置必须买家确认当前版本；任何失败不留下部分授权/快照或另一交易",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX03",
+      "scenario": "费用/内容/延期确认",
+      "consistentFacts": "当前版本双方明确同意、原/新有效快照；关联内容与费用须都满足才一起生效",
+      "failureAndRaceAcceptance": "待确认不覆盖旧值；新内容不能被旧同意带过；拒绝/撤回保留历史，不因请求自动改到期",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX04",
+      "scenario": "正常结束与异议/保护",
+      "consistentFacts": "当前有效到期、有效交付异议/解除版本、故障及恢复保护、唯一结束事实、权限回收及事件意图",
+      "failureAndRaceAcceptance": "截止有效收到的异议及时，严格超过且无阻断才结束；取消不复活。SP08须证明可信接收时点、持久化顺序和竞争优先级，不能自行加宽限或用客户端时间",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX05",
+      "scenario": "形成主计佣",
+      "consistentFacts": "合法正常结束及有效费用/首次补费窗口、原标准快照、唯一主记录、实际形成月份和事件",
+      "failureAndRaceAcceptance": "未知费用不填0、不能因结束就立即造佣金；7.4补费窗口/费用异议独立。已有主记录更正不再新造主记录或二次封顶",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX06",
+      "scenario": "实收与抵付/多收",
+      "consistentFacts": "已验证渠道付款唯一事实、当前可缴项、按最早到期的分配、剩余应缴和多收待退",
+      "failureAndRaceAcceptance": "争议暂缓款不自动占款，部分缴纳不刷新期限；不同实际付款都留事实，同回调只一次；退款不令原有效抵付重新欠缴",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX07",
+      "scenario": "退款申请与确认",
+      "consistentFacts": "原付款、实际可退/已退/处理中金额、唯一退款操作、渠道请求及可核对结果",
+      "failureAndRaceAcceptance": "并发不能超退；渠道未知先查，不重复发起；0拟退不造转账；入驻/制作/广告位/多收各依本来的规则",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX08",
+      "scenario": "领券与核销",
+      "consistentFacts": "当前活动/有效期/经营资格、账号限领、库存与本人券；核销核对当前码/版本、所属商家及一次结果",
+      "failureAndRaceAcceptance": "最后一张不超发；换码旧确认失效；核销最多一次；停领/入驻到期不能作废已领有效券",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX09",
+      "scenario": "广告区间占用/释放",
+      "consistentFacts": "已通过素材、完整区间、固定位置、主体重叠限制、实际保留期限及付款/核对状态",
+      "failureAndRaceAcceptance": "单次预查询“无重叠”不是并发安全证据；SP08/SP27须用经验证的冲突锚点/串行化或等价原子机制验证相邻与重叠区间；未知不释放重售",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX10",
+      "scenario": "评价与修改/回应",
+      "consistentFacts": "当前资格/方向/自然人、窗口、唯一数值与一次修改消耗、当前图文/回应版本和可见汇总版本",
+      "failureAndRaceAcceptance": "重试不多耗机会，旧审核不覆盖新候选；数值与内容审核独立；列表与汇总版本一致，不靠永久混版容忍错误",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX11",
+      "scenario": "审核通知与入驻窗口",
+      "consistentFacts": "审核当前版、站内消息实际成功生成事实及对应72小时窗口起点",
+      "failureAndRaceAcceptance": "待发意图不等于站内消息已成功生成；不等已读或微信送达。只审核通过或写入发送队列不能提前启动窗口",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "TX12",
+      "scenario": "实际成功出账",
+      "consistentFacts": "当前应缴来源、账户/月份唯一账单及项目一致版本、成功出账时点与期限",
+      "failureAndRaceAcceptance": "计划时间/队列开始不是成功出账；失败/部分批次不能公开成完整账单或启动72小时。实际事务规模和分批发布协议须SP08验证",
+      "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalReadWriteSet": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "BI01",
+      "name": "命令幂等",
+      "scope": "可信actor/归属＋操作＋操作键；绑定载荷摘要和原操作结果",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "F09-specific candidate: does not prove BI01. F09 deterministic ID plus add is an idempotency persistence candidate; it does not prove trusted scope, payload binding, original result replay, atomicity, or end-to-end enforcement. Current repository evidence does not define a physical constraint for this contract item; keep it unmapped pending later SP08 implementation evidence and authorization."
+    },
+    {
+      "id": "BI02",
+      "name": "正式承接",
+      "scope": "需求当前服务轮次至多一正式承接；重开是新轮次，不永久锁死同一帖",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI03",
+      "name": "主计佣",
+      "scope": "正式交易唯一主记录；更正另记原记录引用/批准依据与差额",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI04",
+      "name": "账单",
+      "scope": "本人账号＋实际归账月份唯一，项目来自有权且未重复归账的事实",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI05",
+      "name": "付款/退款",
+      "scope": "实际通道＋外部付款交易唯一；退款操作/渠道结果唯一且总额约束原付款",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI06",
+      "name": "评价",
+      "scope": "交易/合法经历＋作者自然人＋方向唯一；同方向最多一次成功修改与一条公开回应",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI07",
+      "name": "活动券",
+      "scope": "微信账号＋活动最多一领；每券最多一次核销，券与所属活动/商家关联不可由客户端替换",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI08",
+      "name": "广告",
+      "scope": "固定位置与时间区间无重售，同主体重叠期最多一位；不是普通单字段unique能直接证明",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI09",
+      "name": "通知",
+      "scope": "原业务事件＋有效版本＋接收者/渠道唯一投递意图；真实新事件不被旧去重键吞掉",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    },
+    {
+      "id": "BI10",
+      "name": "权限关联",
+      "scope": "原始业务对象、当前轮次/双方/版本与授权范围一致；新对象不继承旧授权，结束不恢复旧地址/凭据",
+      "enforcement": "服务器检查关联＋经实际验证的数据库约束/事务；物理方案SP08确认，应用层先查再写不构成证据",
+      "productResult": "not-executed",
+      "sourceContract": "docs/backend-architecture-contract-20261103.json",
+      "physicalMappingStatus": "not-mapped",
+      "physicalConstraint": null,
+      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。"
+    }
+  ],
+  "localCodeEvidence": [
+    {
+      "path": "apps/cloud-functions/src/adapters/cloudbase-add-result.ts",
+      "scope": "无 SDK 依赖的 add 回执形状校验；未接入业务事务。",
+      "limit": "不证明托管环境的 add、并发、提交、回滚或恢复行为。"
+    },
+    {
+      "path": "apps/cloud-functions/src/adapters/sha256-utf8.ts",
+      "scope": "Node SHA-256 UTF-8 本地适配器。",
+      "limit": "不证明 CloudBase 托管运行时或数据库行为。"
+    },
+    {
+      "path": "apps/cloud-functions/src/application/private-address-book-idempotency.ts",
+      "scope": "F09 纯决策辅助逻辑。",
+      "limit": "不执行持久读取/写入，不代表 TX01 或 BI01 完整实现。"
+    },
+    {
+      "path": "apps/cloud-functions/README.md",
+      "scope": "说明 Cloud Function 工作区状态与无部署入口/SDK 的边界。",
+      "limit": "文档声明不是运行时行为实证。"
+    }
+  ]
+}
