@@ -35,6 +35,21 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.cloudMutationsPerformed, false);
   assert.equal(mapping.physicalDesignSelected, false);
   assert.equal(mapping.runtimeVerified, false);
+  const topologyCandidate = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-logical-storage-topology-candidate'
+  ));
+  assert.equal(topologyCandidate.status, 'accepted-as-follow-up-design-baseline');
+  assert.equal(topologyCandidate.decisionScope, 'logical record topology only; not a selected physical schema or SDK implementation');
+  assert.equal(topologyCandidate.userAcceptedOn, '2026-11-11');
+  assert.deepEqual(topologyCandidate.components.map((component) => component.logicalRole), [
+    'address-entry',
+    'owner-control',
+  ]);
+  assert.ok(topologyCandidate.components.every((component) => (
+    component.physicalCollection === null && component.physicalFieldNames.length === 0
+  )));
+  assert.equal(topologyCandidate.physicalSchemaSelected, false);
+  assert.equal(topologyCandidate.runtimeVerified, false);
   const defaultPointerDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-owner-default-pointer'
   ));
@@ -172,6 +187,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
 
   for (const marker of [
     '物理字段名、类型、集合及索引均未选定',
+    '已接受的逻辑存储拓扑候选（2026-11-11）',
+    '候选 B 已由用户接受为后续设计基线',
+    '地址簿条目按地址独立存储，并为每个逻辑 Owner 设置一条控制记录',
     'expectedVersion',
     '仅本人管理',
     '四字段任务快照',

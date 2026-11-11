@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "taskId": "SP08",
   "featureId": "F09",
-  "date": "2026-11-10",
+  "date": "2026-11-11",
   "title": "私人地址簿物理映射候选",
   "status": "source-mapped-physical-design-unselected",
   "sourceCommit": "50b0f9183e445391a768a20e2dfd0b963a2f72b4",
@@ -11,6 +11,47 @@
   "physicalDesignSelected": false,
   "runtimeVerified": false,
   "userDecisions": [
+    {
+      "id": "f09-logical-storage-topology-candidate",
+      "status": "accepted-as-follow-up-design-baseline",
+      "decision": "Use separate logical address-entry records plus one owner-scoped logical control record for the default address ID (or null) and default-pointer revision.",
+      "decisionScope": "logical record topology only; not a selected physical schema or SDK implementation",
+      "userAcceptedOn": "2026-11-11",
+      "components": [
+        {
+          "logicalRole": "address-entry",
+          "multiplicity": "one per address",
+          "physicalCollection": null,
+          "physicalFieldNames": []
+        },
+        {
+          "logicalRole": "owner-control",
+          "multiplicity": "one per logical owner",
+          "logicalContents": ["defaultAddressId-or-null", "defaultPointerRevision"],
+          "physicalCollection": null,
+          "physicalFieldNames": []
+        }
+      ],
+      "rationale": "Preserves independently managed address entries and gives the owner-scoped pointer/revision one logical home without assuming an address-count limit.",
+      "tradeoffs": [
+        "Cross-record atomicity between address entries and owner control state remains to be designed and verified.",
+        "The owner control record may become a concurrency conflict point and requires contention evidence."
+      ],
+      "alternativesReviewed": [
+        {
+          "id": "owner-aggregate-document",
+          "status": "not-selected",
+          "reason": "The PRD defines no address-count limit; aggregate growth and concentrated write contention cannot yet be assessed."
+        },
+        {
+          "id": "per-entry-default-marker-with-unique-index",
+          "status": "not-selected",
+          "reason": "CloudBase documents missing unique-index fields as null; sparse/partial uniqueness suitable for this invariant is not established."
+        }
+      ],
+      "physicalSchemaSelected": false,
+      "runtimeVerified": false
+    },
     {
       "id": "f09-owner-default-pointer",
       "status": "candidate-selected",
@@ -77,6 +118,7 @@
   ],
   "scope": [
     "map F09 source-backed logical fields to an explicitly unselected physical representation",
+    "record the user-accepted logical storage topology candidate without selecting physical schema or SDK behavior",
     "record owner-scoped access requirements without inventing endpoint or SDK method names",
     "preserve the confirmed four-field detached task snapshot rule",
     "keep physical version source, default-pointer conflict detection/atomicity, deletion/cleanup, retention, and physical access decisions unresolved"
