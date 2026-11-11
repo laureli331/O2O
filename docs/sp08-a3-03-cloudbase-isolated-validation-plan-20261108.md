@@ -560,6 +560,18 @@ SP08 保持 `in-progress`，SP09 保持 `planned`，`productAcceptancePassed=fal
 
 显式事务的成功 commit/rollback Promise 只能证明对应 API 调用已完成；拒绝、超时或未 settle 一律归为未知，除非目标运行时另有可观察、已验证的 session 终态。本报告不假设 CloudBase 会自动回滚或自动终止所有未知事务。
 
+#### 18.2.1 官方冲突终止说明：条件性证据候选
+
+2026-11-11 只读核对的 [CloudBase 官方事务文档](https://docs.cloudbase.net/database/transaction)说明：事务修改文档时会锁定相关文档；无法取得目标文档锁的事务会因写冲突而终止。该文档还说明，超过 10 秒仍未提交或中止的事务会被服务端回收，后续操作返回 `DATABASE_TRANSACTION_FAIL`。官方 [Node SDK 数据库文档](https://github.com/TencentCloudBase/node-sdk/blob/master/docs/database/database.md)的 `runTransaction` 示例将 `DATABASE_TRANSACTION_CONFLICT` 作为模拟错误抛出；该模拟示例本身不证明目标运行时实际冲突响应或 session 终态。
+
+上述官方说明为“提交因写锁冲突而失败时，事务会终止”提供了平台文档依据，但还没有证明目标 `cloud1`、当前 CloudBase 数据库形态及锁定的 `wx-server-sdk@4.0.2` / `@cloudbase/database@1.4.3` 运行组合会以何种响应呈现该终止，也没有提供本项目已验证的事务状态查询入口。因此它是可供后续评审的**条件性证据候选**，不改变本节现行 HOLD 规则。10 秒回收说明也不单独证明某个具体 session 已终止；仅等待 10 秒、函数结束或服务端回收，仍不得触发读回、对账或 CLEAN。
+
+若后续要采用该候选，须在获准的受控运行中，对 callback 收到的每个 session 分别保留可关联的 session 标识，并透明观察 SDK 实际发出的 `commit()` Promise 的 settle 结果；观察层必须原样返回成功结果或重新抛出原错误，不能改变 `runTransaction` 的冲突重试控制流。只有首次 session 的 `commit()` Promise 明确以 `DATABASE_TRANSACTION_CONFLICT` 拒绝，且受控证据能把该次响应与官方所述写锁冲突终止语义及该 session 关联，才可提交评审是否将其认定为该 session 的终态证据。不得仅凭 wrapper fulfilled/rejected、callback 重入、transaction 对象的本地 `commited`/`aborted` 标记或错误文本作此认定。
+
+若观察到网络/网关错误、超时、Promise 未 settle、非精确冲突码、无法关联到首次 session，或目标环境不能证实上述错误映射，则仍记为 `unknown`：停止读回、对账、清理、重发及后续写入并保留现场。不得为了探测状态追加事务读操作；官方 10 秒回收说明不构成该操作的授权或免计依据。
+
+**预算影响（未运行、非新增额度）：**若透明观察只记录原计划中已发生的 `commit()` Promise 结果，且不增加数据库 SDK 方法、函数 invocation、持久化 claim 文档或控制面动作，CON-03 仍按最多 22 次可见 SDK 方法计；否则每个新增 SDK 方法均须计入，当前完整路径已达到 200 次硬上限，没有可用余量。若需要额外函数调用、持久化证据文档、上传/部署或控制台核查，也须分别重算当前至少 27 次函数调用、34 条文档峰值及至少 20 次控制面动作；本节不批准扩额，也不证明观察方案可实现。
+
 ### 18.3 指定 _id add：消费者依赖闭合及执行顺序
 
 add 能力必须按原语分别证明。普通 collection add 的证据不能替代事务会话 add，事务 add 的证据也不能替代普通 add。任何 set、upsert 或覆盖写都不能冒充指定 _id 的 add。
