@@ -572,6 +572,10 @@ SP08 保持 `in-progress`，SP09 保持 `planned`，`productAcceptancePassed=fal
 
 **预算影响（未运行、非新增额度）：**若透明观察只记录原计划中已发生的 `commit()` Promise 结果，且不增加数据库 SDK 方法、函数 invocation、持久化 claim 文档或控制面动作，CON-03 仍按最多 22 次可见 SDK 方法计；否则每个新增 SDK 方法均须计入，当前完整路径已达到 200 次硬上限，没有可用余量。若需要额外函数调用、持久化证据文档、上传/部署或控制台核查，也须分别重算当前至少 27 次函数调用、34 条文档峰值及至少 20 次控制面动作；本节不批准扩额，也不证明观察方案可实现。
 
+**本地模拟结果（2026-11-11；非 CloudBase 运行证据）：**专项测试 [sp08-a3-03-transaction-commit-observer.test.cjs](../tests/sp08-a3-03-transaction-commit-observer.test.cjs) 直接加载锁定的 `@cloudbase/database@1.4.3`，仅将 SDK 的 `Db.reqClass` 请求传输替换为本地 mock；`node --test tests/sp08-a3-03-transaction-commit-observer.test.cjs` 结果为 **3/3 通过**。测试覆盖：观察到首次 commit 的冲突拒绝后 SDK 仍按原路径重试；非冲突拒绝保持原错误对象并继续 SDK 原有 rollback 路径；两个并发 wrapper 的 callback/session 序号不串线。观察层在 Promise settle 后恢复原事务对象方法。该 mock 轨迹未因观察层增加数据库 SDK 请求，但这只是本地方法轨迹，不是 CloudBase 操作或账单结果。
+
+该结果证明观察层可与当前锁定 SDK 的本地实现协作，不证明目标环境的实际冲突响应映射，也没有证明任何真实 session 的服务端终态。仍须在后续获准的受控运行中证明首次 session 的精确冲突响应与官方写冲突终止语义相符；否则按 `unknown` 停止后续读回、对账和清理。A3-03 继续 `HOLD`，CON-03 仍按最多 22 次可见 SDK 方法计，完整路径与控制面预算均不变且未获得准入。
+
 ### 18.3 指定 _id add：消费者依赖闭合及执行顺序
 
 add 能力必须按原语分别证明。普通 collection add 的证据不能替代事务会话 add，事务 add 的证据也不能替代普通 add。任何 set、upsert 或覆盖写都不能冒充指定 _id 的 add。
