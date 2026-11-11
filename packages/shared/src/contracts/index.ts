@@ -19,6 +19,7 @@ export * from './private-address-book';
 export * from './private-address-book-draft-digest';
 export * from './private-address-book-command-digest';
 export * from './private-address-book-mutation-plan';
+export * from './private-address-book-command-service';
 export * from './private-address-book-atomic-command';
 export * from './provider-license-image-count';
 export * from './public-image-count';

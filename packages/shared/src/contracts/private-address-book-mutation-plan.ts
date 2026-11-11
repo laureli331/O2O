@@ -31,7 +31,7 @@ export type PrivateAddressBookMutationPlanInput = PrivateAddressBookMutationPlan
   | {
     readonly command: Exclude<PrivateAddressBookCommand, { readonly operation: 'create' }>;
     /** Owner-scoped state supplied by the caller; this planner does not prove ownership. */
-    readonly currentAddress: PrivateAddressBookCurrentEntry;
+    readonly currentAddress: PrivateAddressBookCurrentEntry | null;
   }
 );
 
