@@ -25,7 +25,7 @@ export type PrivateAddressBookMutationPlanInput = PrivateAddressBookMutationPlan
   | {
     readonly command: Extract<PrivateAddressBookCommand, { readonly operation: 'create' }>;
     readonly currentAddress: null;
-    /** Opaque ID allocated before the transaction and kept stable across retries. */
+    /** Opaque ID allocated once by the command service and reused across callback retries. */
     readonly newAddressId: string;
   }
   | {

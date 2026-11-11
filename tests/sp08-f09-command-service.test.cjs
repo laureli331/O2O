@@ -449,6 +449,33 @@ test('F09 local transactional fake commits address, pointer and idempotency resu
   );
 });
 
+test('F09 create reuses one address ID when the transaction adapter re-enters the callback', async () => {
+  const { executePrivateAddressBookCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-command-service.ts',
+  );
+  const fake = createTransactionalFakePorts();
+  const idsUsedAcrossAttempts = [];
+  const applyMutationPlan = fake.ports.applyMutationPlan;
+  fake.ports.applyMutationPlan = async (transaction, owner, plan) => {
+    idsUsedAcrossAttempts.push(plan.address.addressId);
+    await applyMutationPlan(transaction, owner, plan);
+  };
+  fake.ports.runAtomic = async (work) => {
+    const committedBeforeAttempts = fake.snapshot();
+    await work({ state: cloneTransactionalState(committedBeforeAttempts) });
+    return work({ state: cloneTransactionalState(committedBeforeAttempts) });
+  };
+
+  const outcome = await executePrivateAddressBookCommand(
+    createTransactionalCommand('request-callback-reentry', 'operation-callback-reentry'),
+    fake.ports,
+  );
+
+  assert.equal(outcome.kind, 'executed');
+  assert.deepEqual(idsUsedAcrossAttempts, ['fake-address-1', 'fake-address-1']);
+  assert.equal(fake.allocatedAddressIdCount, 1);
+});
+
 test('F09 local transactional fake replays the committed result without a second mutation', async () => {
   const { executePrivateAddressBookCommand } = loadTypeScriptModule(
     'packages/shared/src/application/private-address-book-command-service.ts',
