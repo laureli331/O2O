@@ -1853,7 +1853,23 @@ test('SP08 records deterministic document ID plus add as selected but unproven p
   assert.ok(sdkAudit.sourceObservations.includes('database 1.4.3 collection.add returns a truthy-code result instead of throwing'));
   assert.ok(sdkAudit.sourceObservations.includes('database 1.4.3 runTransaction awaits callback success before attempting commit'));
   assert.equal(sdkAudit.localAdapter.path, 'apps/cloud-functions/src/adapters/cloudbase-add-result.ts');
-  assert.equal(sdkAudit.localAdapter.sdkDependencyAdded, false);
+  assert.equal(sdkAudit.localAdapter.sdkDependencyAdded, true);
+  assert.equal(sdkAudit.localAdapter.sdkDependencyVersion, '3.18.7');
+  assert.equal(sdkAudit.localAdapter.sdkIntegrationTest.test, 'tests/sp08-node-idempotency-adapter.test.cjs');
+  assert.equal(sdkAudit.localAdapter.sdkIntegrationTest.transport, 'in-process SDK requester stub');
+  assert.deepEqual(sdkAudit.localAdapter.sdkIntegrationTest.cases, [
+    'transaction add sends the requested _id and transactionId',
+    'confirmed add receipt passes the adapter and the transaction commits',
+    'truthy-code add result is rejected and the SDK wrapper requests rollback',
+  ]);
+  assert.equal(sdkAudit.localAdapter.sdkIntegrationTest.executedNodeVersion, '20.19.5');
+  assert.equal(sdkAudit.localAdapter.sdkIntegrationTest.cloudCalls, false);
+  assert.equal(sdkAudit.localAdapter.sdkIntegrationTest.targetCloudBaseRuntimeProven, false);
+  const cloudFunctionsPackage = JSON.parse(fs.readFileSync(path.join(root, 'apps/cloud-functions/package.json'), 'utf8'));
+  const rootLock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(cloudFunctionsPackage.dependencies['@cloudbase/node-sdk'], '3.18.7');
+  assert.equal(rootLock.packages['node_modules/@cloudbase/node-sdk'].version, '3.18.7');
+  assert.equal(rootLock.packages['node_modules/@cloudbase/database'].version, '1.4.3');
   assert.equal(sdkAudit.limits.includes('No target CloudBase runtime or concurrent transaction proof'), true);
   assert.match(mappingMarkdown, /3\.18\.7/);
   assert.match(mappingMarkdown, /1\.4\.3/);

@@ -185,8 +185,21 @@
     "localAdapter": {
       "path": "apps/cloud-functions/src/adapters/cloudbase-add-result.ts",
       "test": "tests/sp08-node-idempotency-adapter.test.cjs",
-      "behavior": "Accept only a one-document receipt with a nonempty id; reject truthy-code or malformed values using a generic error; transaction mode also requires inserted=1 and ok=1.",
-      "sdkDependencyAdded": false
+      "behavior": "The pure adapter accepts only a one-document receipt with a nonempty id; rejects truthy-code or malformed values using a generic error; and in transaction mode also requires inserted=1 and ok=1.",
+      "sdkDependencyAdded": true,
+      "sdkDependencyVersion": "3.18.7",
+      "sdkIntegrationTest": {
+        "test": "tests/sp08-node-idempotency-adapter.test.cjs",
+        "transport": "in-process SDK requester stub",
+        "cases": [
+          "transaction add sends the requested _id and transactionId",
+          "confirmed add receipt passes the adapter and the transaction commits",
+          "truthy-code add result is rejected and the SDK wrapper requests rollback"
+        ],
+        "executedNodeVersion": "20.19.5",
+        "cloudCalls": false,
+        "targetCloudBaseRuntimeProven": false
+      }
     },
     "limits": [
       "No target CloudBase runtime or concurrent transaction proof",

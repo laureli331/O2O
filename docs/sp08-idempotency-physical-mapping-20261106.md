@@ -2,7 +2,7 @@
 
 ## 已确认的候选
 
-用户于 2026-11-06 选择“确定性文档 ID + `add`”，并确认版本化 SHA-256 编码。共享层已实现 ID 输入编码、文档 ID 格式函数，以及供载荷摘要候选使用的纯 JSON 稳定序列化工具；SP08 本地 Node 适配器已在 Node 20.19.3 下通过摘要已知向量和共享 ID 集成测试。Node 20.19.3 属于工作区锁定的 Node 20.19.x 运行时范围；CloudBase SDK/托管运行时接受性、并发和恢复仍未验证。本次只改仓库代码、测试和本地记录，没有调用或修改云资源，也没有新增依赖。
+用户于 2026-11-06 选择“确定性文档 ID + `add`”，并确认版本化 SHA-256 编码。共享层已实现 ID 输入编码、文档 ID 格式函数，以及供载荷摘要候选使用的纯 JSON 稳定序列化工具；SP08 本地 Node 适配器已在 Node 20.19.3 下通过摘要已知向量和共享 ID 集成测试。Node 20.19.3 属于工作区锁定的 Node 20.19.x 运行时范围；CloudBase SDK/托管运行时接受性、并发和恢复仍未验证。该前序代码增量没有调用或修改云资源，也没有新增依赖；2026-11-11 为本地 SDK 适配测试添加的依赖及边界见下文。
 
 候选范围应由可信服务端上下文、允许的业务操作和 `operationKey` 构成。客户端不能决定 actor/owner 或绕过操作白名单。记录需要绑定按具体操作规范化后的载荷摘要和原始命令结果；幂等占位、业务写入及结果应在同一事务边界，满足后端架构合同。这里记录约束，不代表具体业务操作的载荷规范化和事务已经实现。
 
@@ -61,9 +61,9 @@
 
 - 复用核查针对候选 SDK 的精确 npm tarball：[`@cloudbase/node-sdk@3.18.7`](https://registry.npmjs.org/@cloudbase/node-sdk/-/node-sdk-3.18.7.tgz) 的包元数据标注 MIT、Node `>=12`，并精确依赖 `@cloudbase/database@1.4.3`；[`@cloudbase/database@1.4.3`](https://registry.npmjs.org/@cloudbase/database/-/database-1.4.3.tgz) 标注 ISC。两个 tarball 的 SHA-256 与可复查信息记录在配套 JSON 的 `cloudBaseSdkAudit`。
 - 读取 1.4.3 的 `src/collection.ts` 后确认：`add` 遇到带 truthy `code` 的服务端响应时直接返回该对象；成功的单文档事务写入返回 `inserted: 1`、`ok: 1`、`id` 和 `requestId`。包内 `src/transaction/index.ts` 显示 `runTransaction` 会等待回调成功，再尝试 `commit`。这是对本地精确 tarball 源码的观察，不是 CloudBase 目标环境的运行结果。
-- 因此新增无 SDK 依赖的纯形状适配器 [`cloudbase-add-result.ts`](../apps/cloud-functions/src/adapters/cloudbase-add-result.ts)：在单条写入需要的确认中拒绝 truthy `code`、缺失/空 `id`、畸形 `requestId`；事务模式还要求 `inserted === 1 && ok === 1`。遇到不确认的响应时只抛通用基础设施错误，不把 SDK 原始错误对象或消息交给调用方。事务回调必须在回执校验失败时抛出，不能把错误对象当成成功结果返回。
-- 复用选择：直接用 CloudBase 的 `add` 与事务 API表达候选，不加锁库；以少量纯适配封装 SDK 已有回执形状。适配器尚未接入正式事务处理函数；CloudBase 产品依赖仍按 SP07 工程门槛处理，没有安装或新增 SDK 依赖。
-- 本地专项验证覆盖错误对象、正常单条回执（有/无请求 ID）、事务成功标志、畸形/批量响应以及适配器不依赖 SDK/平台。测试不能证明实际 CloudBase 事务回滚、并发胜出、唯一性、提交结果或未知结果恢复；没有证明目标 CloudBase 运行时的实际表现，本轮也未执行目标运行时测试。
+- 因此新增无 SDK 导入的纯形状适配器 [`cloudbase-add-result.ts`](../apps/cloud-functions/src/adapters/cloudbase-add-result.ts)：在单条写入需要的确认中拒绝 truthy `code`、缺失/空 `id`、畸形 `requestId`；事务模式还要求 `inserted === 1 && ok === 1`。遇到不确认的响应时只抛通用基础设施错误，不把 SDK 原始错误对象或消息交给调用方。事务回调必须在回执校验失败时抛出，不能把错误对象当成成功结果返回。
+- 适配器本身仍不导入 SDK；为锁定并验证本地 SDK 适配，在 `apps/cloud-functions/package.json` 中新增精确依赖 `@cloudbase/node-sdk@3.18.7`，根 `package-lock.json` 锁定其 `@cloudbase/database@1.4.3` 依赖。它尚未接入正式事务处理函数或部署到 CloudBase。
+- 本地专项测试除纯回执形状外，还加载锁定的 `@cloudbase/node-sdk@3.18.7`，用进程内 SDK requester stub 验证事务 add 发出指定 `_id` 与 transactionId、成功回执进入 commit 路径、truthy-code 回执被适配器拒绝并进入 SDK rollback 路径。该测试在 Node 20.19.5 下通过；没有发起网络或 CloudBase 调用。它不证明目标 CloudBase 事务回滚、并发胜出、唯一性、线上提交结果或未知结果恢复；没有证明目标 CloudBase 运行时，目标运行时仍未验证。
 - 复用核查来源还包括 CloudBase [事务官方文档](https://docs.cloudbase.net/database/transaction)（平台事务范围/时限）和 [Node SDK 数据库文档](https://github.com/TencentCloudBase/node-sdk/blob/master/docs/database/database.md)（通用 API 形状）。后者是未钉版本的 master 文档，因此精确回执观察以已记录哈希的 1.4.3 tarball 源码为准。
 
 ## 仍未确定或未验证
