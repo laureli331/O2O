@@ -105,6 +105,99 @@ function createFakePorts() {
   };
 }
 
+function cloneTransactionalState(state) {
+  return {
+    addresses: new Map([...state.addresses].map(([key, value]) => [key, { ...value }])),
+    pointers: new Map([...state.pointers].map(([key, value]) => [key, { ...value }])),
+    idempotency: new Map([...state.idempotency].map(([key, value]) => [key, { ...value }])),
+  };
+}
+
+function createTransactionalFakePorts() {
+  let committedState = {
+    addresses: new Map(),
+    pointers: new Map(),
+    idempotency: new Map(),
+  };
+  let allocatedAddressIdCount = 0;
+  let failAfterMutation = false;
+  const addressKey = (owner, addressId) => JSON.stringify([owner, addressId]);
+
+  return {
+    snapshot: () => cloneTransactionalState(committedState),
+    get allocatedAddressIdCount() { return allocatedAddressIdCount; },
+    set failAfterMutation(value) { failAfterMutation = value; },
+    ports: {
+      sha256Utf8Hex: (input) => createHash('sha256').update(input, 'utf8').digest('hex'),
+      runAtomic: async (work) => {
+        const transaction = { state: cloneTransactionalState(committedState) };
+        const result = await work(transaction);
+        committedState = transaction.state;
+        return result;
+      },
+      claimIdempotency: async (transaction, claim) => {
+        const existing = transaction.state.idempotency.get(claim.documentId);
+        if (existing !== undefined) {
+          return {
+            kind: 'existing',
+            outcome: {
+              payloadDigest: existing.payloadDigest,
+              originalResult: existing.originalResult,
+            },
+          };
+        }
+        transaction.state.idempotency.set(claim.documentId, {
+          payloadDigest: claim.payloadDigest,
+          originalResult: null,
+        });
+        return { kind: 'claimed' };
+      },
+      saveOriginalResult: async (transaction, saved) => {
+        const record = transaction.state.idempotency.get(saved.documentId);
+        assert.ok(record, 'result is saved only under a transaction-local claim');
+        record.originalResult = saved.result;
+      },
+      createAddressId: () => {
+        allocatedAddressIdCount += 1;
+        return `fake-address-${allocatedAddressIdCount}`;
+      },
+      readOwnerDefaultPointer: async (transaction, owner) => transaction.state.pointers.get(owner)
+        ?? { defaultAddressId: null, revision: 0 },
+      readOwnerAddress: async (transaction, owner, addressId) => transaction.state.addresses.get(
+        addressKey(owner, addressId),
+      ) ?? null,
+      applyMutationPlan: async (transaction, owner, plan) => {
+        if (plan.address.kind === 'delete') {
+          transaction.state.addresses.delete(addressKey(owner, plan.address.addressId));
+        } else {
+          transaction.state.addresses.set(addressKey(owner, plan.address.addressId), {
+            addressId: plan.address.addressId,
+            version: plan.address.version,
+            draft: plan.address.draft,
+          });
+        }
+        transaction.state.pointers.set(owner, plan.defaultPointer);
+        if (failAfterMutation) {
+          throw new Error('fake transaction failure after applying the mutation');
+        }
+      },
+    },
+  };
+}
+
+function createTransactionalCommand(requestId, operationKey) {
+  return {
+    trustedOwnerScope: 'owner-scope',
+    requestId,
+    operationKey,
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft, makeDefault: true },
+    },
+  };
+}
+
 test('F09 command service plans and applies a create in the idempotency transaction', async () => {
   const { executePrivateAddressBookCommand } = loadTypeScriptModule(
     'packages/shared/src/application/private-address-book-command-service.ts',
@@ -330,4 +423,76 @@ test('F09 replay skips owner reads, ID allocation and mutation', async () => {
   assert.deepEqual(outcome, { kind: 'replayed', result: originalResult });
   assert.equal(idAllocations, 0);
   assert.equal(fake.events.includes('apply'), false);
+});
+
+test('F09 local transactional fake commits address, pointer and idempotency result together', async () => {
+  const { executePrivateAddressBookCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-command-service.ts',
+  );
+  const fake = createTransactionalFakePorts();
+  const outcome = await executePrivateAddressBookCommand(
+    createTransactionalCommand('request-commit', 'operation-commit'),
+    fake.ports,
+  );
+  const committed = fake.snapshot();
+
+  assert.equal(outcome.kind, 'executed');
+  assert.equal(committed.addresses.size, 1);
+  assert.deepEqual(committed.pointers.get('owner-scope'), {
+    defaultAddressId: 'fake-address-1',
+    revision: 1,
+  });
+  assert.equal(committed.idempotency.size, 1);
+  assert.deepEqual(
+    [...committed.idempotency.values()][0].originalResult,
+    outcome.result,
+  );
+});
+
+test('F09 local transactional fake replays the committed result without a second mutation', async () => {
+  const { executePrivateAddressBookCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-command-service.ts',
+  );
+  const fake = createTransactionalFakePorts();
+  const first = await executePrivateAddressBookCommand(
+    createTransactionalCommand('request-first', 'operation-replay'),
+    fake.ports,
+  );
+  const replay = await executePrivateAddressBookCommand(
+    createTransactionalCommand('request-replay', 'operation-replay'),
+    fake.ports,
+  );
+
+  assert.deepEqual(first.kind, 'executed');
+  assert.deepEqual(replay, { kind: 'replayed', result: first.result });
+  assert.equal(fake.allocatedAddressIdCount, 1);
+  assert.equal(fake.snapshot().addresses.size, 1);
+  assert.equal(fake.snapshot().idempotency.size, 1);
+});
+
+test('F09 local transactional fake discards claim and partial writes after callback failure', async () => {
+  const { executePrivateAddressBookCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-command-service.ts',
+  );
+  const fake = createTransactionalFakePorts();
+  fake.failAfterMutation = true;
+
+  await assert.rejects(executePrivateAddressBookCommand(
+    createTransactionalCommand('request-retry', 'operation-retry'),
+    fake.ports,
+  ), { message: 'fake transaction failure after applying the mutation' });
+
+  const rolledBack = fake.snapshot();
+  assert.equal(rolledBack.addresses.size, 0);
+  assert.equal(rolledBack.pointers.size, 0);
+  assert.equal(rolledBack.idempotency.size, 0);
+
+  fake.failAfterMutation = false;
+  const retry = await executePrivateAddressBookCommand(
+    createTransactionalCommand('request-retry', 'operation-retry'),
+    fake.ports,
+  );
+  assert.equal(retry.kind, 'executed');
+  assert.equal(fake.snapshot().addresses.size, 1);
+  assert.equal(fake.snapshot().idempotency.size, 1);
 });
