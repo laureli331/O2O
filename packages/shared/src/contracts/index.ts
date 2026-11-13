@@ -22,6 +22,7 @@ export * from './private-address-book-mutation-plan';
 export * from './private-address-book-command-service';
 export * from './private-address-book-atomic-command';
 export * from './private-address-book-physical-documents';
+export * from './private-address-book-record-store';
 export * from './provider-license-image-count';
 export * from './public-image-count';
 export * from './provider-profile-text';

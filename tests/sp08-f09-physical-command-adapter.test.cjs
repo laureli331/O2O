@@ -1,0 +1,493 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+const root = path.resolve(__dirname, '..');
+
+function loadTypeScriptModule(filePath, cache = new Map()) {
+  const resolvedPath = path.resolve(filePath);
+  if (cache.has(resolvedPath)) return cache.get(resolvedPath).exports;
+  const source = fs.readFileSync(resolvedPath, 'utf8');
+  const javascript = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: resolvedPath,
+  }).outputText;
+  const module = { exports: {} };
+  cache.set(resolvedPath, module);
+  const localRequire = (specifier) => {
+    assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
+    const target = `${path.resolve(path.dirname(resolvedPath), specifier)}.ts`;
+    return loadTypeScriptModule(target, cache);
+  };
+  new Function('exports', 'require', 'module', javascript)(module.exports, localRequire, module);
+  return module.exports;
+}
+
+function clone(value) {
+  return value === undefined ? undefined : structuredClone(value);
+}
+
+function createTransactionalStore(seed = {}) {
+  const committed = new Map(Object.entries(seed).map(([collection, records]) => (
+    [collection, new Map(Object.entries(records).map(([id, record]) => [id, clone(record)]))]
+  )));
+  const calls = [];
+  let commits = 0;
+  let rollbacks = 0;
+
+  function collectionState(transaction, collection) {
+    if (!transaction || !(transaction.state instanceof Map)) throw new Error('TRANSACTION_REQUIRED');
+    if (!transaction.state.has(collection)) transaction.state.set(collection, new Map());
+    return transaction.state.get(collection);
+  }
+
+  return {
+    calls,
+    get commits() { return commits; },
+    get rollbacks() { return rollbacks; },
+    snapshot() {
+      return Object.fromEntries([...committed].map(([name, records]) => (
+        [name, Object.fromEntries([...records].map(([id, record]) => [id, clone(record)]))]
+      )));
+    },
+    async runAtomic(work) {
+      const state = new Map([...committed].map(([name, records]) => (
+        [name, new Map([...records].map(([id, record]) => [id, clone(record)]))]
+      )));
+      const transaction = { state };
+      try {
+        const result = await work(transaction);
+        committed.clear();
+        for (const [name, records] of state) committed.set(name, records);
+        commits += 1;
+        return result;
+      } catch (error) {
+        rollbacks += 1;
+        throw error;
+      }
+    },
+    async getDocument(transaction, collection, id) {
+      calls.push({ operation: 'get', collection, id, transaction });
+      return clone(collectionState(transaction, collection).get(id) ?? null);
+    },
+    async addDocument(transaction, collection, record) {
+      calls.push({ operation: 'add', collection, id: record._id, record: clone(record), transaction });
+      const records = collectionState(transaction, collection);
+      if (records.has(record._id)) throw new Error('DUPLICATE_DOCUMENT');
+      records.set(record._id, clone(record));
+    },
+    async setDocument(transaction, collection, id, record) {
+      calls.push({ operation: 'set', collection, id, record: clone(record), transaction });
+      collectionState(transaction, collection).set(id, clone(record));
+    },
+    async updateDocument(transaction, collection, id, patch) {
+      calls.push({ operation: 'update', collection, id, transaction });
+      const records = collectionState(transaction, collection);
+      const current = records.get(id);
+      if (!current) throw new Error('DOCUMENT_NOT_FOUND');
+      records.set(id, { ...clone(current), ...clone(patch) });
+    },
+    async deleteDocument(transaction, collection, id) {
+      calls.push({ operation: 'delete', collection, id, transaction });
+      collectionState(transaction, collection).delete(id);
+    },
+  };
+}
+
+function createDependencies(store) {
+  return {
+    runAtomic: store.runAtomic,
+    getDocument: store.getDocument,
+    addDocument: store.addDocument,
+    setDocument: store.setDocument,
+    updateDocument: store.updateDocument,
+    deleteDocument: store.deleteDocument,
+    sha256Utf8Hex: (input) => createHash('sha256').update(input, 'utf8').digest('hex'),
+    createAddressId: () => 'addr_test_1',
+    createWriteFenceId: () => 'fence_test_1',
+    resolveAccountId: (trustedScope) => trustedScope === 'trusted:acct_1' ? 'acct_1' : '',
+    deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
+  };
+}
+
+test('SDK-neutral F09 adapter creates address, default pointer and minimal idempotency result atomically', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_create_1',
+    operationKey: 'operation_create_1',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: {
+        draft: {
+          contact: ' 小林 ',
+          phone: '13800138000',
+          community: '莲花社区',
+          detailAddress: '2栋301室',
+          remark: ' 门口联系 ',
+        },
+        makeDefault: true,
+      },
+    },
+  }, createDependencies(store));
+
+  assert.deepEqual(outcome, {
+    kind: 'executed',
+    result: {
+      status: 'succeeded',
+      requestId: 'request_create_1',
+      value: {
+        addressId: 'addr_test_1',
+        version: 1,
+        defaultPointerId: 'addr_test_1',
+        defaultPointerRevision: 1,
+      },
+    },
+  });
+  assert.equal(store.commits, 1);
+  assert.equal(store.rollbacks, 0);
+  const snapshot = store.snapshot();
+  assert.deepEqual(snapshot.f09_address_entries.addr_test_1, {
+    _id: 'addr_test_1',
+    accountId: 'acct_1',
+    version: 1,
+    contact: '小林',
+    phone: '13800138000',
+    community: '莲花社区',
+    detailAddress: '2栋301室',
+    remark: '门口联系',
+  });
+  assert.deepEqual(snapshot.f09_owner_controls.owner_acct_1, {
+    _id: 'owner_acct_1',
+    accountId: 'acct_1',
+    defaultAddressId: 'addr_test_1',
+    defaultPointerRevision: 1,
+    writeFenceId: 'fence_test_1',
+  });
+  const [idempotencyRecord] = Object.values(snapshot.f09_command_idempotency);
+  assert.equal(idempotencyRecord.payloadDigest.length, 64);
+  assert.deepEqual(idempotencyRecord.originalResult, outcome.result);
+  assert.doesNotMatch(JSON.stringify(idempotencyRecord), /13800138000|莲花社区|2栋301室|operation_create_1/);
+  assert.ok(store.calls.every((call) => call.transaction === store.calls[0].transaction));
+});
+
+test('SDK-neutral F09 adapter updates only an address owned by the resolved account and advances versions', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_address_entries: {
+      addr_existing: {
+        _id: 'addr_existing',
+        accountId: 'acct_1',
+        version: 2,
+        contact: '小林',
+        phone: '13800138000',
+        community: '莲花社区',
+        detailAddress: '2栋301室',
+        remark: '',
+      },
+    },
+    f09_owner_controls: {
+      owner_acct_1: {
+        _id: 'owner_acct_1',
+        accountId: 'acct_1',
+        defaultAddressId: 'addr_existing',
+        defaultPointerRevision: 4,
+        writeFenceId: 'fence_old',
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_update_1',
+    operationKey: 'operation_update_1',
+    command: {
+      operation: 'update',
+      expectedVersion: 2,
+      expectedDefaultPointerRevision: 4,
+      payload: {
+        addressId: 'addr_existing',
+        draft: { ...normalizedDraftForStore(), contact: '小陈' },
+        makeDefault: false,
+      },
+    },
+  }, createDependencies(store));
+
+  assert.equal(outcome.kind, 'executed');
+  assert.deepEqual(outcome.result.value, {
+    addressId: 'addr_existing',
+    version: 3,
+    defaultPointerId: null,
+    defaultPointerRevision: 5,
+  });
+  const snapshot = store.snapshot();
+  assert.equal(snapshot.f09_address_entries.addr_existing.version, 3);
+  assert.equal(snapshot.f09_address_entries.addr_existing.contact, '小陈');
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, null);
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultPointerRevision, 5);
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_test_1');
+});
+
+test('SDK-neutral F09 adapter hides another account address as not found and does not mutate it', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_address_entries: {
+      addr_other: {
+        _id: 'addr_other',
+        accountId: 'acct_other',
+        version: 1,
+        ...normalizedDraftForStore(),
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_other_owner',
+    operationKey: 'operation_other_owner',
+    command: {
+      operation: 'update',
+      expectedVersion: 1,
+      expectedDefaultPointerRevision: 0,
+      payload: {
+        addressId: 'addr_other',
+        draft: { ...normalizedDraftForStore(), contact: '不应写入' },
+        makeDefault: false,
+      },
+    },
+  }, createDependencies(store));
+
+  assert.deepEqual(outcome, {
+    kind: 'executed',
+    result: {
+      status: 'rejected',
+      requestId: 'request_other_owner',
+      error: {
+        category: 'business-rejected',
+        code: 'ADDRESS_NOT_FOUND',
+        requestId: 'request_other_owner',
+      },
+    },
+  });
+  assert.deepEqual(store.snapshot().f09_address_entries.addr_other, {
+    _id: 'addr_other',
+    accountId: 'acct_other',
+    version: 1,
+    ...normalizedDraftForStore(),
+  });
+  assert.deepEqual(store.calls.map(({ operation }) => operation), ['get', 'add', 'get', 'get', 'update']);
+});
+
+test('SDK-neutral F09 adapter replays the original result and rejects a changed payload for the same key', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  const firstInput = {
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_replay_first',
+    operationKey: 'operation_replay',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  };
+  const first = await executePrivateAddressBookWithPhysicalStore(firstInput, dependencies);
+  const callsBeforeReplay = store.calls.length;
+  const replay = await executePrivateAddressBookWithPhysicalStore({
+    ...firstInput,
+    requestId: 'request_replay_again',
+  }, dependencies);
+  assert.deepEqual(replay, { kind: 'replayed', result: first.result });
+  assert.deepEqual(store.calls.slice(callsBeforeReplay).map(({ operation, collection }) => ({ operation, collection })), [
+    { operation: 'get', collection: 'f09_command_idempotency' },
+  ]);
+
+  const conflict = await executePrivateAddressBookWithPhysicalStore({
+    ...firstInput,
+    requestId: 'request_replay_changed',
+    command: {
+      ...firstInput.command,
+      payload: { draft: { ...normalizedDraftForStore(), contact: '变更内容' }, makeDefault: true },
+    },
+  }, dependencies);
+  assert.deepEqual(conflict, { kind: 'rejected', reason: 'payload-mismatch' });
+  assert.equal(Object.keys(store.snapshot().f09_address_entries).length, 1);
+});
+
+test('SDK-neutral F09 adapter propagates uncertain insert failure without reading back or retrying', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  const originalAdd = dependencies.addDocument;
+  dependencies.addDocument = async (transaction, collection, record) => {
+    await originalAdd(transaction, collection, record);
+    throw new Error('UNCERTAIN_INSERT_RESULT');
+  };
+
+  await assert.rejects(executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_uncertain_add',
+    operationKey: 'operation_uncertain_add',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  }, dependencies), /UNCERTAIN_INSERT_RESULT/);
+  assert.equal(store.rollbacks, 1);
+  assert.deepEqual(store.calls.map(({ operation }) => operation), ['get', 'add']);
+});
+
+test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callback is re-entered', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  let createIdCalls = 0;
+  let fenceIdCalls = 0;
+  dependencies.createAddressId = () => `addr_retry_${++createIdCalls}`;
+  dependencies.createWriteFenceId = () => `fence_retry_${++fenceIdCalls}`;
+  dependencies.runAtomic = async (work) => {
+    await work({ state: new Map() });
+    return work({ state: new Map() });
+  };
+
+  await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_reentry',
+    operationKey: 'operation_reentry',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  }, dependencies);
+
+  const addressAdds = store.calls.filter((call) => call.operation === 'add' && call.collection === 'f09_address_entries');
+  const ownerWrites = store.calls.filter((call) => call.operation === 'set' && call.collection === 'f09_owner_controls');
+  assert.equal(createIdCalls, 1);
+  assert.equal(fenceIdCalls, 1);
+  assert.equal(addressAdds.length, 2);
+  assert.deepEqual(addressAdds.map((call) => call.id), ['addr_retry_1', 'addr_retry_1']);
+  assert.deepEqual(ownerWrites.map((call) => call.record.writeFenceId), ['fence_retry_1', 'fence_retry_1']);
+});
+
+test('SDK-neutral F09 adapter deletes only the target and clears its pointer without promoting another address', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_address_entries: {
+      addr_default: {
+        _id: 'addr_default',
+        accountId: 'acct_1',
+        version: 2,
+        ...normalizedDraftForStore(),
+      },
+      addr_other: {
+        _id: 'addr_other',
+        accountId: 'acct_1',
+        version: 1,
+        ...normalizedDraftForStore(),
+      },
+    },
+    f09_owner_controls: {
+      owner_acct_1: {
+        _id: 'owner_acct_1',
+        accountId: 'acct_1',
+        defaultAddressId: 'addr_default',
+        defaultPointerRevision: 6,
+        writeFenceId: 'fence_old',
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_delete_1',
+    operationKey: 'operation_delete_1',
+    command: {
+      operation: 'delete',
+      expectedVersion: 2,
+      expectedDefaultPointerRevision: 6,
+      payload: { addressId: 'addr_default' },
+    },
+  }, createDependencies(store));
+
+  assert.deepEqual(outcome.result.value, {
+    deletedAddressId: 'addr_default',
+    defaultPointerId: null,
+    defaultPointerRevision: 7,
+  });
+  const snapshot = store.snapshot();
+  assert.equal(Object.hasOwn(snapshot.f09_address_entries, 'addr_default'), false);
+  assert.equal(Object.hasOwn(snapshot.f09_address_entries, 'addr_other'), true);
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, null);
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_test_1');
+});
+
+test('F09 physical command adapter stays SDK-neutral and delegates transaction lifecycle', () => {
+  const source = fs.readFileSync(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+    'utf8',
+  );
+
+  assert.match(source, /dependencies\.runAtomic\(work\)/);
+  assert.doesNotMatch(source, /@cloudbase\/node-sdk|wx-server-sdk|process\.env|fetch\s*\(|https?:\/\//);
+  assert.match(source, /never reads back after an uncertain operation/);
+});
+
+test('F09 physical command adapter fails before database access when trusted account mapping is invalid', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  let fenceCalls = 0;
+  dependencies.resolveAccountId = () => '';
+  dependencies.createWriteFenceId = () => { fenceCalls += 1; return 'fence_test_1'; };
+
+  await assert.rejects(executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'unmapped',
+    requestId: 'request_bad_mapping',
+    operationKey: 'operation_bad_mapping',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  }, dependencies), { message: 'INVALID_F09_PHYSICAL_ADAPTER_CONTEXT' });
+  assert.equal(store.calls.length, 0);
+  assert.equal(store.commits, 0);
+  assert.equal(fenceCalls, 0);
+});
+
+function normalizedDraftForStore() {
+  return {
+    contact: '小林',
+    phone: '13800138000',
+    community: '莲花社区',
+    detailAddress: '2栋301室',
+    remark: '',
+  };
+}

@@ -381,6 +381,31 @@
         "No document ID derivation, SDK transaction wiring, authentication, ownership proof, index, concurrency, commit/session state, or recovery behavior is implemented.",
         "Synthetic codec tests do not prove database schema acceptance, permissions, persistence, or product behavior."
       ]
+    },
+    "localCommandAdapter": {
+      "status": "sdk-neutral-physical-command-adapter-implemented-local-transaction-simulation-only",
+      "sharedInterfacePath": "packages/shared/src/contracts/private-address-book-record-store.ts",
+      "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-command-store.ts",
+      "testPath": "tests/sp08-f09-physical-command-adapter.test.cjs",
+      "reuseSurvey": {
+        "projectCode": "Reuse executePrivateAddressBookCommand, the shared mutation planner, physical record codecs, and the existing node:test/TypeScript tooling.",
+        "platform": "CloudBase transaction documentation remains a candidate constraint source; no SDK-specific operation is selected or called by this adapter.",
+        "thirdParty": "No additional library is appropriate for the injected storage seam and synthetic transaction fixture; no dependency was added.",
+        "dependenciesAdded": []
+      },
+      "operations": [
+        "Connect the shared F09 command service to injected transaction-scoped document operations.",
+        "Map idempotency, Owner control, address ownership/version reads, mutation-plan writes, and minimum replay-result persistence to the accepted collections.",
+        "Generate the write fence once before entering the transaction callback; reuse it if the callback is re-entered.",
+        "Propagate add/read/write errors without readback or adapter-managed retry."
+      ],
+      "runtimeVerified": false,
+      "cloudCalls": false,
+      "limitations": [
+        "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
+        "Concrete SDK binding, trusted account mapping, owner-control ID encoding, address-list query/index, unknown-result recovery, and target-runtime behavior remain unresolved.",
+        "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
+      ]
     }
   },
   "unresolved": [

@@ -1,0 +1,60 @@
+import type { IdempotencySha256Utf8Hex } from './idempotency';
+import type { PrivateAddressBookCommandServiceInput } from './private-address-book-command-service';
+
+export type PrivateAddressBookPhysicalCollection =
+  | 'f09_address_entries'
+  | 'f09_owner_controls'
+  | 'f09_command_idempotency';
+
+/** SDK-neutral transaction operations for the SP08 physical adapter seam. */
+export interface PrivateAddressBookPhysicalDocumentStore<TTransaction extends object> {
+  /** Must use one transaction/session; callback re-entry and all session outcomes belong to the implementation. */
+  runAtomic<TValue>(work: (transaction: TTransaction) => Promise<TValue>): Promise<TValue>;
+  /** Returns null only for a confirmed missing record; errors must reject. */
+  getDocument(
+    transaction: TTransaction,
+    collection: PrivateAddressBookPhysicalCollection,
+    documentId: string,
+  ): Promise<unknown | null>;
+  /** Resolves only after one insert is confirmed; duplicate or uncertain results must reject. */
+  addDocument(
+    transaction: TTransaction,
+    collection: PrivateAddressBookPhysicalCollection,
+    record: object,
+  ): Promise<void>;
+  /** Writes a complete record at the supplied record ID; transaction implementation owns its semantics. */
+  setDocument(
+    transaction: TTransaction,
+    collection: PrivateAddressBookPhysicalCollection,
+    documentId: string,
+    record: object,
+  ): Promise<void>;
+  /** Updates an existing record only; missing or uncertain results must reject. */
+  updateDocument(
+    transaction: TTransaction,
+    collection: PrivateAddressBookPhysicalCollection,
+    documentId: string,
+    patch: object,
+  ): Promise<void>;
+  /** Deletes one record; uncertain results must reject. */
+  deleteDocument(
+    transaction: TTransaction,
+    collection: PrivateAddressBookPhysicalCollection,
+    documentId: string,
+  ): Promise<void>;
+}
+
+/** Trusted, deterministic inputs needed to map logical owner scope to candidate physical records. */
+export interface PrivateAddressBookPhysicalAdapterDependencies<TTransaction extends object>
+  extends PrivateAddressBookPhysicalDocumentStore<TTransaction> {
+  readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
+  readonly createAddressId: () => string;
+  /** Called once per command, before the transaction callback can be re-entered. */
+  readonly createWriteFenceId: () => string;
+  /** Must map only a server-derived trusted scope; never read from command payload. */
+  readonly resolveAccountId: (trustedOwnerScope: string) => string;
+  /** Must deterministically derive the owner control `_id`; concrete encoding remains an adapter decision. */
+  readonly deriveOwnerControlDocumentId: (accountId: string) => string;
+}
+
+export type PrivateAddressBookPhysicalAdapterInput = PrivateAddressBookCommandServiceInput;

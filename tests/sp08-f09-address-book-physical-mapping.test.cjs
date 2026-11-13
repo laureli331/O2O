@@ -192,6 +192,9 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(mapping.physicalDesign.localDocumentCodec.status, 'pure-shape-codec-implemented-cloud-and-transaction-unverified');
   assert.equal(mapping.physicalDesign.localDocumentCodec.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localDocumentCodec.runtimeVerified, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.status, 'sdk-neutral-physical-command-adapter-implemented-local-transaction-simulation-only');
+  assert.equal(mapping.physicalDesign.localCommandAdapter.cloudCalls, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.runtimeVerified, false);
 
   const unresolvedIds = mapping.unresolved.map((item) => item.id);
   for (const requiredId of [
@@ -218,6 +221,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     '`writeFenceId`',
     '本地纯文档 codec（无数据库调用）',
     'private-address-book-documents.ts',
+    'SDK 中立 F09 物理命令适配器（本地模拟）',
+    'private-address-book-command-store.ts',
     '已接受的逻辑存储拓扑候选（2026-11-11）',
     '用户接受候选 B 作为后续设计基线',
     '地址簿条目按地址独立存储，并为每个逻辑 Owner 设置一条控制记录',
