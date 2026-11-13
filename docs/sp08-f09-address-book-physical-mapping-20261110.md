@@ -131,6 +131,10 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts`，复用已有 `cloudbase-add-result.ts` 的单文档添加回执校验，并将 add/set/update/remove 映射为 shared 事务端口的 add/set/update/delete。整条 set 记录会先校验 `_id` 与目标一致，再从字段中剥离 `_id`；SDK 若以 fulfilled error-shaped result 返回、添加回执 ID 不匹配、set 未确认更新/目标 upsert、update/delete 数量不是 1，都会以稳定内部错误拒绝。CloudBase 官方[事务文档](https://docs.cloudbase.net/database/transaction)说明了事务内支持的文档操作；具体 SDK 调用和回执字段依据锁定 SDK 源码。合成测试及锁定 SDK 的本地请求桩验证调用/序列化；未建立 `runAtomic`，不验证真实请求、冲突重试、事务回调收口、提交/回滚或 session/Promise 终态，不能替代 A3-03 门禁。
 
+`tests/sp08-f09-cloudbase-command-operations-integration.test.cjs` 将这些读写操作与现有 F09 命令适配器组合在内存事务门面上，覆盖创建默认地址的读写顺序、结果持久化以及 error-shaped set 不提交。它模拟事务回调的本地原子提交，仅证明本地组件接线，不证明 CloudBase 原子性。
+
+另核对锁定 `@cloudbase/database@1.4.3` 的 `transaction/index.js`：`runTransaction` 成功路径 `await callback` 后 `await commit`，然后直接返回回调值；当捕获到 `DATABASE_TRANSACTION_CONFLICT` 且尚有次数时，源码递归创建并初始化新的 Transaction 再调用回调。该分支在开始下一次尝试前没有显式调用前一事务的 `rollback()`；源码本地桩测到新 transactionId，但没有 abort 请求。失败尝试对应的服务端 session 是否已因冲突终止，公开文档/SDK 本地实现不足以证明。由此不能将 `runTransaction` wrapper 的结束或新 transactionId 当作前一 session 终态证据；暂不实现 F09 `runAtomic`。这是明确的本地源码发现，不是目标 CloudBase session 实测；A3-03 继续 HOLD。
+
 纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。适配器传播存储错误，不自行重试或做事务后读回。**这些是本地编排测试，不是 CloudBase 原子性、冲突处理或 session 终态证据。**事务 CRUD 的 SDK 调用形状和本地回执判定已有适配，但命令适配器尚未连接事务生命周期执行器；可信身份来源、Owner ID 编码、目标列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
 
 按当前源码逐个事务回调估算的**抽象存储端口调用数**如下，不含 `runAtomic` 事务控制操作、回调重入或 SDK 内部操作，也不是 CloudBase SDK 上界；F09 尚无单独数值预算：
@@ -167,6 +171,6 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ## 验证方案与边界
 
-配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化与本地 CloudBase 查询/事务外文档/事务内文档读取适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
+配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询/事务 CRUD 序列化和事务 runner 源码桩测、本地 CloudBase 查询/事务外文档/事务内文档读取及命令组合适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、冲突后真实 session 终态、真实提交/回滚、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
 
 这些检查验证本地来源映射、记录形状和纯函数行为，不验证数据库权限、目标环境 schema、事务、并发、数据保留实施或产品行为。本次未访问或修改 CloudBase，不创建资源、不修改权限或预算。SP08 仍为 `in-progress`，A3-03 仍为 `HOLD`，SP09 仍为 `planned`，产品验收未通过。

@@ -530,6 +530,22 @@
           "The local request stub verifies locked SDK call/serialization shapes only; it does not prove CloudBase server effects, conflict behavior, session completion, or target environment behavior."
         ]
       },
+      "commandOperationsIntegrationTestPath": "tests/sp08-f09-cloudbase-command-operations-integration.test.cjs",
+      "transactionRunnerSourceReview": {
+        "sdkVersion": "@cloudbase/database@1.4.3",
+        "sourcePath": "node_modules/@cloudbase/database/dist/commonjs/transaction/index.js",
+        "testPath": "tests/sp08-f09-cloudbase-transaction-operations.test.cjs",
+        "sourceObservations": [
+          "On success, runTransaction awaits the callback and then awaits commit before returning the callback value.",
+          "When a caught error has code DATABASE_TRANSACTION_CONFLICT and retries remain, the SDK recursively creates and initializes a new Transaction before invoking the callback again.",
+          "The conflict retry branch does not explicitly call rollback on the prior Transaction before starting the next attempt; the local request-stub test observes a fresh transactionId and no abort request before retry."
+        ],
+        "localEvidence": "locked SDK source inspection plus request-stub test; no CloudBase request",
+        "priorSessionTerminalStateProven": false,
+        "runAtomicImplemented": false,
+        "runtimeVerified": false,
+        "conclusion": "Do not infer the prior server session terminal state from wrapper fulfillment or a new transactionId; require direct terminal-state evidence before enabling F09 automatic retry or readback."
+      },
       "estimatedPortCallsPerCallbackAttempt": [
         { "path": "existing-idempotency-replay-or-payload-mismatch", "count": 1 },
         { "path": "create-default-pointer-null", "count": 6 },
@@ -605,7 +621,7 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "运行 F09 锁定 Node SDK 的离线查询序列化专项测试；这只核对本地过滤条件、排序和 limit 编码，不发起数据库请求；服务端接受性、Owner 隔离、索引接线/命中、默认指针与列表页并发一致性仍显式未验证。",
-    "运行合成集合/文档适配器与组合专项测试，核对查询构造、事务外/事务内单文档读取、事务 CRUD 调用与回执校验、两页编排和 maxPageSize 前置拒绝；锁定 SDK 请求桩不发送网络请求。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
+    "运行合成集合/文档适配器与组合专项测试，核对查询构造、事务外/事务内单文档读取、事务 CRUD 调用与回执校验、F09 命令组合、两页编排和 maxPageSize 前置拒绝；锁定 SDK 请求桩不发送网络请求。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"

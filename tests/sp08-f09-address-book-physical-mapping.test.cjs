@@ -259,6 +259,13 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   );
   assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.runAtomicImplemented, false);
+  assert.equal(
+    mapping.physicalDesign.localCommandAdapter.commandOperationsIntegrationTestPath,
+    'tests/sp08-f09-cloudbase-command-operations-integration.test.cjs',
+  );
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.priorSessionTerminalStateProven, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.runAtomicImplemented, false);
+  assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.conclusion, /Do not infer the prior server session terminal state/);
   assert.deepEqual(
     mapping.physicalDesign.localCommandAdapter.estimatedPortCallsPerCallbackAttempt,
     [

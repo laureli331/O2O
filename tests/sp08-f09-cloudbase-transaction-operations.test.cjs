@@ -169,3 +169,45 @@ test('locked CloudBase SDK builds F09 transaction add, set, update, and remove r
     requester.request = originalRequest;
   }
 });
+
+test('locked CloudBase runTransaction retries a conflict in a new transaction ID without locally issuing rollback first', async () => {
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const calls = [];
+  let transactionSequence = 0;
+  requester.request = async ({ params }) => {
+    calls.push(params.action);
+    if (params.action === 'database.startTransaction') {
+      transactionSequence += 1;
+      return { transactionId: `offline-conflict-tx-${transactionSequence}` };
+    }
+    if (params.action === 'database.commitTransaction' || params.action === 'database.abortTransaction') return {};
+    throw new Error(`unexpected SDK action: ${params.action}`);
+  };
+
+  try {
+    const db = cloudbaseSdk.init({ env: 'offline-f09-conflict-retry' }).database();
+    const callbackTransactionIds = [];
+    let callbackCount = 0;
+    const result = await db.runTransaction(async (transaction) => {
+      callbackCount += 1;
+      callbackTransactionIds.push(transaction.getTransactionId());
+      if (callbackCount === 1) {
+        throw Object.assign(new Error('synthetic conflict'), { code: 'DATABASE_TRANSACTION_CONFLICT' });
+      }
+      return 'committed-candidate';
+    });
+
+    assert.equal(callbackCount, 2);
+    assert.deepEqual(callbackTransactionIds, ['offline-conflict-tx-1', 'offline-conflict-tx-2']);
+    assert.deepEqual(calls, [
+      'database.startTransaction',
+      'database.startTransaction',
+      'database.commitTransaction',
+    ]);
+    assert.equal(result, 'committed-candidate');
+  } finally {
+    requester.request = originalRequest;
+  }
+});
