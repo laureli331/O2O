@@ -20,6 +20,8 @@ export interface PrivateAddressBookDefaultPointer {
 }
 
 export interface PrivateAddressBookListServicePorts<TEntry extends PrivateAddressBookListEntry> {
+  /** Maximum page size supported by the injected storage port. */
+  readonly maxPageSize: number;
   readonly resolveAccountId: (trustedOwnerScope: string) => string;
   readonly readOwnerDefaultPointer: (accountId: string) => Promise<PrivateAddressBookDefaultPointer>;
   readonly readOwnerAddress: (accountId: string, addressId: string) => Promise<TEntry | null>;
@@ -48,7 +50,9 @@ export async function listPrivateAddressBookEntries<TEntry extends PrivateAddres
   }
   const accountId = ports.resolveAccountId(input.trustedOwnerScope);
   if (!isNonblankString(accountId)) return { kind: 'invalid-context' };
-  if (!Number.isSafeInteger(input.pageSize) || input.pageSize < 1 || input.pageSize >= Number.MAX_SAFE_INTEGER) {
+  if (!Number.isSafeInteger(ports.maxPageSize) || ports.maxPageSize < 1) return { kind: 'invalid-state' };
+  if (!Number.isSafeInteger(input.pageSize) || input.pageSize < 1
+    || input.pageSize > ports.maxPageSize || input.pageSize >= Number.MAX_SAFE_INTEGER) {
     return { kind: 'invalid-cursor' };
   }
 

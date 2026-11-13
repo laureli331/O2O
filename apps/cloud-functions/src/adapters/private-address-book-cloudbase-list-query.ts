@@ -6,6 +6,9 @@ import { isPrivateAddressBookAddressId } from '../../../../packages/shared/src/c
 const ADDRESS_COLLECTION = 'f09_address_entries' as const;
 const MAX_CLOUDBASE_QUERY_LIMIT = 1000;
 
+/** One row is reserved by shared pagination to detect whether another page exists. */
+export const CLOUDBASE_PRIVATE_ADDRESS_BOOK_MAX_PAGE_SIZE = MAX_CLOUDBASE_QUERY_LIMIT - 1;
+
 type AddressListQueryPort = PrivateAddressBookListPhysicalStore['queryOwnerAddressPage'];
 
 /**

@@ -109,9 +109,9 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 现有 `packages/shared/src/application/private-address-book-list-service.ts` 提供 shared 列表编排，`apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 提供本地物理文档映射。每页查询前读取 Owner 控制记录；续页修订不匹配时，在地址查询前返回 `stale-cursor`。查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。成功取得页面后再读控制记录复核修订号；变化时丢弃页面并返回 `stale-cursor`，第一页也适用，成功查询每页多一次控制记录读取。shared 服务还校验游标形状、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。物理适配器用现有精确 codec 校验控制文档及列表结果，拒绝格式错误或属于其它 Owner 的记录。
 
-新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts`：将 `accountId`、可选默认 ID 排除和 `(createdAt, _id)` 键集边界组合为 CloudBase Node SDK `where` 条件，按 `createdAt DESC, _id DESC` 排序并使用端口传入的 limit；拒绝非法查询参数、缺失/非数组 data 和超出 limit 的结果。适配器将单次查询 limit 限为 1000；由于列表需要多取一条判断是否有下一页，传入的 `pageSize` 必须不超过 999。CloudBase 查询文档列出的 `limit` 上限为 1000（[查询数据](https://docs.cloudbase.net/api-reference/webv3/database/fetch)）；shared service 尚未设置这个平台上限，因此接线方必须把较大 `pageSize` 映射为受控业务错误或在入口拒绝。适配器只实现地址页查询端口，不提供可信身份解析或控制文档读取，也不证明目标数据库实际接受查询。
+新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts`：将 `accountId`、可选默认 ID 排除和 `(createdAt, _id)` 键集边界组合为 CloudBase Node SDK `where` 条件，按 `createdAt DESC, _id DESC` 排序并使用端口传入的 limit；拒绝非法查询参数、缺失/非数组 data 和超出 limit 的结果。CloudBase 查询文档列出的 `limit` 上限为 1000（[查询数据](https://docs.cloudbase.net/api-reference/webv3/database/fetch)）；由于列表会多取一条判断是否有下一页，该适配器向 shared 入口提供最大 pageSize 999。shared 存储端口通过通用 `maxPageSize` 能力声明上限，shared service 在任何持久读取前拒绝超过该值的 pageSize，不把 CloudBase 常量写入 shared。适配器只实现地址页查询端口，不提供可信身份解析或控制文档读取，也不证明目标数据库实际接受查询。
 
-专项测试 `tests/sp08-f09-cloudbase-list-query-adapter.test.cjs` 使用锁定 SDK 的命令对象和合成集合，检查完整续页过滤条件及排序/limit 调用，并覆盖无效输入、畸形响应和超量响应。测试里的 `get()` 是假集合方法，不触发 SDK 请求；另有序列化测试通过真实 SDK Query builder 但不调用 `.get()`。没有访问 CloudBase 或新增依赖。
+专项测试 `tests/sp08-f09-cloudbase-list-query-adapter.test.cjs` 使用锁定 SDK 的命令对象和合成集合，检查完整续页过滤条件及排序/limit 调用，并覆盖无效输入、畸形响应和超量响应。新增组合测试 `tests/sp08-f09-cloudbase-list-query-integration.test.cjs` 把该查询端口接入物理列表适配器，使用两页合成数据验证默认地址置顶、lookahead 游标、续页条件和超限 pageSize 在任何读取前被拒绝。测试里的 `get()` 是假集合方法，不触发 SDK 请求；另有序列化测试通过真实 SDK Query builder 但不调用 `.get()`。没有访问 CloudBase 或新增依赖。
 
 这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。查询前后的修订号相同仅在存储读取一致且每次指针变化均递增修订号时，为该区间提供乐观复核；不能替代数据库快照或目标 CloudBase 一致性证据。
 

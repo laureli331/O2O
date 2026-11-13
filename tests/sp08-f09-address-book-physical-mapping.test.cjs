@@ -208,9 +208,13 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryAdapterTestPath,
     'tests/sp08-f09-cloudbase-list-query-adapter.test.cjs',
   );
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryIntegrationTestPath,
+    'tests/sp08-f09-cloudbase-list-query-integration.test.cjs',
+  );
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryMaxLimit, 1000);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.maxPageSizeForLookahead, 999);
-  assert.equal(mapping.physicalDesign.localAddressListAdapter.sharedPageSizeCapEnforced, false);
+  assert.match(mapping.physicalDesign.localAddressListAdapter.sharedPageSizeCapability, /maxPageSize.*before persistent reads/);
   assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /synthetic tests verify the call shape.*not CloudBase server behavior/i);
   assert.match(markdown, /sp08-f09-address-list-sdk-query-serialization\.test\.cjs/);
   assert.match(markdown, /不证明 CloudBase 服务端接受该组合/);

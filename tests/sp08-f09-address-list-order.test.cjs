@@ -103,6 +103,7 @@ test('F09 list service pins default and emits a revision-bound next keyset curso
     cursor: null,
     pageSize: 2,
   }, {
+    maxPageSize: 999,
     resolveAccountId: (scope) => scope === 'trusted:acct-1' ? 'acct-1' : '',
     readOwnerDefaultPointer: async (accountId) => {
       calls.push({ kind: 'pointer', accountId });
@@ -148,6 +149,7 @@ test('F09 list discards first or continuation pages when the default pointer cha
     const result = await listPrivateAddressBookEntries({
       trustedOwnerScope: 'trusted:acct-1', cursor, pageSize: 2,
     }, {
+      maxPageSize: 999,
       resolveAccountId: () => 'acct-1',
       readOwnerDefaultPointer: async () => {
         pointerReads += 1;
@@ -172,6 +174,7 @@ test('F09 list service continues after the cursor and rejects stale pointer revi
   );
   let queryCalls = 0;
   const ports = {
+    maxPageSize: 999,
     resolveAccountId: () => 'acct-1',
     readOwnerDefaultPointer: async () => ({ defaultAddressId: 'addr-default', revision: 5 }),
     readOwnerAddress: async (_accountId, addressId) => sample(addressId, 1),
@@ -209,6 +212,7 @@ test('F09 list service fails closed on invalid context, pointer target and query
     'packages/shared/src/application/private-address-book-list-service.ts',
   );
   const base = {
+    maxPageSize: 999,
     resolveAccountId: () => 'acct-1',
     readOwnerDefaultPointer: async () => ({ defaultAddressId: null, revision: 0 }),
     readOwnerAddress: async () => null,
@@ -250,6 +254,7 @@ test('F09 SDK-neutral list adapter enforces owner mapping and maps physical docu
     cursor: null,
     pageSize: 1,
   }, {
+    maxPageSize: 999,
     resolveAccountId: (scope) => scope === 'trusted:acct-1' ? 'acct-1' : '',
     deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
     getDocument: async (collection, id) => {
@@ -300,6 +305,7 @@ test('F09 physical list adapter maps a pinned default and carries the query boun
   const result = await listPrivateAddressBookWithPhysicalStore({
     trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
   }, {
+    maxPageSize: 999,
     resolveAccountId: () => 'acct-1',
     deriveOwnerControlDocumentId: () => 'owner_acct-1',
     getDocument: async (collection) => {
@@ -345,6 +351,7 @@ test('F09 physical list adapter refuses stale cursor before issuing the address 
     cursor: { createdAt: 4, addressId: 'addr-4', defaultPointerRevision: 1 },
     pageSize: 2,
   }, {
+    maxPageSize: 999,
     resolveAccountId: () => 'acct-1',
     deriveOwnerControlDocumentId: () => 'owner_acct-1',
     getDocument: async () => ({

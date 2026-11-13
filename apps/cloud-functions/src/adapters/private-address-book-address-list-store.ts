@@ -22,6 +22,7 @@ export async function listPrivateAddressBookWithPhysicalStore(
 ) {
   try {
     return await listPrivateAddressBookEntries(input, {
+      maxPageSize: dependencies.maxPageSize,
       resolveAccountId: dependencies.resolveAccountId,
       readOwnerDefaultPointer: async (accountId) => {
         const ownerControlId = dependencies.deriveOwnerControlDocumentId(accountId);

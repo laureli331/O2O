@@ -11,6 +11,8 @@ export type PrivateAddressBookPhysicalListEntry = PrivateAddressBookListEntry & 
 
 /** Injected, SDK-neutral reads for the local F09 physical address-list adapter. */
 export interface PrivateAddressBookListPhysicalStore {
+  /** Storage limit advertised to shared pagination; one extra row is requested for lookahead. */
+  readonly maxPageSize: number;
   readonly resolveAccountId: (trustedOwnerScope: string) => string;
   readonly deriveOwnerControlDocumentId: (accountId: string) => string;
   readonly getDocument: (
