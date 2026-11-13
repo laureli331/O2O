@@ -66,6 +66,32 @@ test('sensitive identity, private data, AI payloads, logs and suppliers retain f
   assert.ok(inventory.confirmations.some((entry) => entry.gate === 'E03'));
 });
 
+test('identity verification maps PRD purposes and separates vendor support claims from project retention', () => {
+  const inventory = load();
+  const identity = inventory.identityVerification;
+  const vendor = inventory.supplierProcessing.find((entry) => entry.supplierClass === '纯服务端 IdCardVerification（腾讯云）');
+  const markdown = fs.readFileSync(markdownPath, 'utf8');
+
+  assert.deepEqual(identity.providerRequestFields, ['Name', 'IdCard', 'Encryption (optional)']);
+  assert.deepEqual(identity.providerResponseFields, ['Result', 'Description', 'RequestId']);
+  assert.ok(identity.purposes.some((purpose) => purpose.includes('首次发布/接单')));
+  assert.ok(identity.purposes.some((purpose) => purpose.includes('年满16岁')));
+  assert.ok(identity.purposes.some((purpose) => purpose.includes('防止本人给本人评价')));
+  assert.ok(identity.purposes.some((purpose) => purpose.includes('每自然月免费 AI 次数')));
+  assert.match(identity.projectDataRules.rawIdentity, /禁止写入项目数据库.*普通日志/);
+  assert.equal(identity.projectRetention.period, null);
+  assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
+  assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');
+  assert.equal(identity.vendorSupportEvidence.contractualStatus, 'support-answer-only; not-contractual-SLA');
+  assert.ok(identity.vendorSupportEvidence.claims.some((claim) => claim.includes('最长7天')));
+  assert.ok(identity.vendorSupportEvidence.claims.some((claim) => claim.includes('近一年')));
+  assert.ok(identity.vendorSupportEvidence.notEstablished.some((item) => item.includes('字段级脱敏')));
+  assert.equal(vendor.status, 'support-response-received; formal-terms-unconfirmed');
+  assert.match(markdown, /身份二要素核验专项映射（纯服务端 IdCardVerification）/);
+  assert.match(markdown, /不进入项目数据库、普通日志、分析报表、草稿、分享/);
+  assert.match(markdown, /不是合同 SLA/);
+});
+
 test('F12 audit attribution follows the confirmed shared-account boundary', () => {
   const inventory = load();
   const f12 = inventory.records.find((record) => record.id === 'F12');

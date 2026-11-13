@@ -46,6 +46,53 @@
       "具体字段映射、状态转换、权限与删除行为的产品实现和验证。"
     ]
   },
+  "identityVerification": {
+    "scope": "Tencent Cloud pure server-side IdCardVerification; no image, H5/SDK face flow, BizToken or RuleId.",
+    "source": ["docs/prd.md#ID01-ID07", "docs/external-evidence.md#E03", "2026-11-13 vendor support replies in this conversation"],
+    "purposes": [
+      "核验首次发布/接单所需资格；在当前有效期内复用资格。",
+      "根据证件所示出生日期得出年满16岁的资格结论；核验 API 本身不返回年龄。",
+      "防止本人给本人评价。",
+      "按同一已核验自然人去重居民每自然月免费 AI 次数。"
+    ],
+    "providerRequestFields": ["Name", "IdCard", "Encryption (optional)"],
+    "providerResponseFields": ["Result", "Description", "RequestId"],
+    "projectDataRules": {
+      "rawIdentity": "仅用于经授权且必要的本次服务端核验传递；禁止写入项目数据库、普通日志、分析报表、草稿、分享和运营日常界面。",
+      "permittedProtectedDerivedCategories": ["核验状态", "核验时间", "供应商凭据（具体字段未定）", "年龄资格结论", "证件去重标识"],
+      "requestIdPersistence": "是否需要在项目侧保存仍未定。",
+      "publicProjection": "最多展示 PRD ID10 的限定核验标识；不展示姓名、证件号、生日，不宣称刷脸或当前操作者已验证。",
+      "openAccessDetails": "具体后台人工可见角色及核验失败时的用户反馈字段尚未在本映射中定案。"
+    },
+    "lifecycle": [
+      "首次需要发布/接单资格时核验。",
+      "当前有效状态在发布/接单之间复用；身份变化时暂停新的发布/接单并转人工处理。",
+      "资格失效、撤回、注销或处理目的终止后停止公开资格标识并清理不再必要的派生状态。",
+      "未结任务/争议只按已确认通用规则限制用途并保留履约必需最少数据。"
+    ],
+    "vendorSupportEvidence": {
+      "receivedOn": "2026-11-13",
+      "claims": [
+        "原始 Name、IdCard、Encryption、Result、Description 不备份且不持久记录；脱敏请求/响应和请求时间进入排障日志。",
+        "排障日志通常最长7天，从请求完成起算；当前未发现超期清理，但无合同承诺。",
+        "RequestId 对账记录覆盖近一年，主要含 RequestId/请求时间、不含入参；供应商称该记录即日志备份，且不存在还原或关联映射。"
+      ],
+      "notEstablished": [
+        "没有工单编号或正式专项合同附件。",
+        "排障日志字段级脱敏实现、精确期限保证和超期清理合同承诺未证明。",
+        "供应商所述期限不能代替项目自有派生数据期限。"
+      ],
+      "contractualStatus": "support-answer-only; not-contractual-SLA"
+    },
+    "projectRetention": {
+      "period": null,
+      "status": "pending-evidence-or-confirmation",
+      "trigger": "资格失效、身份变更、撤回、注销或目的终止；未结任务/争议按最小必要规则处理。",
+      "evidenceNeeded": "逐字段必要性、供应商凭据字段、去重标识生命周期及必要保留依据；供应商正式处理和删除条款。"
+    },
+    "gates": ["E02", "E03"],
+    "realPersonalDataProcessing": "disabled-until-applicable-evidence-is-complete"
+  },
   "sources": [
     { "path": "docs/prd.md", "use": "F01-F22业务字段、页面用途和可见性线索" },
     { "path": "docs/v1-scope-confirmed-20261026.md", "use": "首发业务、商户付费、广告、优惠券、支付边界" },
@@ -426,7 +473,8 @@
       ],
       "action": "进入生产个人信息前确认区域、访问控制、备份保留/费用、删除与备份传播、日志保留和合同责任；产品建成后按QS09/SP35实测恢复不会复活已删除或撤权数据。"
     },
-    { "supplierClass": "身份/手机号核验（如采用）", "processing": "可能处理手机号或资格核验字段；目前未选定具体验证供应商。", "gate": "E03", "status": "not-selected", "action": "选型后取得数据处理条款、字段、留存、删除、地域与安全资料。" },
+    { "supplierClass": "纯服务端 IdCardVerification（腾讯云）", "processing": "服务端发送 Name、IdCard及可选Encryption，接收Result、Description、RequestId；仅有2026-11-13客服支持答复，无工单编号或正式专项附件。", "gate": "E02/E03", "status": "support-response-received; formal-terms-unconfirmed", "action": "取得正式适用/开通证据和数据处理、字段脱敏、日志期限、删除及必要保留条款；项目侧期限按字段另行确定。" },
+    { "supplierClass": "手机号核验", "processing": "微信手机号验证能力尚未取得可用性和数据处理证据。", "gate": "E02/E03", "status": "unverified", "action": "正式接入前核实平台能力、字段、留存、删除及合同资料。" },
     { "supplierClass": "内容安全审核（如采用）", "processing": "可能接收用户文本或图片；实际供应商与接口未确认。", "gate": "E03", "status": "not-selected", "action": "确定审核范围、传输字段、处理地域、留存/删除、调用失败回退。" },
     { "supplierClass": "支付服务提供方（正式支付启用时）", "processing": "支付服务方处理支付凭据；项目仅接收必要交易状态及对账标识。", "gate": "E03", "status": "not-enabled-for-resident-funds", "action": "正式启用前核实商户合同、回调字段、退款、对账和资料保留。" },
     { "supplierClass": "生成式AI服务商", "processing": "可能接收用户当次文本并返回改写结果；模型和供应商尚未核定。", "gate": "AG01", "status": "real-calls-disabled", "action": "DP41提供可核查选型/合同/成本/配额/超时/留存与训练使用证据；用户确认后才能启用。" }
