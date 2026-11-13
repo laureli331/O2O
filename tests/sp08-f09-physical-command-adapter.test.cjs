@@ -20,6 +20,7 @@ function loadTypeScriptModule(filePath, cache = new Map()) {
   const module = { exports: {} };
   cache.set(resolvedPath, module);
   const localRequire = (specifier) => {
+    if (specifier === 'node:crypto') return require('node:crypto');
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(resolvedPath), specifier)}.ts`;
     return loadTypeScriptModule(target, cache);
@@ -181,6 +182,40 @@ test('SDK-neutral F09 adapter creates address, default pointer and minimal idemp
   assert.deepEqual(idempotencyRecord.originalResult, outcome.result);
   assert.doesNotMatch(JSON.stringify(idempotencyRecord), /13800138000|莲花社区|2栋301室|operation_create_1/);
   assert.ok(store.calls.every((call) => call.transaction === store.calls[0].transaction));
+});
+
+test('F09 physical adapter defaults to a UUID v4 address ID while preserving injectable test IDs', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  delete dependencies.createAddressId;
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_uuid_create',
+    operationKey: 'operation_uuid_create',
+    command: {
+      operation: 'create',
+      payload: {
+        draft: {
+          contact: '小林',
+          phone: '13800138000',
+          community: '莲花社区',
+          detailAddress: '2栋301室',
+          remark: '',
+        },
+        makeDefault: false,
+      },
+    },
+  }, dependencies);
+
+  assert.equal(outcome.kind, 'executed');
+  assert.equal(outcome.result.status, 'succeeded');
+  const addressId = outcome.result.value.addressId;
+  assert.match(addressId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.ok(Object.hasOwn(store.snapshot().f09_address_entries, addressId));
 });
 
 test('SDK-neutral F09 adapter updates only an address owned by the resolved account and advances versions', async () => {

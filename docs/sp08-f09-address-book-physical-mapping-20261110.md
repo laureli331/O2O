@@ -79,7 +79,7 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 
 | 候选集合 | 每条文档的字段 | `_id` 候选与用途 |
 | --- | --- | --- |
-| `f09_address_entries` | `_id`、`accountId`、`version`、`createdAt`、`contact`、`phone`、`community`、`detailAddress`、`remark` | `_id` 是服务端生成的 ASCII 安全 `addressId`，字符集候选为 `[A-Za-z0-9_-]+`，用于使 JavaScript 游标比较与 CloudBase 文档 ID 的 ASCII 排序一致；ID 生成器和目标环境接受性仍未验证。`accountId` 是逻辑 Owner 字段，实际账号主键及可信映射归 SP09；`createdAt` 本地候选为服务端 Unix 毫秒时间。 |
+| `f09_address_entries` | `_id`、`accountId`、`version`、`createdAt`、`contact`、`phone`、`community`、`detailAddress`、`remark` | `_id` 是 ASCII 安全 `addressId`，字符集 `[A-Za-z0-9_-]+`；本地 Node adapter 默认使用 `crypto.randomUUID()` 生成 UUID v4，测试仍可注入确定 ID。CloudBase 文档 ID 的目标环境接受性及实际云函数运行时绑定未验证。`accountId` 是逻辑 Owner 字段，实际账号主键及可信映射归 SP09；`createdAt` 本地候选为服务端 Unix 毫秒时间。 |
 | `f09_owner_controls` | `_id`、`accountId`、`defaultAddressId`、`defaultPointerRevision`、`writeFenceId` | 一 Owner 一文档；`_id` 是由服务端从逻辑 `accountId` 确定性派生的控制文档 ID，编码仍须在适配实现中固定并测试。 |
 | `f09_command_idempotency` | `_id`、`payloadDigest`、`originalResult` | `_id` 复用现有版本化确定性幂等 ID 候选；不把地址草稿或 operationKey 明文放入记录字段。保留期仍待 E03。 |
 

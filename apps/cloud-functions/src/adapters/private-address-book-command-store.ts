@@ -7,6 +7,7 @@ import type {
   PrivateAddressBookPhysicalAdapterDependencies,
   PrivateAddressBookPhysicalAdapterInput,
 } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
+import { createPrivateAddressBookAddressId } from './private-address-book-address-id';
 import {
   createPrivateAddressBookAddressDocument,
   parsePrivateAddressBookAddressDocument,
@@ -44,7 +45,7 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
 
   const ports: Omit<PrivateAddressBookCommandServicePorts<TTransaction>, 'applyCommand'> = {
     sha256Utf8Hex: dependencies.sha256Utf8Hex,
-    createAddressId: dependencies.createAddressId,
+    createAddressId: dependencies.createAddressId ?? createPrivateAddressBookAddressId,
     runAtomic: (work) => dependencies.runAtomic(async (transaction) => {
       createdAtByTransaction.delete(transaction);
       pointerTargetByTransaction.delete(transaction);

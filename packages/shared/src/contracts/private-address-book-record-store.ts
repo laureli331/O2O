@@ -52,7 +52,8 @@ export interface PrivateAddressBookPhysicalDocumentStore<TTransaction extends ob
 export interface PrivateAddressBookPhysicalAdapterDependencies<TTransaction extends object>
   extends PrivateAddressBookPhysicalDocumentStore<TTransaction> {
   readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
-  readonly createAddressId: () => string;
+  /** Optional override for deterministic tests; the Node adapter supplies its built-in generator by default. */
+  readonly createAddressId?: () => string;
   /** Server clock candidate used only for address creation; value must be Unix epoch milliseconds. */
   readonly createAddressCreatedAtMs: () => number;
   /** Called once per command, before the transaction callback can be re-entered. */
