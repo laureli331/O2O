@@ -127,6 +127,8 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 已新增 `packages/shared/src/contracts/private-address-book-record-store.ts` 的事务存储 seam，以及 `apps/cloud-functions/src/adapters/private-address-book-command-store.ts` 适配器。适配器复用 shared 命令服务和 mutation planner，将幂等 claim/结果、Owner 控制记录、地址读取与 create/update/delete 映射到接受的三类集合；`accountId` 解析、Owner 控制文档 ID、地址 ID、write-fence token 和事务读写能力均通过依赖注入。
 
+新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts`，把一次受限集合的单文档读取委托给传入的事务对象 `transaction.collection(name).doc(id).get()`，并要求 `getTransactionId()` 返回非空值。锁定 `@cloudbase/database@1.4.3` 源码显示 `Transaction.collection()` 将事务 ID 传入文档引用，事务态 `DocumentReference.get()` 返回 `{ data: documentOrNull, requestId }`；CloudBase 官方[事务文档](https://docs.cloudbase.net/database/transaction)也使用此读取链并检查 `data`。适配器只把 `data` 中的对象或 `null` 映射为 shared 存储端口值，并传播读取异常。合成测试覆盖形状与异常；它不连接 `runTransaction`，不验证回调重试、冲突捕获、提交/回滚或 session/Promise 终态，也不用于替代 A3-03 门禁。
+
 纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。适配器传播存储错误，不自行重试或做事务后读回。**这些是本地编排测试，不是 CloudBase 原子性、冲突处理或 session 终态证据。**具体命令 SDK 绑定、可信身份来源、Owner ID 编码、目标列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
 
 按当前源码逐个事务回调估算的**抽象存储端口调用数**如下，不含 `runAtomic` 事务控制操作、回调重入或 SDK 内部操作，也不是 CloudBase SDK 上界；F09 尚无单独数值预算：
@@ -163,6 +165,6 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ## 验证方案与边界
 
-配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化与本地 CloudBase 查询/文档读取适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
+配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化与本地 CloudBase 查询/事务外文档/事务内文档读取适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
 
 这些检查验证本地来源映射、记录形状和纯函数行为，不验证数据库权限、目标环境 schema、事务、并发、数据保留实施或产品行为。本次未访问或修改 CloudBase，不创建资源、不修改权限或预算。SP08 仍为 `in-progress`，A3-03 仍为 `HOLD`，SP09 仍为 `planned`，产品验收未通过。

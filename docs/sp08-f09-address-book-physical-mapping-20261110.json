@@ -487,7 +487,7 @@
       "testPath": "tests/sp08-f09-physical-command-adapter.test.cjs",
       "reuseSurvey": {
         "projectCode": "Reuse executePrivateAddressBookCommand, the shared mutation planner, physical record codecs, and the existing node:test/TypeScript tooling.",
-        "platform": "CloudBase transaction documentation remains a candidate constraint source; no SDK-specific operation is selected or called by this adapter.",
+        "platform": "Platform transactions remain uncalled. A separate local transaction-scoped document reader follows the locked SDK Transaction.collection/doc/get shape and official transaction example; it does not implement transaction control, writes, retries, conflict mapping, or terminal-state proof.",
         "thirdParty": "No additional library is appropriate for the injected storage seam and synthetic transaction fixture; no dependency was added.",
         "dependenciesAdded": []
       },
@@ -499,6 +499,17 @@
         "Generate the write fence once before entering the transaction callback; reuse it if the callback is re-entered.",
         "Propagate add/read/write errors without readback or adapter-managed retry."
       ],
+      "transactionDocumentReader": {
+        "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts",
+        "testPath": "tests/sp08-f09-cloudbase-transaction-document-reader.test.cjs",
+        "resultMapping": "The locked @cloudbase/database 1.4.3 non-empty transaction reference returns an object with data equal to one document or null; reject other data shapes and propagate SDK errors.",
+        "cloudCalls": false,
+        "runtimeVerified": false,
+        "limitations": [
+          "This reader does not call runTransaction or startTransaction and is not yet connected to a CloudBase transaction runner.",
+          "No evidence is provided for transaction callback retry behavior, session completion, commit/rollback outcomes, conflict termination, or target environment behavior."
+        ]
+      },
       "estimatedPortCallsPerCallbackAttempt": [
         { "path": "existing-idempotency-replay-or-payload-mismatch", "count": 1 },
         { "path": "create-default-pointer-null", "count": 6 },
