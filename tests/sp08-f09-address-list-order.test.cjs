@@ -116,7 +116,40 @@ test('F09 list service pins default and emits a revision-bound next keyset curso
     {
       kind: 'query', accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 3,
     },
+    { kind: 'pointer', accountId: 'acct-1' },
   ]);
+});
+
+test('F09 list discards first or continuation pages when the default pointer changes during the query', async () => {
+  const { listPrivateAddressBookEntries } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-list-service.ts',
+  );
+
+  for (const cursor of [
+    null,
+    { createdAt: 7, addressId: 'addr-b', defaultPointerRevision: 7 },
+  ]) {
+    let pointerReads = 0;
+    let queryCalls = 0;
+    const result = await listPrivateAddressBookEntries({
+      trustedOwnerScope: 'trusted:acct-1', cursor, pageSize: 2,
+    }, {
+      resolveAccountId: () => 'acct-1',
+      readOwnerDefaultPointer: async () => {
+        pointerReads += 1;
+        return { defaultAddressId: 'addr-default', revision: pointerReads === 1 ? 7 : 8 };
+      },
+      readOwnerAddress: async (_accountId, addressId) => sample(addressId, 1),
+      queryOwnerAddressPage: async () => {
+        queryCalls += 1;
+        return [sample('addr-a', 6)];
+      },
+    });
+
+    assert.deepEqual(result, { kind: 'stale-cursor' });
+    assert.equal(pointerReads, 2);
+    assert.equal(queryCalls, 1);
+  }
 });
 
 test('F09 list service continues after the cursor and rejects stale pointer revisions before querying', async () => {
@@ -249,17 +282,22 @@ test('F09 physical list adapter maps a pinned default and carries the query boun
     remark: '',
   });
   const queries = [];
+  let ownerControlReads = 0;
   const result = await listPrivateAddressBookWithPhysicalStore({
     trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
   }, {
     resolveAccountId: () => 'acct-1',
     deriveOwnerControlDocumentId: () => 'owner_acct-1',
-    getDocument: async (collection) => collection === 'f09_owner_controls'
-      ? {
-        _id: 'owner_acct-1', accountId: 'acct-1', defaultAddressId: 'addr-default',
-        defaultPointerRevision: 2, writeFenceId: 'fence-1',
+    getDocument: async (collection) => {
+      if (collection === 'f09_owner_controls') {
+        ownerControlReads += 1;
+        return {
+          _id: 'owner_acct-1', accountId: 'acct-1', defaultAddressId: 'addr-default',
+          defaultPointerRevision: 2, writeFenceId: 'fence-1',
+        };
       }
-      : document('addr-default', 1),
+      return document('addr-default', 1);
+    },
     queryOwnerAddressPage: async (query) => {
       queries.push(query);
       return [document('addr-new', 9), document('addr-old', 8)];
@@ -280,6 +318,7 @@ test('F09 physical list adapter maps a pinned default and carries the query boun
   assert.deepEqual(queries, [{
     accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 2,
   }]);
+  assert.equal(ownerControlReads, 2);
 });
 
 test('F09 physical list adapter refuses stale cursor before issuing the address query', async () => {

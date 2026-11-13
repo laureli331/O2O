@@ -89,7 +89,7 @@
       "addressListCursor": {
         "fields": ["createdAt", "addressId"],
         "comparison": "A row is after the cursor when createdAt is lower, or createdAt ties and addressId is lexicographically lower.",
-        "staleDefaultPointer": "The local shared list service rejects a continuation cursor before querying when its captured default-pointer revision differs from the current revision; the physical read port is injected and its CloudBase binding is unverified.",
+        "staleDefaultPointer": "The local shared list service rejects a continuation cursor before querying when its captured default-pointer revision differs from the current revision. After each successful address-page query it rereads the owner control record; if the revision changed, it discards the page and returns stale-cursor, including for the first page. This adds one owner-control read per successful page and is an optimistic bracket, not a database snapshot guarantee; CloudBase binding and read consistency remain unverified.",
         "sdkTranslationVerified": false
       },
       "transactionPath": [
@@ -314,7 +314,7 @@
     {
       "id": "owner-list-address-entries",
       "operations": ["list-addresses"],
-      "accessRequirement": "列表编排从可信 Owner scope 解析 accountId，默认地址独立置顶，其余按 createdAt DESC、_id DESC 键集分页；默认指针修订变化时拒绝旧续页游标。shared 编排与注入式物理读取 seam 已实现；实际服务端查询表达式、Owner 过滤与权限执行未接线或证明。",
+      "accessRequirement": "列表编排从可信 Owner scope 解析 accountId，默认地址独立置顶，其余按 createdAt DESC、_id DESC 键集分页；续页在查询前校验默认指针修订号，每次地址页查询后复读 Owner 控制记录，修订变化时丢弃整页并返回 stale-cursor。shared 编排与注入式物理读取 seam 已实现；实际服务端查询表达式、Owner 过滤与权限执行未接线或证明。",
       "interfaceName": "SDK-neutral shared list service plus injected physical read port",
       "databaseMethod": null,
       "queryPredicate": "accountId equality plus lexicographic keyset boundary over createdAt and _id",

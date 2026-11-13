@@ -80,6 +80,14 @@ export async function listPrivateAddressBookEntries<TEntry extends PrivateAddres
   });
   if (!Array.isArray(queried) || queried.length > input.pageSize + 1) return { kind: 'invalid-state' };
 
+  // Bracket the page read with the owner pointer revision. If it changed while
+  // the page was being read, the caller must refresh instead of receiving a
+  // page that may disagree with the pinned default entry.
+  const verifiedPointer: unknown = await ports.readOwnerDefaultPointer(accountId);
+  if (!isValidPointer(verifiedPointer)) return { kind: 'invalid-state' };
+  if (verifiedPointer.revision !== pointer.revision) return { kind: 'stale-cursor' };
+  if (verifiedPointer.defaultAddressId !== pointer.defaultAddressId) return { kind: 'invalid-state' };
+
   const seen = new Set<string>();
   for (let index = 0; index < queried.length; index += 1) {
     const entry = queried[index];

@@ -85,7 +85,7 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 
 `accountId`、地址 ID 和控制文档 ID 都不是授权凭证；服务端仍须从可信身份解析逻辑 Owner，并在每条目标文档读取后核验归属。地址列表在事务外按 `accountId` 查询；事务内仍只按已知 `_id` 使用 `doc` 读取。用户已确认的列表逻辑候选为：当前默认地址单独置顶，其余地址按 `createdAt` 降序，再按不透明 `addressId` 降序打破同毫秒并列；分页使用 `(createdAt, addressId)` 键集游标。`createdAt` 当前本地候选为服务端生成的非负安全整数 Unix 毫秒值，更新时保持不变。候选复合索引为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 查询表达式、索引可用性与目标环境执行计划未验证；本地 shared 排序 helper 与列表编排校验逻辑，但不自行执行数据库查询或授权。
 
-列表第一页读取 Owner 默认指针并单独解析置顶地址；后续游标包含读取时的默认指针修订号。若默认指针修订号已变化，候选行为是拒绝旧游标并要求刷新，避免置顶项变化导致重复或遗漏；该逻辑已有 shared 编排和 SDK 中立物理读取适配器的本地模拟，但默认指针读取与列表查询不是同一快照，具体 CloudBase 读路径及并发一致性未验证。
+列表页读取 Owner 默认指针并单独解析置顶地址；后续游标包含读取时的默认指针修订号。续页查询前若修订号已变化，返回 `stale-cursor` 并要求刷新；每次地址页查询后再读取一次 Owner 控制记录，若修订号变化，同样丢弃整页并返回 `stale-cursor`，第一页也适用。成功查询因此增加一次控制记录读取。此为本地 shared 编排的乐观前后复核：它依赖所有默认指针变化都递增修订号及存储读取一致性；不构成数据库快照或 CloudBase 并发一致性的证明。
 
 ### F09 命令事务候选路径
 
@@ -107,9 +107,9 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 新增 `packages/shared/src/contracts/private-address-book-list.ts`：在已经提供的记录集合上，将匹配默认 ID 的条目置顶，其余按 `createdAt DESC, addressId DESC` 排序；提供严格游标形状解析和“游标之后”判定。`createdAt` 的 Unix 毫秒编码、ID 并列次序和 `(createdAt, addressId)` 游标是本地候选，不是已经确认的 CloudBase 字段类型或查询 API。该 helper 不取页、不读取默认指针、不验证 Owner，也不证明数据库查询排序。
 
-现新增 `packages/shared/src/application/private-address-book-list-service.ts` 作为 shared 列表编排，以及 `apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 作为本地物理文档映射。第一页读取 Owner 控制记录并核验默认地址归属、单独置顶；列表查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。shared 服务校验游标形状/默认指针修订号、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。续页发现默认指针修订号变化时，在调用地址查询前返回 `stale-cursor`。物理适配器对控制文档及列表结果使用现有精确 codec，并拒绝格式错误或属于其它 Owner 的记录。
+现有 `packages/shared/src/application/private-address-book-list-service.ts` 提供 shared 列表编排，`apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 提供本地物理文档映射。每页查询前读取 Owner 控制记录；续页修订不匹配时，在地址查询前返回 `stale-cursor`。查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。成功取得页面后再读控制记录复核修订号；变化时丢弃页面并返回 `stale-cursor`，第一页也适用，成功查询每页多一次控制记录读取。shared 服务还校验游标形状、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。物理适配器用现有精确 codec 校验控制文档及列表结果，拒绝格式错误或属于其它 Owner 的记录。
 
-这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。代码没有具体 CloudBase 查询表达式、索引接线、SDK 游标能力或时间字段兼容性证据；默认指针读取与列表页也不是同一快照，若并发修改发生在两次读取之间，其一致性未证明。合成测试只覆盖本地编排和拒绝路径，不构成数据库授权、隔离、分页稳定性、执行计划或产品验收证据。没有新增依赖。
+这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。查询前后的修订号相同仅在存储读取一致且每次指针变化均递增修订号时，为该区间提供乐观复核；不能替代数据库快照或目标 CloudBase 一致性证据。代码仍没有具体 CloudBase 查询表达式、索引接线、SDK 游标能力或时间字段兼容性证据。合成测试只覆盖本地编排和拒绝路径，不构成数据库授权、隔离、分页稳定性、执行计划或产品验收证据。没有新增依赖。
 
 复用调查：项目内没有 F09 列表查询合同或键集游标实现；复用现有 shared 合同、精确文档 codec、TypeScript 与 `node:test`。CloudBase 官方 Node SDK 资料及锁定版本 `@cloudbase/node-sdk@3.18.7` 的本地类型声明能确认 `where/orderBy/limit/skip/get`，未发现 `startAfter` 游标方法；因此不新增依赖，也不编造 SDK 游标调用，具体查询表达式保留未验证。索引字段只作为候选；本地代码测试不能证明运行时兼容或性能。
 
