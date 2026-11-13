@@ -357,7 +357,31 @@
       "Every F09 address mutation writes writeFenceId on the owner control document; pointer revision increments only when defaultAddressId changes.",
       "Address listing uses an owner-accountId query outside the transaction; transaction callbacks use direct doc reads only."
     ],
-    "idempotencyIntegration": "Use existing versioned deterministic ID candidate and save payloadDigest plus originalResult in the same transaction; add conflict mapping, SDK behavior, callback termination, and unknown-result recovery remain unverified."
+    "idempotencyIntegration": "Use existing versioned deterministic ID candidate and save payloadDigest plus originalResult in the same transaction; add conflict mapping, SDK behavior, callback termination, and unknown-result recovery remain unverified.",
+    "localDocumentCodec": {
+      "status": "pure-shape-codec-implemented-cloud-and-transaction-unverified",
+      "sharedTypesPath": "packages/shared/src/contracts/private-address-book-physical-documents.ts",
+      "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-documents.ts",
+      "testPath": "tests/sp08-f09-physical-documents.test.cjs",
+      "reuseSurvey": {
+        "projectCode": "Reuse parsePrivateAddressBookEntryDraft and parseCommandResult; no existing record codec was found.",
+        "platform": "The CloudBase transaction guide informed the candidate field/read constraints, but the codec itself does not call a platform API.",
+        "thirdParty": "No third-party codec or runtime dependency is needed for exact object shape and existing pure validators.",
+        "dependenciesAdded": []
+      },
+      "operations": [
+        "Encode normalized address fields and validate persisted address records against the accepted exact field shape.",
+        "Validate Owner control pointer/revision shape and idempotency digest/result envelope shape.",
+        "Restrict stored F09 success values to address ID/version/default pointer fields and rejection/failure values to confirmed stable error mappings.",
+        "Reject malformed, noncanonical, sensitive-extra, and unexpected fields without invoking CloudBase or a network API."
+      ],
+      "cloudCalls": false,
+      "runtimeVerified": false,
+      "limits": [
+        "No document ID derivation, SDK transaction wiring, authentication, ownership proof, index, concurrency, commit/session state, or recovery behavior is implemented.",
+        "Synthetic codec tests do not prove database schema acceptance, permissions, persistence, or product behavior."
+      ]
+    }
   },
   "unresolved": [
     {
