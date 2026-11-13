@@ -131,7 +131,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts`，复用已有 `cloudbase-add-result.ts` 的单文档添加回执校验，并将 add/set/update/remove 映射为 shared 事务端口的 add/set/update/delete。整条 set 记录会先校验 `_id` 与目标一致，再从字段中剥离 `_id`；SDK 若以 fulfilled error-shaped result 返回、添加回执 ID 不匹配、set 未确认更新/目标 upsert、update/delete 数量不是 1，都会以稳定内部错误拒绝。CloudBase 官方[事务文档](https://docs.cloudbase.net/database/transaction)说明了事务内支持的文档操作；具体 SDK 调用和回执字段依据锁定 SDK 源码。合成测试及锁定 SDK 的本地请求桩验证调用/序列化；该 CRUD 适配器本身不实现事务生命周期，生命周期由独立 runner 注入；这些本地证据不能替代 A3-03 门禁。
 
-`tests/sp08-f09-cloudbase-command-operations-integration.test.cjs` 将这些读写操作与现有 F09 命令适配器组合在内存事务门面上，覆盖创建默认地址的读写顺序、结果持久化以及 error-shaped set 不提交。它模拟事务回调的本地原子提交，仅证明本地组件接线，不证明 CloudBase 原子性。
+`tests/sp08-f09-cloudbase-command-operations-integration.test.cjs` 将事务 CRUD、手动事务 runner 和 F09 命令适配器组合在内存事务门面上，覆盖创建默认地址的读写顺序、结果持久化，以及写回执异常时经 runner 回滚并丢弃局部写入。它只证明本地组件接线与本地事务模拟，不证明 CloudBase 原子性。
 
 另核对锁定 `@cloudbase/database@1.4.3` 的 `transaction/index.js`：`runTransaction` 成功路径 `await callback` 后 `await commit`，然后返回回调值；当捕获到 `DATABASE_TRANSACTION_CONFLICT` 且尚有次数时，源码递归创建并初始化新的 Transaction 再调用回调。该分支在开始下一次尝试前没有显式调用前一事务的 `rollback()`；本地请求桩观察到新 transactionId，但没有 abort 请求。失败尝试对应的服务端 session 是否已因冲突终止，公开文档/SDK 本地实现不足以证明，所以 F09 不使用该自动重试 wrapper。
 

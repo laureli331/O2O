@@ -276,6 +276,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'tests/sp08-f09-cloudbase-transaction-runner.test.cjs',
   );
   assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunner.strategy, /no automatic retry/i);
+  assert.match(mapping.physicalDesign.localCommandAdapter.commandOperationsIntegrationScope, /in-memory transaction facade/);
+  assert.match(mapping.physicalDesign.localCommandAdapter.commandOperationsIntegrationScope, /rolls back/);
   assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.conclusion, /does not prove target server session termination or effects/);
   assert.deepEqual(
     mapping.physicalDesign.localCommandAdapter.estimatedPortCallsPerCallbackAttempt,

@@ -532,6 +532,7 @@
         ]
       },
       "commandOperationsIntegrationTestPath": "tests/sp08-f09-cloudbase-command-operations-integration.test.cjs",
+      "commandOperationsIntegrationScope": "Composes transaction CRUD operations, the manual lifecycle runner, and the F09 physical command adapter on an in-memory transaction facade; success commits and a write-receipt failure rolls back. This proves local wiring only, not CloudBase atomicity or target-session outcomes.",
       "transactionRunner": {
         "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts",
         "testPath": "tests/sp08-f09-cloudbase-transaction-runner.test.cjs",

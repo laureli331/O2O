@@ -61,9 +61,21 @@ function createSyntheticCloudBaseTransactionStore(seed = {}) {
   };
 }
 
-function createTransactionFacade(store) {
-  return {
+function createTransactionFacade(store, lifecycle = {}) {
+  const transaction = {
+    aborted: false,
+    commited: false,
     getTransactionId() { return 'synthetic-tx-1'; },
+    async commit() {
+      lifecycle.commit?.();
+      transaction.commited = true;
+      return { requestId: 'synthetic-commit' };
+    },
+    async rollback() {
+      lifecycle.rollback?.();
+      transaction.aborted = true;
+      return { requestId: 'synthetic-rollback' };
+    },
     collection(name) {
       return {
         async add(data) {
@@ -110,6 +122,22 @@ function createTransactionFacade(store) {
       };
     },
   };
+  return transaction;
+}
+
+function createManualSyntheticDatabase(store, options = {}) {
+  return {
+    async startTransaction() {
+      const records = new Map(Object.entries(store.snapshot()).map(([name, documents]) => (
+        [name, new Map(Object.entries(documents))]
+      )));
+      const facadeStore = { records, calls: store.calls, failSet: options.failSet === true };
+      return createTransactionFacade(facadeStore, {
+        commit: () => store._commit(records),
+        rollback: () => store._rollback(),
+      });
+    },
+  };
 }
 
 test('F09 CloudBase transaction operations compose with command adapter through an in-memory transaction facade', async () => {
@@ -119,23 +147,11 @@ test('F09 CloudBase transaction operations compose with command adapter through 
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
   );
+  const { createCloudBasePrivateAddressBookTransactionRunner } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
+  );
   const store = createSyntheticCloudBaseTransactionStore();
-  const runAtomic = async (work) => {
-    const transaction = {
-      token: 'synthetic-active',
-      getTransactionId() { return 'synthetic-tx-1'; },
-      records: new Map(Object.entries(store.snapshot()).map(([name, records]) => [name, new Map(Object.entries(records))])),
-    };
-    const facadeStore = { records: transaction.records, calls: store.calls, failSet: false };
-    try {
-      const result = await work(createTransactionFacade(facadeStore));
-      store._commit(transaction.records);
-      return result;
-    } catch (error) {
-      store._rollback();
-      throw error;
-    }
-  };
+  const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(createManualSyntheticDatabase(store));
   const outcome = await executePrivateAddressBookWithPhysicalStore({
     trustedOwnerScope: 'trusted:acct-a',
     requestId: 'request-create-a',
@@ -186,8 +202,13 @@ test('F09 transaction operation composition does not commit an error-shaped SDK 
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
   );
-  let committed = false;
-  const transaction = createTransactionFacade({ records: new Map(), calls: [], failSet: true });
+  const { createCloudBasePrivateAddressBookTransactionRunner } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
+  );
+  const store = createSyntheticCloudBaseTransactionStore();
+  const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(
+    createManualSyntheticDatabase(store, { failSet: true }),
+  );
   await assert.rejects(executePrivateAddressBookWithPhysicalStore({
     trustedOwnerScope: 'trusted:acct-a', requestId: 'request-create-b', operationKey: 'create-b',
     command: {
@@ -196,19 +217,13 @@ test('F09 transaction operation composition does not commit an error-shaped SDK 
     },
   }, {
     ...createCloudBasePrivateAddressBookTransactionOperations(),
-    runAtomic: async (work) => {
-      try {
-        const result = await work(transaction);
-        committed = true;
-        return result;
-      } catch (error) {
-        throw error;
-      }
-    },
+    runAtomic,
     sha256Utf8Hex: (value) => createHash('sha256').update(value, 'utf8').digest('hex'),
     createAddressId: () => 'addr-b', createAddressCreatedAtMs: () => 1_800_000_000_001,
     createWriteFenceId: () => 'fence-b', resolveAccountId: () => 'acct-a',
     deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
   }), { code: 'CLOUDBASE_F09_WRITE_UNCONFIRMED' });
-  assert.equal(committed, false);
+  assert.equal(store.commitCount, 0);
+  assert.equal(store.rollbackCount, 1);
+  assert.deepEqual(store.snapshot(), {});
 });
