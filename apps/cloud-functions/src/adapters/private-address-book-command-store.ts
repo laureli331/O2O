@@ -1,6 +1,7 @@
 import { executePrivateAddressBookCommand } from '../../../../packages/shared/src/application/private-address-book-command-service';
 import type {
   PrivateAddressBookCommandServicePorts,
+  PrivateAddressBookOwnerAddressRecord,
 } from '../../../../packages/shared/src/contracts/private-address-book-command-service';
 import type {
   PrivateAddressBookPhysicalAdapterDependencies,
@@ -33,11 +34,18 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
   if (!isNonblankString(ownerControlId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
   const writeFenceId = dependencies.createWriteFenceId();
   if (!isNonblankString(writeFenceId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
+  const pointerTargetByTransaction = new WeakMap<
+    TTransaction,
+    { readonly addressId: string; readonly record: PrivateAddressBookOwnerAddressRecord | null }
+  >();
 
   const ports: Omit<PrivateAddressBookCommandServicePorts<TTransaction>, 'applyCommand'> = {
     sha256Utf8Hex: dependencies.sha256Utf8Hex,
     createAddressId: dependencies.createAddressId,
-    runAtomic: (work) => dependencies.runAtomic(work),
+    runAtomic: (work) => dependencies.runAtomic(async (transaction) => {
+      pointerTargetByTransaction.delete(transaction);
+      return work(transaction);
+    }),
     claimIdempotency: async (transaction, claim) => {
       const existing = await dependencies.getDocument(
         transaction,
@@ -76,18 +84,18 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
         { payloadDigest: parsed.payloadDigest, originalResult: parsed.originalResult },
       );
     },
-    readOwnerDefaultPointer: async (transaction) => readOwnerPointer(
-      transaction,
-      dependencies,
-      ownerControlId,
-      accountId,
-    ),
-    readOwnerAddress: async (transaction, _scope, addressId) => readOwnedAddress(
-      transaction,
-      dependencies,
-      accountId,
-      addressId,
-    ),
+    readOwnerDefaultPointer: async (transaction) => {
+      const result = await readOwnerPointer(transaction, dependencies, ownerControlId, accountId);
+      if (result.pointerTarget !== null) {
+        pointerTargetByTransaction.set(transaction, result.pointerTarget);
+      }
+      return result.pointer;
+    },
+    readOwnerAddress: async (transaction, _scope, addressId) => {
+      const pointerTarget = pointerTargetByTransaction.get(transaction);
+      if (pointerTarget?.addressId === addressId) return pointerTarget.record;
+      return readOwnedAddress(transaction, dependencies, accountId, addressId);
+    },
     applyMutationPlan: async (transaction, _scope, plan) => {
       const pointerId = plan.defaultPointer.defaultAddressId;
       const ownerControl = parsePrivateAddressBookOwnerControlDocument({
@@ -136,29 +144,44 @@ async function readOwnerPointer<TTransaction extends object>(
   accountId: string,
 ) {
   const stored = await dependencies.getDocument(transaction, OWNER_CONTROL_COLLECTION, ownerControlId);
-  if (stored === null) return { defaultAddressId: null, revision: 0 };
+  if (stored === null) {
+    return { pointer: { defaultAddressId: null, revision: 0 }, pointerTarget: null };
+  }
   const control = parsePrivateAddressBookOwnerControlDocument(stored);
   if (control === null || control._id !== ownerControlId || control.accountId !== accountId) {
-    return { defaultAddressId: undefined, revision: undefined };
+    return { pointer: { defaultAddressId: undefined, revision: undefined }, pointerTarget: null };
   }
-  if (control.defaultAddressId !== null) {
-    const pointerTargetStored = await dependencies.getDocument(
-      transaction,
-      ADDRESS_COLLECTION,
-      control.defaultAddressId,
-    );
-    const pointerTarget = parsePrivateAddressBookAddressDocument(pointerTargetStored);
-    if (
-      pointerTarget === null
-      || pointerTarget._id !== control.defaultAddressId
-      || pointerTarget.accountId !== accountId
-    ) {
-      return { defaultAddressId: undefined, revision: undefined };
-    }
+  if (control.defaultAddressId === null) {
+    return {
+      pointer: { defaultAddressId: null, revision: control.defaultPointerRevision },
+      pointerTarget: null,
+    };
+  }
+  const pointerTargetStored = await dependencies.getDocument(
+    transaction,
+    ADDRESS_COLLECTION,
+    control.defaultAddressId,
+  );
+  const pointerTarget = parsePrivateAddressBookAddressDocument(pointerTargetStored);
+  if (
+    pointerTarget === null
+    || pointerTarget._id !== control.defaultAddressId
+    || pointerTarget.accountId !== accountId
+  ) {
+    return {
+      pointer: { defaultAddressId: undefined, revision: undefined },
+      pointerTarget: { addressId: control.defaultAddressId, record: null },
+    };
   }
   return {
-    defaultAddressId: control.defaultAddressId,
-    revision: control.defaultPointerRevision,
+    pointer: {
+      defaultAddressId: control.defaultAddressId,
+      revision: control.defaultPointerRevision,
+    },
+    pointerTarget: {
+      addressId: control.defaultAddressId,
+      record: toOwnerAddress(pointerTarget),
+    },
   };
 }
 
@@ -173,6 +196,10 @@ async function readOwnedAddress<TTransaction extends object>(
   const address = parsePrivateAddressBookAddressDocument(stored);
   if (address === null || address._id !== addressId) throw new Error('INVALID_F09_ADDRESS_RECORD');
   if (address.accountId !== accountId) return null;
+  return toOwnerAddress(address);
+}
+
+function toOwnerAddress(address: NonNullable<ReturnType<typeof parsePrivateAddressBookAddressDocument>>) {
   return {
     addressId: address._id,
     version: address.version,

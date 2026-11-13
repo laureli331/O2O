@@ -90,8 +90,8 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内可用 `get/add/delete/update/set`，但文档读取限 `doc`、不支持 `where`，事务最长 10 秒。基于此约束，候选读写顺序为：
 
 1. 事务内处理确定性幂等文档：若已存在，校验载荷摘要并返回已存原结果；若不存在，按现有 `add` 候选争取唯一声明。`add` 并发竞争、重复 ID 错误映射及原结果回放仍需目标版本实测。
-2. 按可信 Owner 派生的控制文档 `_id` 读取 `f09_owner_controls`；首次创建可在同一事务建立默认指针 `null`、修订号 `0` 的控制记录。并发首次创建的冲突/重入行为未证明。
-3. `update/delete` 按命令地址 `_id` 读取地址文档，并在事务中核对 `accountId` 和持久 `version`；`create` 使用调用事务前生成且在事务回调重试间保持稳定的地址 ID。
+2. 按可信 Owner 派生的控制文档 `_id` 读取 `f09_owner_controls`；控制记录存在且默认指针非空时，再按指针 ID 读取并核验目标地址存在、格式有效且属于同一 `accountId`。后续 `update/delete` 若目标地址就是该指针目标，复用同一事务中已校验的读取结果；否则按命令地址 `_id` 独立读取。首次创建可在同一事务建立默认指针 `null`、修订号 `0` 的控制记录。并发首次创建的冲突/重入行为未证明。
+3. `update/delete` 对命令目标核对 `accountId` 和持久 `version`；`create` 使用调用事务前生成且在事务回调重试间保持稳定的地址 ID。
 4. 调用 shared 纯 mutation planner；在同一事务写地址文档、Owner 控制文档和幂等原结果。删除不级联改写既有任务快照；具体关联快照的授权与清理由任务所属模块处理。
 5. 每条地址变更都更新控制文档的 `writeFenceId`，即使默认指针逻辑值未变也写控制文档，以候选方式使同一 Owner 的竞争命令相交于同一文档。该字段不改变 `defaultPointerRevision`：只有默认地址 ID 变化时，逻辑修订号才递增。`writeFenceId` 由服务端在事务前生成并在重入回调间复用；实际写锁冲突与重试结果仍未验证。
 
@@ -108,6 +108,18 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 已新增 `packages/shared/src/contracts/private-address-book-record-store.ts` 的事务存储 seam，以及 `apps/cloud-functions/src/adapters/private-address-book-command-store.ts` 适配器。适配器复用 shared 命令服务和 mutation planner，将幂等 claim/结果、Owner 控制记录、地址读取与 create/update/delete 映射到接受的三类集合；`accountId` 解析、Owner 控制文档 ID、地址 ID、write-fence token 和事务读写能力均通过依赖注入。
 
 纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。适配器传播存储错误，不自行重试或做事务后读回。**这些是本地编排测试，不是 CloudBase 原子性、冲突处理或 session 终态证据。**具体 SDK 绑定、可信身份来源、Owner ID 编码、列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
+
+按当前源码逐个事务回调估算的**抽象存储端口调用数**如下，不含 `runAtomic` 事务控制操作、回调重入或 SDK 内部操作，也不是 CloudBase SDK 上界；F09 尚无单独数值预算：
+
+| 路径 | 每次回调的端口调用数 | 说明 |
+|---|---:|---|
+| 已有幂等记录：重放或载荷不匹配 | 1 | 只读幂等记录 |
+| 新建，当前默认指针为空 / 非空 | 6 / 7 | 非空时多读一次默认地址目标 |
+| 更新或删除，指针为空 | 7 | 读取幂等、Owner 和命令目标，并执行三项写入 |
+| 更新或删除，指针非空且目标相同 / 不同 | 7 / 8 | 相同则复用已验证读取；不同则分别读取 |
+| 默认指针目标缺失或归属不符 | 5 | 保存失败结果，不写地址或 Owner 控制记录 |
+
+以上是本地控制流估算。目标 SDK 的完整操作上界仍需具体接线并证明回调次数与事务终态。
 
 ## 四字段任务快照
 

@@ -195,6 +195,21 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(mapping.physicalDesign.localCommandAdapter.status, 'sdk-neutral-physical-command-adapter-implemented-local-transaction-simulation-only');
   assert.equal(mapping.physicalDesign.localCommandAdapter.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localCommandAdapter.runtimeVerified, false);
+  assert.deepEqual(
+    mapping.physicalDesign.localCommandAdapter.estimatedPortCallsPerCallbackAttempt,
+    [
+      { path: 'existing-idempotency-replay-or-payload-mismatch', count: 1 },
+      { path: 'create-default-pointer-null', count: 6 },
+      { path: 'create-default-pointer-non-null', count: 7 },
+      { path: 'update-delete-pointer-null', count: 7 },
+      { path: 'update-delete-pointer-non-null-same-target', count: 7 },
+      { path: 'update-delete-pointer-non-null-different-target', count: 8 },
+      { path: 'invalid-default-pointer-target', count: 5 },
+    ],
+  );
+  assert.match(mapping.physicalDesign.localCommandAdapter.estimateBoundary, /not a CloudBase SDK upper bound/i);
+  assert.match(markdown, /目标地址就是该指针目标，复用同一事务中已校验的读取结果/);
+  assert.match(markdown, /F09 尚无单独数值预算/);
 
   const unresolvedIds = mapping.unresolved.map((item) => item.id);
   for (const requiredId of [

@@ -353,7 +353,7 @@
     ],
     "securityRules": "Not selected or tested; server handlers must enforce authenticated accountId ownership for every read/write. No client direct access is implied.",
     "transactionSchedule": [
-      "In one server Node SDK transaction: claim/read idempotency document; read owner control document; for update/delete read target address document and verify accountId/version; apply shared plan; write address and owner control fence/pointer; save validated original result.",
+      "In one server Node SDK transaction: claim/read the idempotency document; only after a new claim, read owner control; if its default pointer is non-null, read and validate the target address; for update/delete reuse that validated projection when the command target is the same address, otherwise read the command target; apply shared plan; write address and owner control fence/pointer; save validated original result.",
       "Every F09 address mutation writes writeFenceId on the owner control document; pointer revision increments only when defaultAddressId changes.",
       "Address listing uses an owner-accountId query outside the transaction; transaction callbacks use direct doc reads only."
     ],
@@ -397,9 +397,20 @@
         "Connect the shared F09 command service to injected transaction-scoped document operations.",
         "Map idempotency, Owner control, address ownership/version reads, mutation-plan writes, and minimum replay-result persistence to the accepted collections.",
         "Validate a non-null Owner default pointer target in the same transaction; fail closed if the target is missing, malformed, or owned by another account.",
+        "Reuse the validated default-address projection for update/delete when the command target has the same address ID; use a separate read when it differs.",
         "Generate the write fence once before entering the transaction callback; reuse it if the callback is re-entered.",
         "Propagate add/read/write errors without readback or adapter-managed retry."
       ],
+      "estimatedPortCallsPerCallbackAttempt": [
+        { "path": "existing-idempotency-replay-or-payload-mismatch", "count": 1 },
+        { "path": "create-default-pointer-null", "count": 6 },
+        { "path": "create-default-pointer-non-null", "count": 7 },
+        { "path": "update-delete-pointer-null", "count": 7 },
+        { "path": "update-delete-pointer-non-null-same-target", "count": 7 },
+        { "path": "update-delete-pointer-non-null-different-target", "count": 8 },
+        { "path": "invalid-default-pointer-target", "count": 5 }
+      ],
+      "estimateBoundary": "Abstract storage-port invocations per callback attempt only; excludes transaction-control operations, callback re-entry, SDK internals, and is not a CloudBase SDK upper bound. No F09 numeric operation budget is currently recorded.",
       "runtimeVerified": false,
       "cloudCalls": false,
       "limitations": [

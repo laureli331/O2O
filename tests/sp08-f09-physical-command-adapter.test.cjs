@@ -238,6 +238,70 @@ test('SDK-neutral F09 adapter updates only an address owned by the resolved acco
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, null);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultPointerRevision, 5);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_test_1');
+  assert.equal(
+    store.calls.filter((call) => call.operation === 'get'
+      && call.collection === 'f09_address_entries'
+      && call.id === 'addr_existing').length,
+    1,
+  );
+});
+
+test('SDK-neutral F09 adapter keeps separate reads when updating a non-default address', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_address_entries: {
+      addr_default: {
+        _id: 'addr_default',
+        accountId: 'acct_1',
+        version: 1,
+        ...normalizedDraftForStore(),
+      },
+      addr_edit: {
+        _id: 'addr_edit',
+        accountId: 'acct_1',
+        version: 4,
+        ...normalizedDraftForStore(),
+      },
+    },
+    f09_owner_controls: {
+      owner_acct_1: {
+        _id: 'owner_acct_1',
+        accountId: 'acct_1',
+        defaultAddressId: 'addr_default',
+        defaultPointerRevision: 2,
+        writeFenceId: 'fence_old',
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_update_non_default',
+    operationKey: 'operation_update_non_default',
+    command: {
+      operation: 'update',
+      expectedVersion: 4,
+      expectedDefaultPointerRevision: 2,
+      payload: {
+        addressId: 'addr_edit',
+        draft: { ...normalizedDraftForStore(), contact: '更新非默认地址' },
+        makeDefault: false,
+      },
+    },
+  }, createDependencies(store));
+
+  assert.equal(outcome.result.status, 'succeeded');
+  assert.equal(store.snapshot().f09_owner_controls.owner_acct_1.defaultAddressId, 'addr_default');
+  for (const addressId of ['addr_default', 'addr_edit']) {
+    assert.equal(
+      store.calls.filter((call) => call.operation === 'get'
+        && call.collection === 'f09_address_entries'
+        && call.id === addressId).length,
+      1,
+    );
+  }
 });
 
 test('SDK-neutral F09 adapter hides another account address as not found and does not mutate it', async () => {
@@ -546,6 +610,12 @@ test('SDK-neutral F09 adapter deletes only the target and clears its pointer wit
   assert.equal(Object.hasOwn(snapshot.f09_address_entries, 'addr_other'), true);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, null);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_test_1');
+  assert.equal(
+    store.calls.filter((call) => call.operation === 'get'
+      && call.collection === 'f09_address_entries'
+      && call.id === 'addr_default').length,
+    1,
+  );
 });
 
 test('F09 physical command adapter stays SDK-neutral and delegates transaction lifecycle', () => {
@@ -554,7 +624,8 @@ test('F09 physical command adapter stays SDK-neutral and delegates transaction l
     'utf8',
   );
 
-  assert.match(source, /dependencies\.runAtomic\(work\)/);
+  assert.match(source, /dependencies\.runAtomic\(async \(transaction\)/);
+  assert.match(source, /pointerTargetByTransaction\.delete\(transaction\)/);
   assert.doesNotMatch(source, /@cloudbase\/node-sdk|wx-server-sdk|process\.env|fetch\s*\(|https?:\/\//);
   assert.match(source, /never reads back after an uncertain operation/);
 });
