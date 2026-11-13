@@ -79,11 +79,11 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 
 | 候选集合 | 每条文档的字段 | `_id` 候选与用途 |
 | --- | --- | --- |
-| `f09_address_entries` | `_id`、`accountId`、`version`、`createdAt`、`contact`、`phone`、`community`、`detailAddress`、`remark` | `_id` 是服务端生成的不透明 `addressId`；`accountId` 是逻辑 Owner 字段，实际账号主键及可信映射归 SP09；`createdAt` 本地候选为服务端 Unix 毫秒时间。 |
+| `f09_address_entries` | `_id`、`accountId`、`version`、`createdAt`、`contact`、`phone`、`community`、`detailAddress`、`remark` | `_id` 是服务端生成的 ASCII 安全 `addressId`，字符集候选为 `[A-Za-z0-9_-]+`，用于使 JavaScript 游标比较与 CloudBase 文档 ID 的 ASCII 排序一致；ID 生成器和目标环境接受性仍未验证。`accountId` 是逻辑 Owner 字段，实际账号主键及可信映射归 SP09；`createdAt` 本地候选为服务端 Unix 毫秒时间。 |
 | `f09_owner_controls` | `_id`、`accountId`、`defaultAddressId`、`defaultPointerRevision`、`writeFenceId` | 一 Owner 一文档；`_id` 是由服务端从逻辑 `accountId` 确定性派生的控制文档 ID，编码仍须在适配实现中固定并测试。 |
 | `f09_command_idempotency` | `_id`、`payloadDigest`、`originalResult` | `_id` 复用现有版本化确定性幂等 ID 候选；不把地址草稿或 operationKey 明文放入记录字段。保留期仍待 E03。 |
 
-`accountId`、地址 ID 和控制文档 ID 都不是授权凭证；服务端仍须从可信身份解析逻辑 Owner，并在每条目标文档读取后核验归属。地址列表在事务外按 `accountId` 查询；事务内仍只按已知 `_id` 使用 `doc` 读取。用户已确认的列表逻辑候选为：当前默认地址单独置顶，其余地址按 `createdAt` 降序，再按不透明 `addressId` 降序打破同毫秒并列；分页使用 `(createdAt, addressId)` 键集游标。`createdAt` 当前本地候选为服务端生成的非负安全整数 Unix 毫秒值，更新时保持不变。候选复合索引为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 查询表达式、索引可用性与目标环境执行计划未验证；本地 shared 排序 helper 与列表编排校验逻辑，但不自行执行数据库查询或授权。
+`accountId`、地址 ID 和控制文档 ID 都不是授权凭证；服务端仍须从可信身份解析逻辑 Owner，并在每条目标文档读取后核验归属。地址列表在事务外按 `accountId` 查询；事务内仍只按已知 `_id` 使用 `doc` 读取。用户已确认的列表逻辑候选为：当前默认地址单独置顶，其余地址按 `createdAt` 降序，再按 ASCII 安全 `addressId` 降序打破同毫秒并列；分页使用 `(createdAt, addressId)` 键集游标。ID 字符集候选为 `[A-Za-z0-9_-]+`，shared 字符串比较在该 ASCII 子集上与 ASCII 顺序一致；CloudBase 官方说明系统 `_id` 字符串按 ASCII 顺序排序，但目标环境对自定义 ID 的接受性仍未运行时验证。`createdAt` 当前本地候选为服务端生成的非负安全整数 Unix 毫秒值，更新时保持不变。候选复合索引为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 查询表达式、索引可用性与目标环境执行计划未验证；本地 shared 排序 helper 与列表编排校验逻辑，但不自行执行数据库查询或授权。
 
 列表页读取 Owner 默认指针并单独解析置顶地址；后续游标包含读取时的默认指针修订号。续页查询前若修订号已变化，返回 `stale-cursor` 并要求刷新；每次地址页查询后再读取一次 Owner 控制记录，若修订号变化，同样丢弃整页并返回 `stale-cursor`，第一页也适用。成功查询因此增加一次控制记录读取。此为本地 shared 编排的乐观前后复核：它依赖所有默认指针变化都递增修订号及存储读取一致性；不构成数据库快照或 CloudBase 并发一致性的证明。
 

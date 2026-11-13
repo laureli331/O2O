@@ -2,6 +2,7 @@ import {
   applyPrivateAddressBookDefaultOnSave,
   clearPrivateAddressBookDefaultOnDelete,
   compareExpectedVersion,
+  isPrivateAddressBookAddressId,
   parsePrivateAddressBookDefaultPointer,
   type PrivateAddressBookDefaultPointer,
   type PrivateAddressBookEntryDraft,
@@ -74,9 +75,7 @@ export function planPrivateAddressBookCommandMutation(
   }
 
   if (input.command.operation === 'create') {
-    if (!('newAddressId' in input)
-      || typeof input.newAddressId !== 'string'
-      || input.newAddressId.trim().length === 0) {
+    if (!('newAddressId' in input) || !isPrivateAddressBookAddressId(input.newAddressId)) {
       return { kind: 'invalid-state', target: 'new-address-id' };
     }
     if (input.currentAddress !== null || input.newAddressId === pointerShape.value.defaultAddressId) {
@@ -116,7 +115,7 @@ export function planPrivateAddressBookCommandMutation(
   if (input.currentAddress === null) {
     return { kind: 'not-found' };
   }
-  if (typeof input.currentAddress.addressId !== 'string' || input.currentAddress.addressId.trim().length === 0) {
+  if (!isPrivateAddressBookAddressId(input.currentAddress.addressId)) {
     return { kind: 'invalid-state', target: 'address-id' };
   }
   if (input.currentAddress.addressId !== input.command.payload.addressId) {

@@ -50,6 +50,23 @@ export interface PrivateAddressBookDefaultPointer {
   readonly defaultAddressId: string | null;
 }
 
+/**
+ * Accepts address IDs made only from ASCII letters, digits, underscore and
+ * hyphen. On the accepted charset, JavaScript and CloudBase ASCII ordering
+ * produce the same address-ID order for pagination.
+ */
+export function isPrivateAddressBookAddressId(input: unknown): input is string {
+  if (typeof input !== 'string' || input.length === 0) return false;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    const isDigit = code >= 48 && code <= 57;
+    const isUppercase = code >= 65 && code <= 90;
+    const isLowercase = code >= 97 && code <= 122;
+    if (!isDigit && !isUppercase && !isLowercase && code !== 45 && code !== 95) return false;
+  }
+  return true;
+}
+
 export type CompareExpectedVersionResult =
   | { readonly kind: 'matches' }
   | { readonly kind: 'conflict' }
@@ -119,7 +136,7 @@ export function parsePrivateAddressBookDefaultPointer(
     return { ok: true, value: { defaultAddressId: null } };
   }
 
-  if (typeof defaultAddressId !== 'string' || defaultAddressId.trim().length === 0) {
+  if (!isPrivateAddressBookAddressId(defaultAddressId)) {
     return { ok: false, reason: { code: 'invalid-address-id' } };
   }
 

@@ -63,7 +63,7 @@
           "name": "f09_address_entries",
           "role": "one document per address",
           "fields": ["_id", "accountId", "version", "createdAt", "contact", "phone", "community", "detailAddress", "remark"],
-          "idRule": "Server-generated opaque addressId; actual platform acceptance remains unverified.",
+          "idRule": "Server-generated addressId candidate restricted to ASCII letters, digits, underscore and hyphen ([A-Za-z0-9_-]+) so JavaScript cursor comparison agrees with CloudBase ASCII _id ordering; generator and target-environment acceptance remain unverified.",
           "createdAt": "Candidate non-negative safe-integer Unix epoch milliseconds from an injected server clock; CloudBase runtime representation unverified."
         },
         {
@@ -85,10 +85,10 @@
         { "field": "createdAt", "direction": "desc" },
         { "field": "_id", "direction": "desc" }
       ],
-      "addressListOrdering": "Default address is pinned separately; other rows order by createdAt descending, then opaque addressId descending for stable ties.",
+      "addressListOrdering": "Default address is pinned separately; other rows order by createdAt descending, then ASCII-safe addressId descending for stable ties. Candidate ID alphabet: [A-Za-z0-9_-]+.",
       "addressListCursor": {
         "fields": ["createdAt", "addressId"],
-        "comparison": "A row is after the cursor when createdAt is lower, or createdAt ties and addressId is lexicographically lower.",
+        "comparison": "A row is after the cursor when createdAt is lower, or createdAt ties and ASCII-safe addressId is lexicographically lower. The candidate alphabet [A-Za-z0-9_-]+ makes JavaScript code-unit order agree with ASCII _id ordering.",
         "staleDefaultPointer": "The local shared list service rejects a continuation cursor before querying when its captured default-pointer revision differs from the current revision. After each successful address-page query it rereads the owner control record; if the revision changed, it discards the page and returns stale-cursor, including for the first page. This adds one owner-control read per successful page and is an optimistic bracket, not a database snapshot guarantee; CloudBase binding and read consistency remain unverified.",
         "sdkTranslationVerified": false
       },
@@ -173,7 +173,7 @@
     {
       "id": "f09-address-list-order-and-cursor",
       "status": "user-confirmed-local-candidate-runtime-unverified",
-      "decision": "Pin the current default address first. Order remaining entries by createdAt descending and opaque addressId descending as a stable tie-break, and paginate with a keyset cursor containing createdAt/addressId. Add createdAt to address documents and a compound index candidate accountId ASC, createdAt DESC, _id DESC. A continuation cursor captured under an older default-pointer revision should be rejected and refreshed.",
+      "decision": "Pin the current default address first. Order remaining entries by createdAt descending and ASCII-safe addressId descending as a stable tie-break, and paginate with a keyset cursor containing createdAt/addressId. Candidate addressId alphabet is [A-Za-z0-9_-]+. Add createdAt to address documents and a compound index candidate accountId ASC, createdAt DESC, _id DESC. A continuation cursor captured under an older default-pointer revision should be rejected and refreshed.",
       "userAcceptedOn": "2026-11-13",
       "scope": "local logical and physical candidate only; no CloudBase resource, query implementation, or SDK behavior is approved or verified",
       "createdAtRepresentation": "Candidate non-negative safe-integer Unix epoch milliseconds from injected server clock; target SDK/database representation unverified.",
@@ -351,7 +351,7 @@
   "commandSemantics": {
     "addressId": {
       "logicalRule": "update/delete 指向一个非空字符串地址标识；shared 摘要保留其原始字符串",
-      "physicalIdMapping": "Address-entry document _id candidate; opaque ID generated server-side and reused across transaction callback retries. CloudBase acceptance unverified."
+      "physicalIdMapping": "Address-entry document _id candidate; ASCII-safe ID using [A-Za-z0-9_-]+ generated server-side and reused across transaction callback retries. CloudBase target-environment acceptance unverified."
     },
     "expectedVersion": {
       "logicalRule": "update/delete 命令要求大于等于 1 的安全整数，并与当前持久版本精确比较；新地址版本为 1，每次成功提交的 update 命令递增 1；delete 在删除前核对 expectedVersion，不递增已删除记录",
@@ -388,7 +388,7 @@
       "f09_command_idempotency: _id, payloadDigest, originalResult"
     ],
     "physicalTypes": [
-      "IDs and accountId: string; version/defaultPointerRevision/createdAt: safe-integer number; createdAt is a candidate Unix epoch millisecond value; address text fields: string; defaultAddressId: string|null; writeFenceId: opaque string; payloadDigest: 64-character lowercase hex; originalResult: validated CommandResult object."
+      "Address IDs: nonempty ASCII letters, digits, underscore and hyphen; accountId and control/idempotency IDs remain strings with separate mappings. version/defaultPointerRevision/createdAt: safe-integer number; createdAt is a candidate Unix epoch millisecond value; address text fields: string; defaultAddressId: string|null; writeFenceId: opaque string; payloadDigest: 64-character lowercase hex; originalResult: validated CommandResult object."
     ],
     "indexes": [
       {

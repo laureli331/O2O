@@ -29,6 +29,17 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
 
 const sample = (addressId, createdAt, marker = addressId) => ({ addressId, createdAt, marker });
 
+test('F09 address IDs use only the confirmed ASCII-safe alphabet', () => {
+  const { isPrivateAddressBookAddressId } = loadTypeScriptModule(
+    'packages/shared/src/contracts/private-address-book.ts',
+  );
+
+  assert.equal(isPrivateAddressBookAddressId('AZaz09_-'), true);
+  for (const addressId of ['', 'addr/1', 'addr.1', 'addr 1', '地址-1', 'addr-1\n', '𐐀']) {
+    assert.equal(isPrivateAddressBookAddressId(addressId), false, JSON.stringify(addressId));
+  }
+});
+
 test('F09 list candidate sorts default first then createdAt and addressId descending', () => {
   const { orderPrivateAddressBookListEntries } = loadTypeScriptModule(
     'packages/shared/src/contracts/private-address-book-list.ts',
@@ -71,6 +82,9 @@ test('F09 list cursor parser rejects malformed, unsafe and noncanonical cursors'
     { createdAt: 1.5, addressId: 'addr-1', defaultPointerRevision: 0 },
     { createdAt: Number.MAX_SAFE_INTEGER + 1, addressId: 'addr-1', defaultPointerRevision: 0 },
     { createdAt: 1, addressId: ' ', defaultPointerRevision: 0 },
+    { createdAt: 1, addressId: '地址-1', defaultPointerRevision: 0 },
+    { createdAt: 1, addressId: 'addr/1', defaultPointerRevision: 0 },
+    { createdAt: 1, addressId: 'addr-1\n', defaultPointerRevision: 0 },
     { createdAt: 1, addressId: 'addr-1', defaultPointerRevision: -1 },
     { createdAt: 1, addressId: 'addr-1', defaultPointerRevision: 1.5 },
     { createdAt: 1, addressId: 'addr-1', defaultPointerRevision: 0, extra: true }]) {

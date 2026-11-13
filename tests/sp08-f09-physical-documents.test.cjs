@@ -65,6 +65,8 @@ test('F09 address document encoder normalizes the accepted fields and version', 
   assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, normalizedDraft, 1.5), null);
   assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, normalizedDraft, Number.MAX_SAFE_INTEGER + 1), null);
   assert.equal(createPrivateAddressBookAddressDocument('', 'acct_test_1', 1, normalizedDraft, 1_800_000_000_123), null);
+  assert.equal(createPrivateAddressBookAddressDocument('地址-1', 'acct_test_1', 1, normalizedDraft, 1_800_000_000_123), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr/1', 'acct_test_1', 1, normalizedDraft, 1_800_000_000_123), null);
   assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', ' ', 1, normalizedDraft, 1_800_000_000_123), null);
   assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, { ...normalizedDraft, extra: true }, 1_800_000_000_123), null);
 });
@@ -83,6 +85,7 @@ test('F09 address document parser rejects malformed, noncanonical, and unexpecte
 
   assert.deepEqual(parsePrivateAddressBookAddressDocument(address), address);
   assert.equal(parsePrivateAddressBookAddressDocument({ ...address, version: Number.MAX_SAFE_INTEGER + 1 }), null);
+  assert.equal(parsePrivateAddressBookAddressDocument({ ...address, _id: '地址-1' }), null);
   assert.equal(parsePrivateAddressBookAddressDocument({ ...address, phone: '1380013800x' }), null);
   assert.equal(parsePrivateAddressBookAddressDocument({ ...address, contact: ' 小林 ' }), null);
   assert.equal(parsePrivateAddressBookAddressDocument({ ...address, ownerId: 'attacker' }), null);
@@ -109,6 +112,7 @@ test('F09 owner control parser validates pointer and revision shape without clai
   assert.equal(parsePrivateAddressBookOwnerControlDocument({ ...control, defaultPointerRevision: -1 }), null);
   assert.equal(parsePrivateAddressBookOwnerControlDocument({ ...control, defaultPointerRevision: 1.25 }), null);
   assert.equal(parsePrivateAddressBookOwnerControlDocument({ ...control, defaultAddressId: '' }), null);
+  assert.equal(parsePrivateAddressBookOwnerControlDocument({ ...control, defaultAddressId: '地址-1' }), null);
   assert.equal(parsePrivateAddressBookOwnerControlDocument({ ...control, extra: 1 }), null);
 });
 

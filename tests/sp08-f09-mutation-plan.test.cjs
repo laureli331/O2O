@@ -101,6 +101,11 @@ test('F09 create does not accept an already-referenced address ID as a new addre
   assert.deepEqual(planPrivateAddressBookCommandMutation(input), {
     kind: 'invalid-state', target: 'new-address-id',
   });
+  assert.deepEqual(planPrivateAddressBookCommandMutation({
+    ...input,
+    newAddressId: '地址-1',
+    defaultPointer: { defaultAddressId: null, revision: 0 },
+  }), { kind: 'invalid-state', target: 'new-address-id' });
 });
 
 test('F09 update checks both observed versions and increments the address version', () => {

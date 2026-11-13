@@ -6,6 +6,7 @@ import {
   type PrivateAddressBookListQuery,
 } from '../contracts/private-address-book-list';
 import { comparePrivateAddressBookListEntriesDescending } from '../contracts/private-address-book-list';
+import { isPrivateAddressBookAddressId } from '../contracts/private-address-book';
 
 export interface PrivateAddressBookListServiceInput {
   readonly trustedOwnerScope: string;
@@ -119,7 +120,7 @@ export async function listPrivateAddressBookEntries<TEntry extends PrivateAddres
 function isValidPointer(input: unknown): input is PrivateAddressBookDefaultPointer {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
   const record = input as Record<string, unknown>;
-  return (record.defaultAddressId === null || isNonblankString(record.defaultAddressId))
+  return (record.defaultAddressId === null || isPrivateAddressBookAddressId(record.defaultAddressId))
     && typeof record.revision === 'number'
     && Number.isSafeInteger(record.revision)
     && record.revision >= 0;
@@ -128,7 +129,7 @@ function isValidPointer(input: unknown): input is PrivateAddressBookDefaultPoint
 function isValidEntry(input: unknown): input is PrivateAddressBookListEntry {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
   const record = input as Record<string, unknown>;
-  return isNonblankString(record.addressId)
+  return isPrivateAddressBookAddressId(record.addressId)
     && typeof record.createdAt === 'number'
     && Number.isSafeInteger(record.createdAt)
     && record.createdAt >= 0;

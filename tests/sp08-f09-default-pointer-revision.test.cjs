@@ -72,6 +72,12 @@ test('F09 pointer revision follows the confirmed command precondition scope', ()
     expectedDefaultPointerRevision: 5,
     payload: { addressId: 'addr-1' },
   }).ok, true);
+  assert.equal(parsePrivateAddressBookCommand({
+    operation: 'delete',
+    expectedVersion: 1,
+    expectedDefaultPointerRevision: 5,
+    payload: { addressId: '地址-1' },
+  }).ok, false);
 
   assert.deepEqual(parsePrivateAddressBookCommand({
     operation: 'create',

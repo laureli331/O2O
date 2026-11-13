@@ -1,3 +1,5 @@
+import { isPrivateAddressBookAddressId } from './private-address-book';
+
 /** Stable keyset boundary for the F09 non-default address list. */
 export interface PrivateAddressBookListCursor {
   readonly createdAt: number;
@@ -50,7 +52,7 @@ export function parsePrivateAddressBookListCursor(input: unknown): ParsePrivateA
   if (typeof record.createdAt !== 'number' || !Number.isSafeInteger(record.createdAt) || record.createdAt < 0) {
     return { ok: false, reason: 'invalid-created-at' };
   }
-  if (typeof record.addressId !== 'string' || record.addressId.trim().length === 0) {
+  if (!isPrivateAddressBookAddressId(record.addressId)) {
     return { ok: false, reason: 'invalid-address-id' };
   }
   if (typeof record.defaultPointerRevision !== 'number'

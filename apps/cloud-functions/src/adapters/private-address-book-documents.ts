@@ -1,4 +1,5 @@
 import {
+  isPrivateAddressBookAddressId,
   parsePrivateAddressBookEntryDraft,
   type PrivateAddressBookEntryDraft,
 } from '../../../../packages/shared/src/contracts/private-address-book';
@@ -22,7 +23,7 @@ export function createPrivateAddressBookAddressDocument(
   draftInput: unknown,
   createdAt: unknown,
 ): PrivateAddressBookAddressDocument | null {
-  if (!isNonblankString(addressId) || !isNonblankString(accountId)) return null;
+  if (!isPrivateAddressBookAddressId(addressId) || !isNonblankString(accountId)) return null;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
   if (typeof createdAt !== 'number' || !Number.isSafeInteger(createdAt) || createdAt < 0) return null;
   const draft = parsePrivateAddressBookEntryDraft(draftInput);
@@ -35,7 +36,7 @@ export function parsePrivateAddressBookAddressDocument(
   input: unknown,
 ): PrivateAddressBookAddressDocument | null {
   if (!isRecord(input) || !hasExactKeys(input, ADDRESS_FIELDS)) return null;
-  if (!isNonblankString(input._id) || !isNonblankString(input.accountId)) return null;
+  if (!isPrivateAddressBookAddressId(input._id) || !isNonblankString(input.accountId)) return null;
   if (typeof input.version !== 'number' || !Number.isSafeInteger(input.version) || input.version < 1) return null;
   if (typeof input.createdAt !== 'number' || !Number.isSafeInteger(input.createdAt) || input.createdAt < 0) return null;
   const draft = parsePrivateAddressBookEntryDraft(readDraftFields(input));
@@ -59,7 +60,7 @@ export function parsePrivateAddressBookOwnerControlDocument(
   }
   if (
     input.defaultAddressId !== null
-    && !isNonblankString(input.defaultAddressId)
+    && !isPrivateAddressBookAddressId(input.defaultAddressId)
   ) return null;
   if (
     typeof input.defaultPointerRevision !== 'number'
@@ -121,7 +122,7 @@ function parseMutationSuccessValue(input: unknown): PrivateAddressBookMutationSu
   if (Object.prototype.hasOwnProperty.call(input, 'deletedAddressId')) {
     if (
       !hasExactKeys(input, ['deletedAddressId', 'defaultPointerId', 'defaultPointerRevision'])
-      || !isNonblankString(input.deletedAddressId)
+      || !isPrivateAddressBookAddressId(input.deletedAddressId)
       || !isOptionalAddressId(input.defaultPointerId)
       || !isRevision(input.defaultPointerRevision)
     ) return null;
@@ -133,7 +134,7 @@ function parseMutationSuccessValue(input: unknown): PrivateAddressBookMutationSu
   }
   if (
     !hasExactKeys(input, ['addressId', 'version', 'defaultPointerId', 'defaultPointerRevision'])
-    || !isNonblankString(input.addressId)
+    || !isPrivateAddressBookAddressId(input.addressId)
     || !isRevision(input.version)
     || input.version < 1
     || !isOptionalAddressId(input.defaultPointerId)
@@ -188,7 +189,7 @@ function isNonblankString(input: unknown): input is string {
 }
 
 function isOptionalAddressId(input: unknown): input is string | null {
-  return input === null || isNonblankString(input);
+  return input === null || isPrivateAddressBookAddressId(input);
 }
 
 function isRevision(input: unknown): input is number {

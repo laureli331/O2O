@@ -1,5 +1,5 @@
 import { serializeCanonicalJson } from './canonical-json';
-import { parsePrivateAddressBookEntryDraft } from './private-address-book';
+import { isPrivateAddressBookAddressId, parsePrivateAddressBookEntryDraft } from './private-address-book';
 import type { PrivateAddressBookEntryDraft } from './private-address-book';
 
 export type PrivateAddressBookCommandOperation = 'create' | 'update' | 'delete';
@@ -91,7 +91,7 @@ function hasUnexpectedField(record: Record<string, unknown>, allowed: readonly s
 }
 
 function readAddressId(input: unknown): string | undefined {
-  return typeof input === 'string' && input.trim().length > 0 ? input : undefined;
+  return isPrivateAddressBookAddressId(input) ? input : undefined;
 }
 
 function readExpectedVersion(input: unknown): number | undefined {
