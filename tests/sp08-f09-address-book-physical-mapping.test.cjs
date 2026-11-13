@@ -249,6 +249,16 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   );
   assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentReader.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentReader.runtimeVerified, false);
+  assert.equal(
+    mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.adapterPath,
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
+  );
+  assert.equal(
+    mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.testPath,
+    'tests/sp08-f09-cloudbase-transaction-operations.test.cjs',
+  );
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.cloudCalls, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionDocumentOperations.runAtomicImplemented, false);
   assert.deepEqual(
     mapping.physicalDesign.localCommandAdapter.estimatedPortCallsPerCallbackAttempt,
     [

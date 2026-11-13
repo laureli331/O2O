@@ -1,9 +1,15 @@
 import type { PrivateAddressBookPhysicalCollection } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
 
-interface CloudBaseTransactionDocumentPort {
+export interface CloudBaseTransactionDocumentPort {
   getTransactionId(): string;
   collection(name: string): {
-    doc(documentId: string): { get(): Promise<unknown> };
+    add(data: object): Promise<unknown>;
+    doc(documentId: string): {
+      get(): Promise<unknown>;
+      set(data: object): Promise<unknown>;
+      update(data: object): Promise<unknown>;
+      remove(): Promise<unknown>;
+    };
   };
 }
 

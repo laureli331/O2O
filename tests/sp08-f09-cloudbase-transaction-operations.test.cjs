@@ -1,0 +1,171 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+const root = path.resolve(__dirname, '..');
+
+function loadTypeScriptModule(relativePath, cache = new Map()) {
+  const filePath = path.join(root, relativePath);
+  if (cache.has(filePath)) return cache.get(filePath).exports;
+  const source = fs.readFileSync(filePath, 'utf8');
+  const javascript = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: filePath,
+  }).outputText;
+  const loaded = { exports: {} };
+  cache.set(filePath, loaded);
+  const localRequire = (specifier) => {
+    assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
+    const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
+    return loadTypeScriptModule(path.relative(root, target), cache);
+  };
+  new Function('exports', 'require', 'module', javascript)(loaded.exports, localRequire, loaded);
+  return loaded.exports;
+}
+
+function createTransaction(results) {
+  const calls = [];
+  return {
+    calls,
+    transaction: {
+      getTransactionId() { return 'synthetic-transaction'; },
+      collection(name) {
+        return {
+          async add(data) {
+            calls.push({ method: 'add', collection: name, data });
+            return results.add;
+          },
+          doc(documentId) {
+            return {
+              async set(data) {
+                calls.push({ method: 'set', collection: name, documentId, data });
+                return results.set;
+              },
+              async update(data) {
+                calls.push({ method: 'update', collection: name, documentId, data });
+                return results.update;
+              },
+              async remove() {
+                calls.push({ method: 'remove', collection: name, documentId });
+                return results.remove;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+}
+
+test('F09 CloudBase transaction operations confirm add, upsert, update, and delete receipts', async () => {
+  const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
+  );
+  const fake = createTransaction({
+    add: { id: 'idem-a', inserted: 1, ok: 1, requestId: 'req-add' },
+    set: { updated: 0, upserted: [{ _id: 'owner-a' }], requestId: 'req-set' },
+    update: { updated: 1, requestId: 'req-update' },
+    remove: { deleted: '1', requestId: 'req-delete' },
+  });
+  const operations = createCloudBasePrivateAddressBookTransactionOperations();
+
+  await operations.addDocument(fake.transaction, 'f09_command_idempotency', { _id: 'idem-a', payloadDigest: 'a'.repeat(64) });
+  await operations.setDocument(fake.transaction, 'f09_owner_controls', 'owner-a', {
+    _id: 'owner-a', accountId: 'acct-a', defaultAddressId: null,
+  });
+  await operations.updateDocument(fake.transaction, 'f09_address_entries', 'address-a', { version: 2 });
+  await operations.deleteDocument(fake.transaction, 'f09_address_entries', 'address-a');
+
+  assert.deepEqual(fake.calls, [
+    { method: 'add', collection: 'f09_command_idempotency', data: { _id: 'idem-a', payloadDigest: 'a'.repeat(64) } },
+    { method: 'set', collection: 'f09_owner_controls', documentId: 'owner-a', data: { accountId: 'acct-a', defaultAddressId: null } },
+    { method: 'update', collection: 'f09_address_entries', documentId: 'address-a', data: { version: 2 } },
+    { method: 'remove', collection: 'f09_address_entries', documentId: 'address-a' },
+  ]);
+});
+
+test('F09 CloudBase transaction operations reject unconfirmed SDK results and invalid payloads', async (context) => {
+  const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
+  );
+  const cases = [
+    ['add error-shaped receipt', { add: { code: 'DATABASE_DUPLICATE_WRITE' } }, (ops, tx) => ops.addDocument(tx, 'f09_command_idempotency', { _id: 'idem-a' })],
+    ['add different returned ID', { add: { id: 'other-id', inserted: 1, ok: 1 } }, (ops, tx) => ops.addDocument(tx, 'f09_command_idempotency', { _id: 'idem-a' })],
+    ['set error-shaped result', { set: { code: 'DATABASE_REQUEST_FAILED' } }, (ops, tx) => ops.setDocument(tx, 'f09_owner_controls', 'owner-a', { _id: 'owner-a' })],
+    ['set without confirmed update or upsert', { set: { updated: 0, upserted: [] } }, (ops, tx) => ops.setDocument(tx, 'f09_owner_controls', 'owner-a', { _id: 'owner-a' })],
+    ['update count is not one', { update: { updated: 0 } }, (ops, tx) => ops.updateDocument(tx, 'f09_address_entries', 'address-a', { version: 2 })],
+    ['delete count is not one', { remove: { deleted: 0 } }, (ops, tx) => ops.deleteDocument(tx, 'f09_address_entries', 'address-a')],
+  ];
+  for (const [name, results, invoke] of cases) {
+    await context.test(name, async () => {
+      const fake = createTransaction(results);
+      await assert.rejects(invoke(createCloudBasePrivateAddressBookTransactionOperations(), fake.transaction), {
+        code: name === 'add error-shaped receipt' ? 'CLOUDBASE_ADD_UNCONFIRMED' : 'CLOUDBASE_F09_WRITE_UNCONFIRMED',
+      });
+    });
+  }
+
+  const fake = createTransaction({});
+  const operations = createCloudBasePrivateAddressBookTransactionOperations();
+  await assert.rejects(operations.setDocument(fake.transaction, 'f09_owner_controls', 'owner-a', { _id: 'other-id' }), {
+    code: 'CLOUDBASE_F09_WRITE_UNCONFIRMED',
+  });
+  await assert.rejects(operations.updateDocument(fake.transaction, 'f09_address_entries', 'address-a', { _id: 'address-a' }), {
+    code: 'CLOUDBASE_F09_WRITE_UNCONFIRMED',
+  });
+  await assert.rejects(operations.updateDocument(fake.transaction, 'f09_address_entries', 'address-a', {}), {
+    code: 'CLOUDBASE_F09_WRITE_UNCONFIRMED',
+  });
+});
+
+test('locked CloudBase SDK builds F09 transaction add, set, update, and remove requests through a local request stub', async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'apps/cloud-functions/package.json'), 'utf8'));
+  assert.equal(manifest.dependencies['@cloudbase/node-sdk'], '3.18.7');
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  assert.equal(cloudbaseSdk.version, '3.18.7');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const calls = [];
+  requester.request = async ({ params }) => {
+    calls.push(params);
+    if (params.action === 'database.startTransaction') return { transactionId: 'offline-f09-tx' };
+    if (params.action === 'database.insertDocument') {
+      return { data: { insertedIds: ['idem-a'] }, requestId: 'req-add' };
+    }
+    if (params.action === 'database.modifyDocument') {
+      if (JSON.parse(params.data).$set) return { data: { updated: 1 }, requestId: 'req-update' };
+      return { data: { updated: 0, upsert_id: 'owner-a' }, requestId: 'req-set' };
+    }
+    if (params.action === 'database.removeDocument') return { data: { deleted: 1 }, requestId: 'req-remove' };
+    throw new Error(`unexpected SDK action: ${params.action}`);
+  };
+
+  try {
+    const db = cloudbaseSdk.init({ env: 'offline-f09-write-adapter' }).database();
+    const transaction = await db.startTransaction();
+    const operations = loadTypeScriptModule(
+      'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
+    ).createCloudBasePrivateAddressBookTransactionOperations();
+    await operations.addDocument(transaction, 'f09_command_idempotency', { _id: 'idem-a', payloadDigest: 'a'.repeat(64) });
+    await operations.setDocument(transaction, 'f09_owner_controls', 'owner-a', { _id: 'owner-a', accountId: 'acct-a' });
+    await operations.updateDocument(transaction, 'f09_address_entries', 'address-a', { version: 2 });
+    await operations.deleteDocument(transaction, 'f09_address_entries', 'address-a');
+
+    assert.deepEqual(calls.map(({ action }) => action), [
+      'database.startTransaction', 'database.insertDocument', 'database.modifyDocument',
+      'database.modifyDocument', 'database.removeDocument',
+    ]);
+    assert.ok(calls.slice(1).every(({ transactionId }) => transactionId === 'offline-f09-tx'));
+    assert.equal(JSON.parse(calls[1].data[0])._id, 'idem-a');
+    assert.deepEqual(JSON.parse(calls[2].data), { accountId: 'acct-a' });
+    assert.deepEqual(JSON.parse(calls[2].query), { _id: 'owner-a' });
+    assert.deepEqual(JSON.parse(calls[3].data), { $set: { version: { $numberInt: '2' } } });
+    assert.deepEqual(JSON.parse(calls[4].query), { _id: 'address-a' });
+  } finally {
+    requester.request = originalRequest;
+  }
+});

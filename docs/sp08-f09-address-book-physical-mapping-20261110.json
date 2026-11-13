@@ -487,7 +487,7 @@
       "testPath": "tests/sp08-f09-physical-command-adapter.test.cjs",
       "reuseSurvey": {
         "projectCode": "Reuse executePrivateAddressBookCommand, the shared mutation planner, physical record codecs, and the existing node:test/TypeScript tooling.",
-        "platform": "Platform transactions remain uncalled. A separate local transaction-scoped document reader follows the locked SDK Transaction.collection/doc/get shape and official transaction example; it does not implement transaction control, writes, retries, conflict mapping, or terminal-state proof.",
+        "platform": "Platform transactions remain uncalled. Local transaction document read/write adapters follow the locked SDK Transaction.collection/doc methods and official transaction examples; they do not implement transaction control, retry handling, conflict mapping, or terminal-state proof.",
         "thirdParty": "No additional library is appropriate for the injected storage seam and synthetic transaction fixture; no dependency was added.",
         "dependenciesAdded": []
       },
@@ -510,6 +510,26 @@
           "No evidence is provided for transaction callback retry behavior, session completion, commit/rollback outcomes, conflict termination, or target environment behavior."
         ]
       },
+      "transactionDocumentOperations": {
+        "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts",
+        "testPath": "tests/sp08-f09-cloudbase-transaction-operations.test.cjs",
+        "reusedAddReceiptGuardPath": "apps/cloud-functions/src/adapters/cloudbase-add-result.ts",
+        "operations": ["get", "add", "set", "update", "remove"],
+        "successRequirements": [
+          "add must return one transaction receipt whose document ID matches the requested record ID",
+          "set must confirm exactly one existing-document update or one upsert for the requested ID",
+          "update and remove must each confirm exactly one affected document",
+          "fulfilled error-shaped SDK results and malformed receipts reject with a stable adapter error"
+        ],
+        "localSdkSerializationCheck": true,
+        "cloudCalls": false,
+        "runAtomicImplemented": false,
+        "runtimeVerified": false,
+        "limitations": [
+          "The adapter does not start, commit, roll back, or retry a transaction.",
+          "The local request stub verifies locked SDK call/serialization shapes only; it does not prove CloudBase server effects, conflict behavior, session completion, or target environment behavior."
+        ]
+      },
       "estimatedPortCallsPerCallbackAttempt": [
         { "path": "existing-idempotency-replay-or-payload-mismatch", "count": 1 },
         { "path": "create-default-pointer-null", "count": 6 },
@@ -525,7 +545,7 @@
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
         "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
-        "Concrete SDK binding, trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
+        "Transaction lifecycle binding, trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]
     }
@@ -585,14 +605,14 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "运行 F09 锁定 Node SDK 的离线查询序列化专项测试；这只核对本地过滤条件、排序和 limit 编码，不发起数据库请求；服务端接受性、Owner 隔离、索引接线/命中、默认指针与列表页并发一致性仍显式未验证。",
-    "运行合成集合适配器和组合专项测试，核对查询构造、返回校验、两页编排与 maxPageSize 前置拒绝；测试不连接数据库。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
+    "运行合成集合/文档适配器与组合专项测试，核对查询构造、事务外/事务内单文档读取、事务 CRUD 调用与回执校验、两页编排和 maxPageSize 前置拒绝；锁定 SDK 请求桩不发送网络请求。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],
   "reuseDecision": {
-    "project": "复用 F09 shared 字段/命令/快照合同、精确物理文档 codec、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增 shared 列表编排、注入式读取 seam 和锁定 CloudBase Node SDK 列表查询适配器。",
-    "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；锁定 SDK 的本地查询条件序列化、Query builder 形状和合成集合适配器调用形状已验证，不宣称目标服务端接受、索引命中或并发语义已实测。",
-    "thirdParty": "复用锁定的 @cloudbase/node-sdk 3.18.7 / @cloudbase/database 1.4.3，无新增依赖；序列化测试不调用 get()，适配器测试只调用合成集合的 get()。"
+    "project": "复用 F09 shared 字段/命令/快照合同、精确物理文档 codec、SP08 逻辑对象归属图、数据库能力映射、幂等候选记录及现有 CloudBase 单文档 add 回执校验器；新增 shared 列表编排、注入式读取 seam、列表查询和事务文档读写适配器。",
+    "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；锁定 SDK 的本地查询条件序列化、Query builder、事务 document CRUD 调用和 synthetic request-stub 适配形状已验证，不宣称目标服务端接受、索引命中、写入效果或并发语义已实测。",
+    "thirdParty": "复用锁定的 @cloudbase/node-sdk 3.18.7 / @cloudbase/database 1.4.3，无新增依赖；Query builder 测试不调用 get()；事务 CRUD 序列化测试替换请求器为本地 stub，不访问网络或 CloudBase。"
   }
 }
