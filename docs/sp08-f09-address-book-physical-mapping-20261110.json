@@ -89,7 +89,7 @@
       "addressListCursor": {
         "fields": ["createdAt", "addressId"],
         "comparison": "A row is after the cursor when createdAt is lower, or createdAt ties and addressId is lexicographically lower.",
-        "staleDefaultPointer": "Candidate behavior is to reject a continuation cursor when its captured default-pointer revision differs from the current revision; no server list adapter implements this yet.",
+        "staleDefaultPointer": "The local shared list service rejects a continuation cursor before querying when its captured default-pointer revision differs from the current revision; the physical read port is injected and its CloudBase binding is unverified.",
         "sdkTranslationVerified": false
       },
       "transactionPath": [
@@ -314,8 +314,8 @@
     {
       "id": "owner-list-address-entries",
       "operations": ["list-addresses"],
-      "accessRequirement": "按可信 Owner 过滤；默认地址独立置顶，其余按 createdAt DESC、_id DESC 键集分页；默认指针修订变化时拒绝旧续页游标。查询表达式与服务端执行未实现。",
-      "interfaceName": "SDK-neutral pure ordering/cursor contract only",
+      "accessRequirement": "列表编排从可信 Owner scope 解析 accountId，默认地址独立置顶，其余按 createdAt DESC、_id DESC 键集分页；默认指针修订变化时拒绝旧续页游标。shared 编排与注入式物理读取 seam 已实现；实际服务端查询表达式、Owner 过滤与权限执行未接线或证明。",
+      "interfaceName": "SDK-neutral shared list service plus injected physical read port",
       "databaseMethod": null,
       "queryPredicate": "accountId equality plus lexicographic keyset boundary over createdAt and _id",
       "indexes": ["candidate compound index: accountId ASC, createdAt DESC, _id DESC"]
@@ -433,6 +433,28 @@
         "Synthetic codec tests do not prove database schema acceptance, permissions, persistence, or product behavior."
       ]
     },
+    "localAddressListAdapter": {
+      "status": "sdk-neutral-list-orchestration-and-injected-read-port-implemented-local-tests-only",
+      "sharedServicePath": "packages/shared/src/application/private-address-book-list-service.ts",
+      "sharedPortPath": "packages/shared/src/contracts/private-address-book-list-store.ts",
+      "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts",
+      "testPath": "tests/sp08-f09-address-list-order.test.cjs",
+      "operations": [
+        "Resolve accountId only from the injected trusted owner scope.",
+        "Read and validate the Owner control document, then separately read and validate the pinned default entry on the first page.",
+        "Pass accountId, default exclusion ID, keyset boundary, and pageSize plus one to an injected owner-scoped query port.",
+        "Reject stale default-pointer revisions before querying a continuation page; validate query row shape, uniqueness, strict descending order, cursor boundary, and default exclusion.",
+        "Map exact physical address documents through the existing codec and reject malformed or foreign-owner rows."
+      ],
+      "cloudCalls": false,
+      "runtimeVerified": false,
+      "limitations": [
+        "The injected query implementation must enforce accountId filtering, cursor filtering, and requested ordering; none of these are proven by the adapter itself.",
+        "No CloudBase query expression, SDK cursor method, index wiring, target environment query plan, or createdAt database representation is selected or verified.",
+        "The default-pointer read and page query are not a shared snapshot; consistency under mutation between those reads is unverified.",
+        "Synthetic local tests do not prove database authorization, owner isolation, pagination behavior, persistence, or product acceptance."
+      ]
+    },
     "localCommandAdapter": {
       "status": "sdk-neutral-physical-command-adapter-implemented-local-transaction-simulation-only",
       "sharedInterfacePath": "packages/shared/src/contracts/private-address-book-record-store.ts",
@@ -467,7 +489,7 @@
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
         "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
-        "Concrete SDK binding, trusted account mapping, owner-control ID encoding, address-list query/index, unknown-result recovery, and target-runtime behavior remain unresolved.",
+        "Concrete SDK binding, trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]
     }
@@ -486,7 +508,7 @@
     {
       "id": "query-paths-and-indexes",
       "question": "所有者地址簿读取、按地址 ID 的归属核验及默认解析分别使用什么 SDK 路径和索引？",
-      "reason": "Owner 查询已列 accountId ASC、createdAt DESC、_id DESC 复合索引候选；目标环境索引、实际 SDK 键集查询、分页/排序路径仍未验证。"
+      "reason": "本地 shared 列表服务与注入式物理读取 seam 已实现，但具体 CloudBase 查询、Owner 过滤/键集表达式、索引接线和目标环境执行计划均未验证。"
     },
     {
       "id": "persisted-version-source-and-transition",
@@ -526,13 +548,13 @@
   ],
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
-    "确认每个 access path 区分地址列表纯排序/游标合同与尚未实现的具体 SDK 查询和索引。",
+    "确认列表编排与物理文档映射的本地实现状态；具体 SDK 查询、Owner 过滤、索引接线、默认指针与列表页并发一致性仍显式未验证。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],
   "reuseDecision": {
-    "project": "复用 F09 shared 字段/命令/快照合同、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增的 shared list helper 只规定纯排序/游标形状，不创建 CloudBase SDK 或查询 API 抽象。",
+    "project": "复用 F09 shared 字段/命令/快照合同、精确物理文档 codec、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增 shared 列表编排和注入式读取 seam，不创建 CloudBase SDK 或查询 API 抽象。",
     "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；不宣称目标资源、SDK键集查询接线或并发语义已实测。",
     "thirdParty": "没有需要新增或适配的第三方依赖；当前是来源映射文档与结构回归检查。"
   }

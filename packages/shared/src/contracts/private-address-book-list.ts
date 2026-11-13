@@ -11,6 +11,14 @@ export interface PrivateAddressBookListEntry {
   readonly [field: string]: unknown;
 }
 
+/** Query boundary passed from shared list orchestration to an injected storage port. */
+export interface PrivateAddressBookListQuery {
+  readonly accountId: string;
+  readonly excludeAddressId: string | null;
+  readonly after: Pick<PrivateAddressBookListCursor, 'createdAt' | 'addressId'> | null;
+  readonly limit: number;
+}
+
 export type ParsePrivateAddressBookListCursorResult =
   | { readonly ok: true; readonly value: PrivateAddressBookListCursor }
   | {

@@ -1,0 +1,22 @@
+import type { PrivateAddressBookListEntry, PrivateAddressBookListQuery } from './private-address-book-list';
+import type { PrivateAddressBookPhysicalCollection } from './private-address-book-record-store';
+
+export type PrivateAddressBookPhysicalListEntry = PrivateAddressBookListEntry & Readonly<{
+  contact: string;
+  phone: string;
+  community: string;
+  detailAddress: string;
+  remark: string;
+}>;
+
+/** Injected, SDK-neutral reads for the local F09 physical address-list adapter. */
+export interface PrivateAddressBookListPhysicalStore {
+  readonly resolveAccountId: (trustedOwnerScope: string) => string;
+  readonly deriveOwnerControlDocumentId: (accountId: string) => string;
+  readonly getDocument: (
+    collection: PrivateAddressBookPhysicalCollection,
+    documentId: string,
+  ) => Promise<unknown | null>;
+  /** Must query only this account, apply exclusion and keyset boundary, then return the requested order. */
+  readonly queryOwnerAddressPage: (query: PrivateAddressBookListQuery) => Promise<readonly unknown[]>;
+}

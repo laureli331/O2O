@@ -192,7 +192,11 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     { field: '_id', direction: 'desc' },
   ]);
   const listOperation = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-list-address-entries');
-  assert.equal(listOperation.interfaceName, 'SDK-neutral pure ordering/cursor contract only');
+  assert.equal(listOperation.interfaceName, 'SDK-neutral shared list service plus injected physical read port');
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-and-injected-read-port-implemented-local-tests-only');
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudCalls, false);
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.runtimeVerified, false);
+  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /query implementation.*accountId.*unverified/i);
   assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
   assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
   assert.match(mapping.physicalDesign.idempotencyIntegration, /add conflict mapping.*remain unverified/);

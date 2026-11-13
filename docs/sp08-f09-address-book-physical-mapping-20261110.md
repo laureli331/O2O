@@ -83,9 +83,9 @@ F09 地址簿归“私人工具”模块，后续产品责任卡为 SP14。逻�
 | `f09_owner_controls` | `_id`、`accountId`、`defaultAddressId`、`defaultPointerRevision`、`writeFenceId` | 一 Owner 一文档；`_id` 是由服务端从逻辑 `accountId` 确定性派生的控制文档 ID，编码仍须在适配实现中固定并测试。 |
 | `f09_command_idempotency` | `_id`、`payloadDigest`、`originalResult` | `_id` 复用现有版本化确定性幂等 ID 候选；不把地址草稿或 operationKey 明文放入记录字段。保留期仍待 E03。 |
 
-`accountId`、地址 ID 和控制文档 ID 都不是授权凭证；服务端仍须从可信身份解析逻辑 Owner，并在每条目标文档读取后核验归属。地址列表在事务外按 `accountId` 查询；事务内仍只按已知 `_id` 使用 `doc` 读取。用户已确认的列表逻辑候选为：当前默认地址单独置顶，其余地址按 `createdAt` 降序，再按不透明 `addressId` 降序打破同毫秒并列；分页使用 `(createdAt, addressId)` 键集游标。`createdAt` 当前本地候选为服务端生成的非负安全整数 Unix 毫秒值，更新时保持不变。候选复合索引为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 查询表达式、索引可用性与目标环境执行计划未验证；本地 shared helper 只验证排序和游标边界，不执行查询或授权。
+`accountId`、地址 ID 和控制文档 ID 都不是授权凭证；服务端仍须从可信身份解析逻辑 Owner，并在每条目标文档读取后核验归属。地址列表在事务外按 `accountId` 查询；事务内仍只按已知 `_id` 使用 `doc` 读取。用户已确认的列表逻辑候选为：当前默认地址单独置顶，其余地址按 `createdAt` 降序，再按不透明 `addressId` 降序打破同毫秒并列；分页使用 `(createdAt, addressId)` 键集游标。`createdAt` 当前本地候选为服务端生成的非负安全整数 Unix 毫秒值，更新时保持不变。候选复合索引为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 查询表达式、索引可用性与目标环境执行计划未验证；本地 shared 排序 helper 与列表编排校验逻辑，但不自行执行数据库查询或授权。
 
-列表第一页读取 Owner 默认指针并单独解析置顶地址；后续游标包含读取时的默认指针修订号。若默认指针修订号已变化，候选行为是拒绝旧游标并要求刷新，避免置顶项变化导致重复或遗漏；此分页一致性处理目前只作为本地逻辑候选，尚未形成服务端读适配器。
+列表第一页读取 Owner 默认指针并单独解析置顶地址；后续游标包含读取时的默认指针修订号。若默认指针修订号已变化，候选行为是拒绝旧游标并要求刷新，避免置顶项变化导致重复或遗漏；该逻辑已有 shared 编排和 SDK 中立物理读取适配器的本地模拟，但默认指针读取与列表查询不是同一快照，具体 CloudBase 读路径及并发一致性未验证。
 
 ### F09 命令事务候选路径
 
@@ -103,9 +103,13 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 已按接受的字段基线新增 shared 记录类型和云函数适配器纯函数：shared 类型位于 `packages/shared/src/contracts/private-address-book-physical-documents.ts`，编码/解析位于 `apps/cloud-functions/src/adapters/private-address-book-documents.ts`。地址记录包含 `createdAt` 候选，校验为非负安全整数 Unix 毫秒；create 由注入的服务端时钟候选产生，更新 patch 不覆盖该值。codec 规范化地址草稿，并对合成存储对象校验精确字段、版本/时间/修订号、幂等摘要及 F09 原结果白名单；成功结果只接受地址 ID、版本和默认指针字段，错误只接受已确认的稳定映射，拒绝额外地址草稿等字段。不推导 Owner 控制文档 ID，不读取或写入数据库，不验证身份归属，不执行事务。对应测试只加载本地 TypeScript 并使用合成数据。
 
-### 本地地址列表排序与键集边界合同
+### SDK 中立地址列表编排与物理读取 seam（本地模拟）
 
 新增 `packages/shared/src/contracts/private-address-book-list.ts`：在已经提供的记录集合上，将匹配默认 ID 的条目置顶，其余按 `createdAt DESC, addressId DESC` 排序；提供严格游标形状解析和“游标之后”判定。`createdAt` 的 Unix 毫秒编码、ID 并列次序和 `(createdAt, addressId)` 游标是本地候选，不是已经确认的 CloudBase 字段类型或查询 API。该 helper 不取页、不读取默认指针、不验证 Owner，也不证明数据库查询排序。
+
+现新增 `packages/shared/src/application/private-address-book-list-service.ts` 作为 shared 列表编排，以及 `apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 作为本地物理文档映射。第一页读取 Owner 控制记录并核验默认地址归属、单独置顶；列表查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。shared 服务校验游标形状/默认指针修订号、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。续页发现默认指针修订号变化时，在调用地址查询前返回 `stale-cursor`。物理适配器对控制文档及列表结果使用现有精确 codec，并拒绝格式错误或属于其它 Owner 的记录。
+
+这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。代码没有具体 CloudBase 查询表达式、索引接线、SDK 游标能力或时间字段兼容性证据；默认指针读取与列表页也不是同一快照，若并发修改发生在两次读取之间，其一致性未证明。合成测试只覆盖本地编排和拒绝路径，不构成数据库授权、隔离、分页稳定性、执行计划或产品验收证据。没有新增依赖。
 
 复用调查：项目内没有 F09 列表查询合同或键集游标实现；复用现有 shared 合同、精确文档 codec、TypeScript 与 `node:test`。CloudBase 官方 Node SDK 资料及锁定版本 `@cloudbase/node-sdk@3.18.7` 的本地类型声明能确认 `where/orderBy/limit/skip/get`，未发现 `startAfter` 游标方法；因此不新增依赖，也不编造 SDK 游标调用，具体查询表达式保留未验证。索引字段只作为候选；本地代码测试不能证明运行时兼容或性能。
 
@@ -140,7 +144,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 - 集合名称 `f09_address_entries`、`f09_owner_controls`、`f09_command_idempotency` 及字段/类型仅是已接受的本地候选基线；线上资源未创建，schema 仍未在目标环境验证。
 - 地址与控制文档 ID 编码、`writeFenceId` 的生成实现及失败/重试语义仍需实现和测试；`accountId` 主键与可信平台映射由 SP09 定义。
 - 逻辑 Owner 主体已确认；具体账号主键与平台身份映射待 SP09 定义。当前请求的可信身份上下文、物理 owner 字段、服务器端安全规则和各读取/写入的强制授权路径：未实现或未证明。
-- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 键集查询表达式、CloudBase 时间字段表示、目标环境索引与执行计划仍未验证；没有实际列表读适配器。
+- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排与注入式物理读取 seam 已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。具体 SDK 键集查询表达式、CloudBase 时间字段表示、目标环境索引与执行计划仍未验证；注入端口是否完整执行 Owner 过滤、键集条件与排序也未证明。
 - 持久版本字段名/位置、可信版本读取与并发条件写：未选择；版本初始化与增量规则已由用户确认，但未在数据库实现或验证。
 - Owner 级单指针及 `expectedDefaultPointerRevision` 已由用户确认；本地候选将指针、修订号和 `writeFenceId` 放在 Owner 控制文档中。服务端冲突检测，以及并发设置/取消/删除时地址记录和指针如何原子一致仍未验证。
 - 删除地址时的物理清理、历史任务快照关联策略及访问撤回实现：未选择。逻辑触发已确认，但不能证明实际删除或访问撤权。

@@ -19,9 +19,9 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   const module = { exports: {} };
   cache.set(filePath, module);
   const localRequire = (specifier) => {
-    const match = /^\.\/([a-z-]+)$/.exec(specifier);
-    assert.ok(match, `unexpected runtime dependency: ${specifier}`);
-    return loadTypeScriptModule(`packages/shared/src/contracts/${match[1]}.ts`, cache);
+    assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
+    const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
+    return loadTypeScriptModule(path.relative(root, target), cache);
   };
   new Function('exports', 'require', 'module', javascript)(module.exports, localRequire, module);
   return module.exports;
@@ -76,4 +76,233 @@ test('F09 list cursor parser rejects malformed, unsafe and noncanonical cursors'
     { createdAt: 1, addressId: 'addr-1', defaultPointerRevision: 0, extra: true }]) {
     assert.equal(parsePrivateAddressBookListCursor(input).ok, false, JSON.stringify(input));
   }
+});
+
+test('F09 list service pins default and emits a revision-bound next keyset cursor', async () => {
+  const { listPrivateAddressBookEntries } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-list-service.ts',
+  );
+  const calls = [];
+  const rows = [sample('addr-c', 8), sample('addr-b', 7), sample('addr-a', 6)];
+  const result = await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'trusted:acct-1',
+    cursor: null,
+    pageSize: 2,
+  }, {
+    resolveAccountId: (scope) => scope === 'trusted:acct-1' ? 'acct-1' : '',
+    readOwnerDefaultPointer: async (accountId) => {
+      calls.push({ kind: 'pointer', accountId });
+      return { defaultAddressId: 'addr-default', revision: 4 };
+    },
+    readOwnerAddress: async (accountId, addressId) => {
+      calls.push({ kind: 'default', accountId, addressId });
+      return sample(addressId, 2, 'pinned');
+    },
+    queryOwnerAddressPage: async (query) => {
+      calls.push({ kind: 'query', ...query });
+      return rows;
+    },
+  });
+
+  assert.deepEqual(result, {
+    kind: 'listed',
+    pinnedDefault: sample('addr-default', 2, 'pinned'),
+    entries: [sample('addr-c', 8), sample('addr-b', 7)],
+    nextCursor: { createdAt: 7, addressId: 'addr-b', defaultPointerRevision: 4 },
+  });
+  assert.deepEqual(calls, [
+    { kind: 'pointer', accountId: 'acct-1' },
+    { kind: 'default', accountId: 'acct-1', addressId: 'addr-default' },
+    {
+      kind: 'query', accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 3,
+    },
+  ]);
+});
+
+test('F09 list service continues after the cursor and rejects stale pointer revisions before querying', async () => {
+  const { listPrivateAddressBookEntries } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-list-service.ts',
+  );
+  let queryCalls = 0;
+  const ports = {
+    resolveAccountId: () => 'acct-1',
+    readOwnerDefaultPointer: async () => ({ defaultAddressId: 'addr-default', revision: 5 }),
+    readOwnerAddress: async (_accountId, addressId) => sample(addressId, 1),
+    queryOwnerAddressPage: async (query) => {
+      queryCalls += 1;
+      assert.deepEqual(query.after, { createdAt: 7, addressId: 'addr-b' });
+      assert.equal(query.excludeAddressId, 'addr-default');
+      return [sample('addr-a', 6)];
+    },
+  };
+
+  const continued = await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'trusted:acct-1',
+    cursor: { createdAt: 7, addressId: 'addr-b', defaultPointerRevision: 5 },
+    pageSize: 2,
+  }, ports);
+  assert.deepEqual(continued, {
+    kind: 'listed',
+    pinnedDefault: null,
+    entries: [sample('addr-a', 6)],
+    nextCursor: null,
+  });
+
+  const stale = await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'trusted:acct-1',
+    cursor: { createdAt: 7, addressId: 'addr-b', defaultPointerRevision: 4 },
+    pageSize: 2,
+  }, ports);
+  assert.deepEqual(stale, { kind: 'stale-cursor' });
+  assert.equal(queryCalls, 1);
+});
+
+test('F09 list service fails closed on invalid context, pointer target and query ordering', async () => {
+  const { listPrivateAddressBookEntries } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-list-service.ts',
+  );
+  const base = {
+    resolveAccountId: () => 'acct-1',
+    readOwnerDefaultPointer: async () => ({ defaultAddressId: null, revision: 0 }),
+    readOwnerAddress: async () => null,
+    queryOwnerAddressPage: async () => [sample('addr-a', 1)],
+  };
+  assert.deepEqual(await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'untrusted', cursor: null, pageSize: 1,
+  }, { ...base, resolveAccountId: () => '' }), { kind: 'invalid-context' });
+  assert.deepEqual(await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
+  }, { ...base, readOwnerDefaultPointer: async () => ({ defaultAddressId: 'addr-default', revision: 0 }) }), {
+    kind: 'invalid-state',
+  });
+  assert.deepEqual(await listPrivateAddressBookEntries({
+    trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
+  }, { ...base, queryOwnerAddressPage: async () => [sample('addr-z', 1), sample('addr-a', 2)] }), {
+    kind: 'invalid-state',
+  });
+});
+
+test('F09 SDK-neutral list adapter enforces owner mapping and maps physical documents', async () => {
+  const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
+  );
+  const document = (id, accountId, createdAt) => ({
+    _id: id,
+    accountId,
+    version: 1,
+    createdAt,
+    contact: '小林',
+    phone: '13800138000',
+    community: '莲花社区',
+    detailAddress: '2栋301室',
+    remark: '',
+  });
+  const calls = [];
+  const result = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-1',
+    cursor: null,
+    pageSize: 1,
+  }, {
+    resolveAccountId: (scope) => scope === 'trusted:acct-1' ? 'acct-1' : '',
+    deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
+    getDocument: async (collection, id) => {
+      calls.push({ kind: 'get', collection, id });
+      if (collection === 'f09_owner_controls') {
+        return {
+          _id: id,
+          accountId: 'acct-1',
+          defaultAddressId: 'addr-default',
+          defaultPointerRevision: 3,
+          writeFenceId: 'fence-1',
+        };
+      }
+      return document('addr-default', 'acct-1', 1);
+    },
+    queryOwnerAddressPage: async (query) => {
+      calls.push({ kind: 'query', ...query });
+      return [document('addr-new', 'acct-1', 9), document('addr-foreign', 'acct-other', 8)];
+    },
+  });
+  assert.deepEqual(result, { kind: 'invalid-state' });
+  assert.deepEqual(calls, [
+    { kind: 'get', collection: 'f09_owner_controls', id: 'owner_acct-1' },
+    { kind: 'get', collection: 'f09_address_entries', id: 'addr-default' },
+    {
+      kind: 'query', accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 2,
+    },
+  ]);
+});
+
+test('F09 physical list adapter maps a pinned default and carries the query boundary', async () => {
+  const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
+  );
+  const document = (id, createdAt) => ({
+    _id: id,
+    accountId: 'acct-1',
+    version: 1,
+    createdAt,
+    contact: '小林',
+    phone: '13800138000',
+    community: '莲花社区',
+    detailAddress: '2栋301室',
+    remark: '',
+  });
+  const queries = [];
+  const result = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
+  }, {
+    resolveAccountId: () => 'acct-1',
+    deriveOwnerControlDocumentId: () => 'owner_acct-1',
+    getDocument: async (collection) => collection === 'f09_owner_controls'
+      ? {
+        _id: 'owner_acct-1', accountId: 'acct-1', defaultAddressId: 'addr-default',
+        defaultPointerRevision: 2, writeFenceId: 'fence-1',
+      }
+      : document('addr-default', 1),
+    queryOwnerAddressPage: async (query) => {
+      queries.push(query);
+      return [document('addr-new', 9), document('addr-old', 8)];
+    },
+  });
+  assert.deepEqual(result, {
+    kind: 'listed',
+    pinnedDefault: {
+      addressId: 'addr-default', createdAt: 1, contact: '小林', phone: '13800138000',
+      community: '莲花社区', detailAddress: '2栋301室', remark: '',
+    },
+    entries: [{
+      addressId: 'addr-new', createdAt: 9, contact: '小林', phone: '13800138000',
+      community: '莲花社区', detailAddress: '2栋301室', remark: '',
+    }],
+    nextCursor: { createdAt: 9, addressId: 'addr-new', defaultPointerRevision: 2 },
+  });
+  assert.deepEqual(queries, [{
+    accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 2,
+  }]);
+});
+
+test('F09 physical list adapter refuses stale cursor before issuing the address query', async () => {
+  const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
+  );
+  let queryCalls = 0;
+  const result = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-1',
+    cursor: { createdAt: 4, addressId: 'addr-4', defaultPointerRevision: 1 },
+    pageSize: 2,
+  }, {
+    resolveAccountId: () => 'acct-1',
+    deriveOwnerControlDocumentId: () => 'owner_acct-1',
+    getDocument: async () => ({
+      _id: 'owner_acct-1', accountId: 'acct-1', defaultAddressId: null,
+      defaultPointerRevision: 2, writeFenceId: 'fence-2',
+    }),
+    queryOwnerAddressPage: async () => {
+      queryCalls += 1;
+      return [];
+    },
+  });
+  assert.deepEqual(result, { kind: 'stale-cursor' });
+  assert.equal(queryCalls, 0);
 });
