@@ -74,6 +74,39 @@ function createSyntheticDatabase(pages) {
   return { database, calls };
 }
 
+function createSyntheticDatabaseWithDocuments(pages, documentResponses) {
+  const calls = { documents: [], queryCount: 0 };
+  let queryIndex = 0;
+  const database = {
+    command: new Db({}).command,
+    collection(name) {
+      return {
+        where() { return this; },
+        orderBy() { return this; },
+        limit() { return this; },
+        async get() {
+          const page = pages[queryIndex];
+          queryIndex += 1;
+          calls.queryCount += 1;
+          return page;
+        },
+        doc(documentId) {
+          return {
+            async get() {
+              calls.documents.push({ collection: name, documentId });
+              const responses = documentResponses[`${name}/${documentId}`] || [];
+              const response = responses.shift();
+              if (response === undefined) throw new Error('UNEXPECTED_SYNTHETIC_DOCUMENT_READ');
+              return response;
+            },
+          };
+        },
+      };
+    },
+  };
+  return { database, calls };
+}
+
 test('F09 CloudBase query port composes with physical list orchestration for first and continuation pages', async () => {
   const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
@@ -209,4 +242,60 @@ test('F09 shared list entry rejects page sizes above the storage capability befo
 
   assert.deepEqual(result, { kind: 'invalid-cursor' });
   assert.deepEqual(calls, { reads: 0, queries: 0 });
+});
+
+test('F09 CloudBase document reader composes with list queries for control, default, and revision-bracket reads', async () => {
+  const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
+  );
+  const { createCloudBasePrivateAddressBookDocumentReader } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-document-reader.ts',
+  );
+  const {
+    createCloudBasePrivateAddressBookListQueryPort,
+    CLOUDBASE_PRIVATE_ADDRESS_BOOK_MAX_PAGE_SIZE,
+  } = loadTypeScriptModule('apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts');
+  const defaultAddressId = 'addr-default';
+  const ownerControl = {
+    _id: 'owner_acct-a', accountId: 'acct-a', defaultAddressId, defaultPointerRevision: 7, writeFenceId: 'fence-7',
+  };
+  const { database, calls } = createSyntheticDatabaseWithDocuments([
+    { data: [address('addr-c', 1_790_000_000_003), address('addr-b', 1_790_000_000_002), address('addr-a', 1_790_000_000_001)] },
+    { data: [address('addr-a', 1_790_000_000_001)] },
+  ], {
+    'f09_owner_controls/owner_acct-a': [
+      { data: [ownerControl] }, { data: [ownerControl] },
+      { data: [ownerControl] }, { data: [ownerControl] },
+    ],
+    'f09_address_entries/addr-default': [{ data: [address(defaultAddressId, 50)] }],
+  });
+  const dependencies = {
+    maxPageSize: CLOUDBASE_PRIVATE_ADDRESS_BOOK_MAX_PAGE_SIZE,
+    resolveAccountId: (scope) => scope === 'trusted:acct-a' ? 'acct-a' : '',
+    deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
+    getDocument: createCloudBasePrivateAddressBookDocumentReader(database),
+    queryOwnerAddressPage: createCloudBasePrivateAddressBookListQueryPort(database),
+  };
+
+  const first = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-a', cursor: null, pageSize: 2,
+  }, dependencies);
+  const second = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-a', cursor: first.nextCursor, pageSize: 2,
+  }, dependencies);
+
+  assert.equal(first.kind, 'listed');
+  assert.equal(first.pinnedDefault.addressId, defaultAddressId);
+  assert.deepEqual(first.entries.map((entry) => entry.addressId), ['addr-c', 'addr-b']);
+  assert.equal(second.kind, 'listed');
+  assert.equal(second.pinnedDefault, null);
+  assert.deepEqual(second.entries.map((entry) => entry.addressId), ['addr-a']);
+  assert.equal(calls.queryCount, 2);
+  assert.deepEqual(calls.documents, [
+    { collection: 'f09_owner_controls', documentId: 'owner_acct-a' },
+    { collection: 'f09_address_entries', documentId: defaultAddressId },
+    { collection: 'f09_owner_controls', documentId: 'owner_acct-a' },
+    { collection: 'f09_owner_controls', documentId: 'owner_acct-a' },
+    { collection: 'f09_owner_controls', documentId: 'owner_acct-a' },
+  ]);
 });

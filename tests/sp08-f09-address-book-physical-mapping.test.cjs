@@ -193,7 +193,7 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   ]);
   const listOperation = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-list-address-entries');
   assert.equal(listOperation.interfaceName, 'SDK-neutral shared list service plus injected physical read port');
-  assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-plus-local-cloudbase-query-adapter-synthetic-tests-only');
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-plus-local-cloudbase-query-and-document-read-adapters-synthetic-tests-only');
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.runtimeVerified, false);
   assert.equal(
@@ -211,6 +211,14 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(
     mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryIntegrationTestPath,
     'tests/sp08-f09-cloudbase-list-query-integration.test.cjs',
+  );
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.cloudBaseDocumentReaderPath,
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-document-reader.ts',
+  );
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.cloudBaseDocumentReaderTestPath,
+    'tests/sp08-f09-cloudbase-document-reader.test.cjs',
   );
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryMaxLimit, 1000);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.maxPageSizeForLookahead, 999);

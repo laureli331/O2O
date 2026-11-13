@@ -109,9 +109,11 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 现有 `packages/shared/src/application/private-address-book-list-service.ts` 提供 shared 列表编排，`apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 提供本地物理文档映射。每页查询前读取 Owner 控制记录；续页修订不匹配时，在地址查询前返回 `stale-cursor`。查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。成功取得页面后再读控制记录复核修订号；变化时丢弃页面并返回 `stale-cursor`，第一页也适用，成功查询每页多一次控制记录读取。shared 服务还校验游标形状、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。物理适配器用现有精确 codec 校验控制文档及列表结果，拒绝格式错误或属于其它 Owner 的记录。
 
-新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts`：将 `accountId`、可选默认 ID 排除和 `(createdAt, _id)` 键集边界组合为 CloudBase Node SDK `where` 条件，按 `createdAt DESC, _id DESC` 排序并使用端口传入的 limit；拒绝非法查询参数、缺失/非数组 data 和超出 limit 的结果。CloudBase 查询文档列出的 `limit` 上限为 1000（[查询数据](https://docs.cloudbase.net/api-reference/webv3/database/fetch)）；由于列表会多取一条判断是否有下一页，该适配器向 shared 入口提供最大 pageSize 999。shared 存储端口通过通用 `maxPageSize` 能力声明上限，shared service 在任何持久读取前拒绝超过该值的 pageSize，不把 CloudBase 常量写入 shared。适配器只实现地址页查询端口，不提供可信身份解析或控制文档读取，也不证明目标数据库实际接受查询。
+新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts`：将 `accountId`、可选默认 ID 排除和 `(createdAt, _id)` 键集边界组合为 CloudBase Node SDK `where` 条件，按 `createdAt DESC, _id DESC` 排序并使用端口传入的 limit；拒绝非法查询参数、缺失/非数组 data 和超出 limit 的结果。CloudBase 查询文档列出的 `limit` 上限为 1000（[查询数据](https://docs.cloudbase.net/api-reference/webv3/database/fetch)）；由于列表会多取一条判断是否有下一页，该适配器向 shared 入口提供最大 pageSize 999。shared 存储端口通过通用 `maxPageSize` 能力声明上限，shared service 在任何持久读取前拒绝超过该值的 pageSize，不把 CloudBase 常量写入 shared。该查询适配器不提供可信身份解析，也不证明目标数据库实际接受查询。
 
-专项测试 `tests/sp08-f09-cloudbase-list-query-adapter.test.cjs` 使用锁定 SDK 的命令对象和合成集合，检查完整续页过滤条件及排序/limit 调用，并覆盖无效输入、畸形响应和超量响应。新增组合测试 `tests/sp08-f09-cloudbase-list-query-integration.test.cjs` 把该查询端口接入物理列表适配器，使用两页合成数据验证默认地址置顶、lookahead 游标、续页条件和超限 pageSize 在任何读取前被拒绝。测试里的 `get()` 是假集合方法，不触发 SDK 请求；另有序列化测试通过真实 SDK Query builder 但不调用 `.get()`。没有访问 CloudBase 或新增依赖。
+新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-document-reader.ts`：将允许的三类 F09 集合与非空文档 ID 接到锁定 Node SDK 的 `collection(name).doc(id).get()`。本地锁定包源码 `@cloudbase/database@1.4.3` 显示非事务 `get()` 从 `res.data.list` 解析文档并返回 `data` 数组；官方[按文档 ID 查询说明](https://docs.cloudbase.net/api-reference/webv3/database/fetch)展示同一读取方式和数组结果。读取器将单元素数组映射为文档、空数组映射为 `null`，拒绝畸形或多元素结果，并原样传播 SDK 错误。该约定只用于列表读取 seam 的非事务调用；事务 session 的读取结果与终态规则仍按事务合同单独处理。合成测试验证以上映射和与列表查询适配器的组合调用次序，不发出 SDK 网络请求。
+
+专项测试 `tests/sp08-f09-cloudbase-list-query-adapter.test.cjs` 使用锁定 SDK 的命令对象和合成集合，检查完整续页过滤条件及排序/limit 调用，并覆盖无效输入、畸形响应和超量响应。新增组合测试 `tests/sp08-f09-cloudbase-list-query-integration.test.cjs` 把查询端口和单文档读取适配器接入物理列表适配器，使用两页合成数据验证控制文档读取、默认地址读取、查询前后修订复核、默认地址置顶、lookahead 游标和超限 pageSize 在读取前被拒绝。另有 `tests/sp08-f09-cloudbase-document-reader.test.cjs` 覆盖 SDK 结果形状与错误传播。测试里的 `get()` 是假集合/文档方法，不触发 SDK 请求；另有序列化测试通过真实 SDK Query builder 但不调用 `.get()`。没有访问 CloudBase 或新增依赖。
 
 这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。查询前后的修订号相同仅在存储读取一致且每次指针变化均递增修订号时，为该区间提供乐观复核；不能替代数据库快照或目标 CloudBase 一致性证据。
 
@@ -150,7 +152,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 - 集合名称 `f09_address_entries`、`f09_owner_controls`、`f09_command_idempotency` 及字段/类型仅是已接受的本地候选基线；线上资源未创建，schema 仍未在目标环境验证。
 - 地址与控制文档 ID 编码、`writeFenceId` 的生成实现及失败/重试语义仍需实现和测试；`accountId` 主键与可信平台映射由 SP09 定义。
 - 逻辑 Owner 主体已确认；具体账号主键与平台身份映射待 SP09 定义。当前请求的可信身份上下文、物理 owner 字段、服务器端安全规则和各读取/写入的强制授权路径：未实现或未证明。
-- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排、注入式物理读取 seam 和锁定 Node SDK 查询适配器已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。本地 SDK 序列化及合成集合调用形状已测试；CloudBase 服务端接受性、时间字段表示、目标环境索引与执行计划仍未验证；适配器以外的存储端口是否完整执行 Owner 过滤、键集条件与排序也未证明。
+- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排、注入式物理读取 seam、锁定 Node SDK 查询适配器和按 ID 单文档读取适配器已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。本地 SDK 序列化及合成集合/文档调用形状已测试；CloudBase 服务端接受性、时间字段表示、目标环境索引与执行计划仍未验证；适配器以外的存储端口是否完整执行 Owner 过滤、键集条件与排序也未证明。
 - 持久版本字段名/位置、可信版本读取与并发条件写：未选择；版本初始化与增量规则已由用户确认，但未在数据库实现或验证。
 - Owner 级单指针及 `expectedDefaultPointerRevision` 已由用户确认；本地候选将指针、修订号和 `writeFenceId` 放在 Owner 控制文档中。服务端冲突检测，以及并发设置/取消/删除时地址记录和指针如何原子一致仍未验证。
 - 删除地址时的物理清理、历史任务快照关联策略及访问撤回实现：未选择。逻辑触发已确认，但不能证明实际删除或访问撤权。
@@ -161,6 +163,6 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ## 验证方案与边界
 
-配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化与本地 CloudBase 列表查询适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
+配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化与本地 CloudBase 查询/文档读取适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
 
 这些检查验证本地来源映射、记录形状和纯函数行为，不验证数据库权限、目标环境 schema、事务、并发、数据保留实施或产品行为。本次未访问或修改 CloudBase，不创建资源、不修改权限或预算。SP08 仍为 `in-progress`，A3-03 仍为 `HOLD`，SP09 仍为 `planned`，产品验收未通过。

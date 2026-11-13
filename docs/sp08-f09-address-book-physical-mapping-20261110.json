@@ -447,7 +447,7 @@
       ]
     },
     "localAddressListAdapter": {
-      "status": "sdk-neutral-list-orchestration-plus-local-cloudbase-query-adapter-synthetic-tests-only",
+      "status": "sdk-neutral-list-orchestration-plus-local-cloudbase-query-and-document-read-adapters-synthetic-tests-only",
       "sharedServicePath": "packages/shared/src/application/private-address-book-list-service.ts",
       "sharedPortPath": "packages/shared/src/contracts/private-address-book-list-store.ts",
       "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts",
@@ -456,12 +456,15 @@
       "cloudBaseQueryAdapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts",
       "cloudBaseQueryAdapterTestPath": "tests/sp08-f09-cloudbase-list-query-adapter.test.cjs",
       "cloudBaseQueryIntegrationTestPath": "tests/sp08-f09-cloudbase-list-query-integration.test.cjs",
+      "cloudBaseDocumentReaderPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-document-reader.ts",
+      "cloudBaseDocumentReaderTestPath": "tests/sp08-f09-cloudbase-document-reader.test.cjs",
       "cloudBaseQueryMaxLimit": 1000,
       "maxPageSizeForLookahead": 999,
       "sharedPageSizeCapability": "maxPageSize supplied by the physical storage port; shared service rejects larger pageSize before persistent reads",
       "operations": [
         "Resolve accountId only from the injected trusted owner scope.",
         "Read and validate the Owner control document, then separately read and validate the pinned default entry on the first page.",
+        "Use the locked Node SDK document reference get() for one _id; map an empty data array to null, a single result to the document, reject malformed or multiple results, and propagate SDK errors.",
         "Pass accountId, default exclusion ID, keyset boundary, and pageSize plus one to an injected owner-scoped query port.",
         "Reject stale default-pointer revisions before querying a continuation page; validate query row shape, uniqueness, strict descending order, cursor boundary, and default exclusion.",
         "Map exact physical address documents through the existing codec and reject malformed or foreign-owner rows."
@@ -470,6 +473,7 @@
       "runtimeVerified": false,
       "limitations": [
         "The local CloudBase Node adapter constructs the candidate filter and calls the query port; synthetic tests verify the call shape and response guard, not CloudBase server behavior.",
+        "The single-document reader follows the locked @cloudbase/database 1.4.3 non-transaction get() result shape and public query-data docs; synthetic tests do not verify the target environment or transaction-session response semantics.",
         "CloudBase advertises maxPageSize 999 because shared pagination fetches pageSize + 1 and CloudBase limit is capped at 1000; shared receives this as a storage capability and does not embed the CloudBase constant.",
         "No real CloudBase query has been executed; server acceptance, index wiring/hits, target environment query plan, and createdAt database representation remain unverified.",
         "The default-pointer read and page query are not a shared snapshot; consistency under mutation between those reads is unverified.",
