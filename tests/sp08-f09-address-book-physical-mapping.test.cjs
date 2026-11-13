@@ -11,7 +11,7 @@ function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(root, relativePath), 'utf8'));
 }
 
-test('F09 physical mapping stays source-backed and leaves physical decisions open', () => {
+test('F09 physical mapping records the accepted local schema while keeping runtime gates open', () => {
   const mapping = readJson('docs/sp08-f09-address-book-physical-mapping-20261110.json');
   const markdown = fs.readFileSync(
     path.join(root, 'docs', 'sp08-f09-address-book-physical-mapping-20261110.md'),
@@ -33,7 +33,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.featureId, 'F09');
   assert.equal(mapping.productAcceptancePassed, false);
   assert.equal(mapping.cloudMutationsPerformed, false);
-  assert.equal(mapping.physicalDesignSelected, false);
+  assert.equal(mapping.physicalDesignSelected, true);
   assert.equal(mapping.runtimeVerified, false);
   const topologyCandidate = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-logical-storage-topology-candidate'
@@ -50,6 +50,20 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   )));
   assert.equal(topologyCandidate.physicalSchemaSelected, false);
   assert.equal(topologyCandidate.runtimeVerified, false);
+  const physicalLayout = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-physical-document-layout'
+  ));
+  assert.equal(physicalLayout.status, 'accepted-local-design-baseline');
+  assert.equal(physicalLayout.userAcceptedOn, '2026-11-13');
+  assert.equal(physicalLayout.cloudResourcesCreated, false);
+  assert.equal(physicalLayout.runtimeVerified, false);
+  assert.deepEqual(physicalLayout.collections.map((collection) => collection.name), [
+    'f09_address_entries',
+    'f09_owner_controls',
+    'f09_command_idempotency',
+  ]);
+  assert.match(physicalLayout.ownerKey, /SP09/);
+  assert.equal(physicalLayout.writeFenceId.runtimeConflictBehaviorVerified, false);
   const defaultPointerDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-owner-default-pointer'
   ));
@@ -69,10 +83,10 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
     decision.id === 'f09-default-pointer-revision-precondition'
   ));
   assert.equal(defaultPointerDecision.status, 'candidate-selected');
-  assert.equal(defaultPointerDecision.physicalLocation, null);
+  assert.equal(defaultPointerDecision.physicalLocation, 'f09_owner_controls.defaultAddressId');
   assert.equal(defaultPointerDecision.atomicityVerified, false);
   assert.equal(versionDecision.status, 'rule-selected');
-  assert.equal(versionDecision.physicalFieldName, null);
+  assert.equal(versionDecision.physicalFieldName, 'version');
   assert.equal(versionDecision.atomicityVerified, false);
   assert.equal(retentionDecision.status, 'logical-triggers-confirmed-evidence-open');
   assert.match(retentionDecision.decision, /do not invent day counts or process real address-book\/task-snapshot data/);
@@ -87,9 +101,9 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(ownerIdentityDecision.platformIdentityMapping, null);
   assert.equal(defaultConcurrencyDecision.status, 'rule-selected');
   assert.equal(defaultConcurrencyDecision.refreshRequired, true);
-  assert.equal(defaultConcurrencyDecision.concurrencyMechanism, null);
+  assert.match(defaultConcurrencyDecision.concurrencyMechanism, /writeFenceId.*unverified/);
   assert.equal(defaultConcurrencyDecision.atomicityVerified, false);
-  assert.equal(pointerRevisionCandidate.status, 'logical-rule-and-shared-contract-confirmed-physical-unselected');
+  assert.equal(pointerRevisionCandidate.status, 'logical-rule-and-shared-contract-confirmed-physical-field-candidate-runtime-unverified');
   assert.deepEqual(pointerRevisionCandidate.preconditionScope, {
     createMakeDefaultTrue: true,
     createMakeDefaultFalse: false,
@@ -107,7 +121,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   );
   assert.match(pointerRevisionCandidate.revisionExhaustionRule, /reject without writing.*never wrap/i);
   assert.match(pointerRevisionCandidate.sharedContractStatus, /parser-enforced.*digest.*atomicity unproven/i);
-  assert.equal(pointerRevisionCandidate.physicalRevisionField, null);
+  assert.equal(pointerRevisionCandidate.physicalRevisionField, 'f09_owner_controls.defaultPointerRevision');
   assert.equal(pointerRevisionCandidate.atomicityVerified, false);
   assert.deepEqual(mapping.fields.map((field) => field.logicalName), [
     'contact',
@@ -135,11 +149,11 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.match(sharedContract, /export function validatePrivateAddressBookText\(/);
   assert.match(sharedContract, /export function validatePrivateAddressBookPhone\(/);
   assert.ok(mapping.fields.every((field) => (
-    field.physicalFieldName === null && field.physicalType === null
+    field.physicalFieldName === field.logicalName && field.physicalType === 'string'
   )));
   assert.equal(mapping.logicalOwner.module, ownershipGroup.ownerModule);
   assert.equal(mapping.logicalOwner.task, ownershipGroup.ownerTask);
-  assert.equal(mapping.logicalOwner.physicalOwnerField, null);
+  assert.equal(mapping.logicalOwner.physicalOwnerField, 'accountId (local design candidate; trusted source deferred to SP09)');
   assert.equal(mapping.logicalOwner.trustedIdentitySource, null);
   assert.match(mapping.logicalOwner.rule, /服务端解析的已认证账号主体/);
   assert.match(mapping.logicalOwner.rule, /具体账号主键与平台身份映射待 SP09 定义/);
@@ -157,21 +171,28 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.equal(mapping.commandSemantics.expectedVersion.initialValue, 1);
   assert.match(mapping.commandSemantics.expectedVersion.incrementRule, /increments.*exactly 1/);
   assert.match(mapping.commandSemantics.expectedVersion.deleteRule, /before deletion/);
-  assert.equal(mapping.commandSemantics.expectedVersion.persistedFieldName, null);
-  assert.equal(mapping.commandSemantics.expectedVersion.trustedReadPath, null);
+  assert.equal(mapping.commandSemantics.expectedVersion.persistedFieldName, 'version');
+  assert.match(mapping.commandSemantics.expectedVersion.trustedReadPath, /compare accountId and version/);
   assert.equal(mapping.commandSemantics.makeDefault.persistedRepresentation, 'owner-scoped single pointer candidate');
-  assert.equal(mapping.commandSemantics.makeDefault.physicalLocation, null);
+  assert.equal(mapping.commandSemantics.makeDefault.physicalLocation, 'f09_owner_controls.defaultAddressId');
   assert.equal(mapping.commandSemantics.makeDefault.atomicityVerified, false);
   const defaultOperation = mapping.logicalOperations.find((accessPath) => (
     accessPath.id === 'resolve-default-address'
   ));
   assert.match(defaultOperation.accessRequirement, /冲突者必须刷新后重试/);
-  assert.deepEqual(mapping.physicalDesign.collectionNames, []);
-  assert.deepEqual(mapping.physicalDesign.indexes, []);
+  assert.deepEqual(mapping.physicalDesign.collectionNames, [
+    'f09_address_entries',
+    'f09_owner_controls',
+    'f09_command_idempotency',
+  ]);
+  assert.equal(mapping.physicalDesign.indexes[0].collection, 'f09_address_entries');
+  assert.deepEqual(mapping.physicalDesign.indexes[0].fields, ['accountId']);
+  assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
+  assert.match(mapping.physicalDesign.idempotencyIntegration, /add conflict mapping.*remain unverified/);
 
   const unresolvedIds = mapping.unresolved.map((item) => item.id);
   for (const requiredId of [
-    'collection-and-physical-field-layout',
+    'physical-schema-runtime-verification',
     'owner-identity-and-access-enforcement',
     'query-paths-and-indexes',
     'persisted-version-source-and-transition',
@@ -186,18 +207,23 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   }
 
   for (const marker of [
-    '物理字段名、类型、集合及索引均未选定',
+    '物理 schema 只作为本地设计基线记录，未创建 CloudBase 集合、字段或索引',
+    '已接受的物理文档设计基线（2026-11-13）',
+    'f09_address_entries',
+    'f09_owner_controls',
+    'f09_command_idempotency',
+    '`writeFenceId`',
     '已接受的逻辑存储拓扑候选（2026-11-11）',
-    '候选 B 已由用户接受为后续设计基线',
+    '用户接受候选 B 作为后续设计基线',
     '地址簿条目按地址独立存储，并为每个逻辑 Owner 设置一条控制记录',
     'expectedVersion',
     '仅本人管理',
     '四字段任务快照',
     '用户已确认的策略候选',
     '新建地址版本从 `1` 开始',
-    'Owner 级单指针候选',
+    '用户已选择 owner 级单指针',
     '具体账号主键与平台身份映射待 SP09 定义',
-    '冲突者必须刷新当前默认值后重试',
+    '冲突命令失败并刷新重试',
     '逻辑修订号从 `0` 开始',
     '`expectedDefaultPointerRevision`',
     '注销账号后，停止复用并清理活动地址簿数据',
@@ -214,4 +240,7 @@ test('F09 physical mapping stays source-backed and leaves physical decisions ope
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-object-ownership-map-20261105.json'));
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-data-request-contract-progress-20261105.md'));
   assert.ok(mapping.sources.some((source) => source.path === 'packages/shared/src/contracts/private-address-book.ts'));
+  assert.equal(mapping.productAcceptancePassed, false);
+  assert.equal(mapping.cloudMutationsPerformed, false);
+  assert.equal(mapping.runtimeVerified, false);
 });

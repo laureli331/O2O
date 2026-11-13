@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "taskId": "SP08",
   "featureId": "F09",
-  "date": "2026-11-11",
+  "date": "2026-11-13",
   "title": "私人地址簿物理映射候选",
-  "status": "source-mapped-physical-design-unselected",
+  "status": "physical-design-baseline-selected-runtime-unverified",
   "sourceCommit": "50b0f9183e445391a768a20e2dfd0b963a2f72b4",
   "productAcceptancePassed": false,
   "cloudMutationsPerformed": false,
-  "physicalDesignSelected": false,
+  "physicalDesignSelected": true,
   "runtimeVerified": false,
   "userDecisions": [
     {
@@ -53,17 +53,60 @@
       "runtimeVerified": false
     },
     {
+      "id": "f09-physical-document-layout",
+      "status": "accepted-local-design-baseline",
+      "decision": "Use three document groups: one address entry per address, one control document per logical owner, and one deterministic-ID idempotency document per command. This accepts a local physical mapping baseline only; it does not authorize or claim cloud resource creation or runtime proof.",
+      "decisionScope": "local physical schema and transaction-path candidate; no CloudBase resources or SDK adapter",
+      "userAcceptedOn": "2026-11-13",
+      "collections": [
+        {
+          "name": "f09_address_entries",
+          "role": "one document per address",
+          "fields": ["_id", "accountId", "version", "contact", "phone", "community", "detailAddress", "remark"],
+          "idRule": "Server-generated opaque addressId; actual platform acceptance remains unverified."
+        },
+        {
+          "name": "f09_owner_controls",
+          "role": "one control document per logical owner",
+          "fields": ["_id", "accountId", "defaultAddressId", "defaultPointerRevision", "writeFenceId"],
+          "idRule": "Deterministic control document ID derived server-side from the logical accountId; concrete encoding remains to be fixed and tested."
+        },
+        {
+          "name": "f09_command_idempotency",
+          "role": "one document per idempotent command",
+          "fields": ["_id", "payloadDigest", "originalResult"],
+          "idRule": "Reuse the existing versioned deterministic idempotency ID candidate; retention remains open under E03."
+        }
+      ],
+      "ownerKey": "accountId is a logical field only; SP09 defines its concrete primary key and trusted platform mapping.",
+      "addressListIndexCandidate": ["accountId"],
+      "transactionPath": [
+        "Claim or read the deterministic idempotency document inside the transaction; existing matching payload replays the original result, different payload rejects.",
+        "Read the owner control document by doc(_id); initialize null default pointer and revision 0 in the same transaction when appropriate.",
+        "For update/delete, read address doc(_id) and verify accountId and version; generate create addressId before the transaction callback and reuse it across callback retries.",
+        "Apply the shared pure mutation plan; update/delete the address, write owner control state and save the original idempotent result in the same transaction.",
+        "Write a new server-generated writeFenceId on the owner control document for every address mutation; change defaultPointerRevision only when defaultAddressId changes."
+      ],
+      "writeFenceId": {
+        "purpose": "Candidate shared write target to make owner-scoped concurrent address mutations conflict even when the logical pointer value does not change.",
+        "generation": "Opaque server-generated token created before transaction execution and reused across callback re-entry.",
+        "runtimeConflictBehaviorVerified": false
+      },
+      "cloudResourcesCreated": false,
+      "runtimeVerified": false
+    },
+    {
       "id": "f09-owner-default-pointer",
       "status": "candidate-selected",
       "decision": "Represent the default address as one owner-scoped logical pointer whose value is null or one address ID.",
-      "physicalLocation": null,
+      "physicalLocation": "f09_owner_controls.defaultAddressId",
       "atomicityVerified": false
     },
     {
       "id": "f09-address-version-lifecycle",
       "status": "rule-selected",
       "decision": "Create initializes version to 1; each successfully committed update increments it by exactly 1; delete must compare expectedVersion with the current persisted version before deletion and does not increment the deleted record.",
-      "physicalFieldName": null,
+      "physicalFieldName": "version",
       "atomicityVerified": false
     },
     {
@@ -91,13 +134,13 @@
       "status": "rule-selected",
       "decision": "When concurrent commands for one owner attempt to set different default addresses, the conflicting command must fail, refresh the current default, and retry.",
       "refreshRequired": true,
-      "concurrencyMechanism": null,
+      "concurrencyMechanism": "Candidate: update writeFenceId on the same owner-control document for every F09 mutation; target transaction conflict behavior remains unverified.",
       "atomicityVerified": false
     },
     {
       "id": "f09-default-pointer-revision-precondition",
-      "status": "logical-rule-and-shared-contract-confirmed-physical-unselected",
-      "decision": "Use an owner-scoped logical default-pointer revision as a concurrency precondition carried in expectedDefaultPointerRevision, a nonnegative JavaScript safe integer. Require the field on create with makeDefault=true and on every update and delete; omit it on create with makeDefault=false. Start at 0, increment exactly 1 only when the pointer value changes, and reject a stale expected revision so the caller must refresh before resubmitting. If a command would change the pointer when the current revision is Number.MAX_SAFE_INTEGER, reject without writing rather than wrapping. The shared parser validates field presence and shape, and the command payload digest includes it; this does not select physical storage or prove server-side atomic comparison.",
+      "status": "logical-rule-and-shared-contract-confirmed-physical-field-candidate-runtime-unverified",
+      "decision": "Use an owner-scoped logical default-pointer revision as a concurrency precondition carried in expectedDefaultPointerRevision, a nonnegative JavaScript safe integer. Require the field on create with makeDefault=true and on every update and delete; omit it on create with makeDefault=false. Start at 0, increment exactly 1 only when the pointer value changes, and reject a stale expected revision so the caller must refresh before resubmitting. If a command would change the pointer when the current revision is Number.MAX_SAFE_INTEGER, reject without writing rather than wrapping. The shared parser validates field presence and shape, and the command payload digest includes it. The accepted local physical candidate places the value in f09_owner_controls.defaultPointerRevision; server-side atomic comparison remains unverified.",
       "preconditionScope": {
         "createMakeDefaultTrue": true,
         "createMakeDefaultFalse": false,
@@ -112,13 +155,13 @@
       "commandPreconditionType": "nonnegative JavaScript safe integer from 0 through Number.MAX_SAFE_INTEGER",
       "revisionExhaustionRule": "Reject without writing if a command would change the pointer while its current revision is Number.MAX_SAFE_INTEGER; never wrap.",
       "sharedContractStatus": "parser-enforced-and-included-in-command-payload-digest; server-side comparison and atomicity unproven",
-      "physicalRevisionField": null,
+      "physicalRevisionField": "f09_owner_controls.defaultPointerRevision",
       "atomicityVerified": false
     }
   ],
   "scope": [
-    "map F09 source-backed logical fields to an explicitly unselected physical representation",
-    "record the user-accepted logical storage topology candidate without selecting physical schema or SDK behavior",
+    "map F09 source-backed logical fields to a user-accepted local physical design baseline",
+    "record the user-accepted three-document topology and transaction-path candidate without claiming SDK or runtime proof",
     "record owner-scoped access requirements without inventing endpoint or SDK method names",
     "preserve the confirmed four-field detached task snapshot rule",
     "keep physical version source, default-pointer conflict detection/atomicity, deletion/cleanup, retention, and physical access decisions unresolved"
@@ -154,18 +197,18 @@
     },
     {
       "path": "https://docs.cloudbase.net/database/transaction",
-      "reference": "Official transaction scope and supported operations reviewed 2026-11-10; general platform capability only"
+      "reference": "Official transaction scope and supported operations reviewed 2026-11-13; general platform capability only"
     },
     {
       "path": "https://docs.cloudbase.net/database/data-index",
-      "reference": "Official index types and unique-index missing-value behavior reviewed 2026-11-10; not evidence that any F09 index exists"
+      "reference": "Official index types and unique-index missing-value behavior reviewed 2026-11-13; not evidence that any F09 index exists"
     }
   ],
   "logicalOwner": {
     "module": "私人工具",
     "task": "SP14",
     "rule": "地址簿仅供本人管理；逻辑 Owner 为服务端解析的已认证账号主体，具体账号主键与平台身份映射待 SP09 定义；地址簿字段没有公开视图。任务选用后只向当前合法履约当事人提供所需快照。",
-    "physicalOwnerField": null,
+    "physicalOwnerField": "accountId (local design candidate; trusted source deferred to SP09)",
     "trustedIdentitySource": null,
     "serverEnforcementStatus": "required-but-unproven"
   },
@@ -174,41 +217,41 @@
       "logicalName": "contact",
       "requirement": "必填；去首尾空白后 1–20 个 Unicode 码点",
       "currentSharedContract": "validatePrivateAddressBookText('contact', input)",
-      "physicalFieldName": null,
-      "physicalType": null,
+      "physicalFieldName": "contact",
+      "physicalType": "string",
       "additionalRule": null
     },
     {
       "logicalName": "phone",
       "requirement": "必填；11 位 ASCII 数字",
       "currentSharedContract": "validatePrivateAddressBookPhone(input)",
-      "physicalFieldName": null,
-      "physicalType": null,
+      "physicalFieldName": "phone",
+      "physicalType": "string",
       "additionalRule": "号码控制权及联系同意不由该形状校验证明"
     },
     {
       "logicalName": "community",
       "requirement": "必填；去首尾空白后非空；PRD 未给最大长度或允许值目录",
       "currentSharedContract": "validatePrivateAddressBookText('community', input)",
-      "physicalFieldName": null,
-      "physicalType": null,
+      "physicalFieldName": "community",
+      "physicalType": "string",
       "additionalRule": "不在本映射中推导村/社区名称目录或归属关系"
     },
     {
       "logicalName": "detailAddress",
       "requirement": "必填；去首尾空白后 1–200 个 Unicode 码点",
       "currentSharedContract": "validatePrivateAddressBookText('detailAddress', input)",
-      "physicalFieldName": null,
-      "physicalType": null,
+      "physicalFieldName": "detailAddress",
+      "physicalType": "string",
       "additionalRule": null
     },
     {
       "logicalName": "remark",
       "requirement": "选填；0–100 个 Unicode 码点；shared draft parser 将缺省备注规范为空字符串",
       "currentSharedContract": "validatePrivateAddressBookText('remark', input)",
-      "physicalFieldName": null,
-      "physicalType": null,
-      "additionalRule": "数据库中存空字符串、缺省字段或其它表示方式未决定"
+      "physicalFieldName": "remark",
+      "physicalType": "string",
+      "additionalRule": "Local design candidate stores a string; shared parser normalizes an omitted remark to the empty string. Target runtime not verified."
     }
   ],
   "logicalOperations": [
@@ -261,25 +304,25 @@
   "commandSemantics": {
     "addressId": {
       "logicalRule": "update/delete 指向一个非空字符串地址标识；shared 摘要保留其原始字符串",
-      "physicalIdMapping": null
+      "physicalIdMapping": "Address-entry document _id candidate; opaque ID generated server-side and reused across transaction callback retries. CloudBase acceptance unverified."
     },
     "expectedVersion": {
       "logicalRule": "update/delete 命令要求大于等于 1 的安全整数，并与当前持久版本精确比较；新地址版本为 1，每次成功提交的 update 命令递增 1；delete 在删除前核对 expectedVersion，不递增已删除记录",
-      "persistedFieldName": null,
+      "persistedFieldName": "version",
       "initialValue": 1,
       "incrementRule": "Each successfully committed update command increments the persisted address version by exactly 1.",
       "deleteRule": "Compare expectedVersion with the current persisted version before deletion; do not increment the deleted record.",
-      "trustedReadPath": null
+      "trustedReadPath": "Within the transaction, read f09_address_entries.doc(addressId), then compare accountId and version; owner identity source remains SP09-dependent and runtime-unverified."
     },
     "makeDefault": {
       "logicalRule": "用户已选择 owner 级单指针候选；其逻辑值为 null 或一个默认地址 ID。该选择不等同于已验证的数据库约束。",
       "persistedRepresentation": "owner-scoped single pointer candidate",
-      "physicalLocation": null,
+      "physicalLocation": "f09_owner_controls.defaultAddressId",
       "atomicityVerified": false
     },
     "operationKey": {
       "logicalRule": "由现有共享命令/幂等合同处理；本映射不决定物理幂等记录与地址写入的事务接线",
-      "physicalIntegration": null
+      "physicalIntegration": "f09_command_idempotency document in the same transaction as address/control writes; runtime uniqueness and replay remain unverified."
     }
   },
   "taskSnapshot": {
@@ -291,19 +334,36 @@
     "physicalStorageAndAccessPolicy": null
   },
   "physicalDesign": {
-    "collectionNames": [],
-    "physicalFieldNames": [],
-    "physicalTypes": [],
-    "indexes": [],
-    "securityRules": null,
-    "transactionSchedule": null,
-    "idempotencyIntegration": null
+    "collectionNames": ["f09_address_entries", "f09_owner_controls", "f09_command_idempotency"],
+    "physicalFieldNames": [
+      "f09_address_entries: _id, accountId, version, contact, phone, community, detailAddress, remark",
+      "f09_owner_controls: _id, accountId, defaultAddressId, defaultPointerRevision, writeFenceId",
+      "f09_command_idempotency: _id, payloadDigest, originalResult"
+    ],
+    "physicalTypes": [
+      "IDs and accountId: string; version/defaultPointerRevision: safe-integer number; address text fields: string; defaultAddressId: string|null; writeFenceId: opaque string; payloadDigest: 64-character lowercase hex; originalResult: validated CommandResult object."
+    ],
+    "indexes": [
+      {
+        "collection": "f09_address_entries",
+        "fields": ["accountId"],
+        "purpose": "Owner-scoped address list outside transactions",
+        "status": "local candidate; target-environment existence and query plan unverified"
+      }
+    ],
+    "securityRules": "Not selected or tested; server handlers must enforce authenticated accountId ownership for every read/write. No client direct access is implied.",
+    "transactionSchedule": [
+      "In one server Node SDK transaction: claim/read idempotency document; read owner control document; for update/delete read target address document and verify accountId/version; apply shared plan; write address and owner control fence/pointer; save validated original result.",
+      "Every F09 address mutation writes writeFenceId on the owner control document; pointer revision increments only when defaultAddressId changes.",
+      "Address listing uses an owner-accountId query outside the transaction; transaction callbacks use direct doc reads only."
+    ],
+    "idempotencyIntegration": "Use existing versioned deterministic ID candidate and save payloadDigest plus originalResult in the same transaction; add conflict mapping, SDK behavior, callback termination, and unknown-result recovery remain unverified."
   },
   "unresolved": [
     {
-      "id": "collection-and-physical-field-layout",
-      "question": "地址簿记录与默认指针放在哪些物理对象中，各字段使用何种字段名和类型？",
-      "reason": "PRD 和 shared 只定义逻辑字段/规则；SP08 物理对象映射尚未完成。"
+      "id": "physical-schema-runtime-verification",
+      "question": "目标 Node SDK/CloudBase 运行时是否接受三类候选文档 ID、字段和事务读写路径，并满足本地合同？",
+      "reason": "三类文档结构已获用户接受为本地设计基线；目标 SDK/线上 schema 未部署或验证，仍不得标为物理运行通过。"
     },
     {
       "id": "owner-identity-and-access-enforcement",
@@ -313,17 +373,17 @@
     {
       "id": "query-paths-and-indexes",
       "question": "所有者地址簿读取、按地址 ID 的归属核验及默认解析分别使用什么 SDK 路径和索引？",
-      "reason": "查询形态、索引字段及目标环境中的索引均未选定或验证。"
+      "reason": "Owner 查询已列 accountId 单字段索引候选；目标环境索引、实际查询/分页/排序路径仍未验证。"
     },
     {
       "id": "persisted-version-source-and-transition",
       "question": "持久版本字段放在哪里，以及当前版本如何通过可信 owner-scoped 读取并原子比较/更新？",
-      "reason": "版本生命周期已由用户确认，但物理字段、可信读取路径及原子条件写仍未选定或证明。"
+      "reason": "候选持久字段为 address entry.version；可信 Owner 读取、服务端比较、原子条件写和目标运行时仍未证明。"
     },
     {
       "id": "default-pointer-uniqueness-and-concurrency",
       "question": "Owner 级单指针候选实际放在哪里，如何检测并发设置冲突，并原子地维持它与地址记录一致？",
-      "reason": "冲突者刷新后重试及逻辑修订号前置条件已确认；命令字段名/形状已在 shared parser 与摘要合同中实现，物理存储位置、服务端冲突检测及原子机制仍未选择或证明。"
+      "reason": "候选位置为 owner control.defaultAddressId/defaultPointerRevision，并以 writeFenceId 使同一Owner的地址变更相交；冲突检测、事务写锁和原子机制仍未运行时证明。"
     },
     {
       "id": "delete-cleanup-and-snapshot-retention",
@@ -348,7 +408,7 @@
     {
       "id": "transaction-and-idempotency-integration",
       "question": "地址记录、默认指针、版本、幂等声明和原结果需要哪些共同原子边界及未知结果恢复？",
-      "reason": "各 TX/BA 事务读写集、CloudBase 运行时证据和同请求恢复仍未完成。"
+      "reason": "F09 候选事务顺序已列出；TX/BI 通用映射、CloudBase 运行时证据、session终态和同请求恢复仍未完成。"
     }
   ],
   "validationPlan": [
@@ -360,7 +420,7 @@
   ],
   "reuseDecision": {
     "project": "复用 F09 shared 字段/命令/快照合同、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；这些来源不提供物理 schema，因此本交付不创建新的 SDK/API 抽象。",
-    "platform": "沿用已核对的 CloudBase 官方事务与索引能力说明，仅用于标注平台边界；不据此选具体集合、索引或并发实现。",
+    "platform": "沿用已核对的 CloudBase 官方事务与索引能力说明，形成用户接受的本地三类文档、accountId列表索引及写栅栏候选；不宣称目标资源、SDK接线或并发语义已实测。",
     "thirdParty": "没有需要新增或适配的第三方依赖；当前是来源映射文档与结构回归检查。"
   }
 }

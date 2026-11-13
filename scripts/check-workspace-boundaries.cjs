@@ -104,14 +104,22 @@ function checkWorkspaceShape() {
 
   const cloudManifest = readJson('apps/cloud-functions/package.json');
   if (Object.keys(cloudManifest.scripts ?? {}).some((name) => /deploy|publish/i.test(name))) {
-    problems.push('cloud workspace must not expose a deploy/publish script in SP07');
+    problems.push('cloud workspace must not expose a deploy/publish script');
   }
   const cloudDependencies = {
     ...cloudManifest.dependencies,
     ...cloudManifest.devDependencies,
   };
-  if (Object.keys(cloudDependencies).some((name) => /wx-server-sdk|cloudbase|tencentcloud/i.test(name))) {
-    problems.push('cloud workspace must not include a live cloud SDK in SP07');
+  const cloudSdkNames = Object.keys(cloudDependencies).filter((name) => /wx-server-sdk|cloudbase|tencentcloud/i.test(name));
+  const plan = readJson('docs/v1-executable-development-plan-20261027.json');
+  const taskStatuses = new Map((plan.tasks ?? []).map((task) => [task.id, task.status]));
+  const isSp08InProgress = taskStatuses.get('SP07') === 'complete' && taskStatuses.get('SP08') === 'in-progress';
+  const allowedLocalSdk = isSp08InProgress
+    && cloudSdkNames.length === 1
+    && cloudSdkNames[0] === '@cloudbase/node-sdk'
+    && cloudDependencies['@cloudbase/node-sdk'] === '3.18.7';
+  if (cloudSdkNames.length > 0 && !allowedLocalSdk) {
+    problems.push('cloud workspace SDKs are forbidden before SP08; during SP08 only the pinned local @cloudbase/node-sdk 3.18.7 is allowed');
   }
 
   const lockPath = path.join(projectRoot, 'package-lock.json');

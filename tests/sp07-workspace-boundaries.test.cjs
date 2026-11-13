@@ -36,6 +36,12 @@ function createFixture() {
     'apps/admin-web/vite.config.ts': 'export default {};\n',
     'apps/admin-web/src/index.tsx': "export const page = 'display only';\n",
     'apps/cloud-functions/package.json': JSON.stringify({}),
+    'docs/v1-executable-development-plan-20261027.json': JSON.stringify({
+      tasks: [
+        { id: 'SP07', status: 'complete' },
+        { id: 'SP08', status: 'planned' },
+      ],
+    }),
     'packages/shared/package.json': JSON.stringify({}),
     'packages/shared/src/index.ts': 'export const value = 1;\n',
   };
@@ -116,7 +122,47 @@ test('SP07 gate rejects cloud deploy entry points and live SDK dependencies', ()
     }));
     const result = runChecker(fixtureRoot);
     assert.notEqual(result.status, 0);
-    assert.match(`${result.stdout}${result.stderr}`, /cloud workspace.*deploy|live cloud SDK/i);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.ok(output.includes('cloud workspace must not expose a deploy/publish script'));
+    assert.ok(output.includes('cloud workspace SDKs are forbidden'));
+  });
+});
+
+test('SP08 local adapter gate allows only the pinned CloudBase SDK after SP08 starts', () => {
+  withFixture((fixtureRoot) => {
+    const plan = path.join(fixtureRoot, 'docs', 'v1-executable-development-plan-20261027.json');
+    fs.writeFileSync(plan, JSON.stringify({
+      tasks: [
+        { id: 'SP07', status: 'complete' },
+        { id: 'SP08', status: 'in-progress' },
+      ],
+    }));
+    const manifest = path.join(fixtureRoot, 'apps/cloud-functions/package.json');
+    fs.writeFileSync(manifest, JSON.stringify({ dependencies: { '@cloudbase/node-sdk': '3.18.7' } }));
+    const result = runChecker(fixtureRoot);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+  });
+});
+
+test('SP08 local adapter gate rejects unpinned or additional cloud SDKs', () => {
+  withFixture((fixtureRoot) => {
+    const plan = path.join(fixtureRoot, 'docs', 'v1-executable-development-plan-20261027.json');
+    fs.writeFileSync(plan, JSON.stringify({
+      tasks: [
+        { id: 'SP07', status: 'complete' },
+        { id: 'SP08', status: 'in-progress' },
+      ],
+    }));
+    const manifest = path.join(fixtureRoot, 'apps/cloud-functions/package.json');
+    fs.writeFileSync(manifest, JSON.stringify({
+      dependencies: {
+        '@cloudbase/node-sdk': '^3.18.7',
+        'wx-server-sdk': 'latest',
+      },
+    }));
+    const result = runChecker(fixtureRoot);
+    assert.notEqual(result.status, 0);
+    assert.match(`${result.stdout}${result.stderr}`, /cloud workspace SDKs are forbidden/i);
   });
 });
 
