@@ -447,12 +447,17 @@
       ]
     },
     "localAddressListAdapter": {
-      "status": "sdk-neutral-list-orchestration-and-injected-read-port-implemented-local-tests-only",
+      "status": "sdk-neutral-list-orchestration-plus-local-cloudbase-query-adapter-synthetic-tests-only",
       "sharedServicePath": "packages/shared/src/application/private-address-book-list-service.ts",
       "sharedPortPath": "packages/shared/src/contracts/private-address-book-list-store.ts",
       "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts",
       "testPath": "tests/sp08-f09-address-list-order.test.cjs",
       "sdkSerializationTestPath": "tests/sp08-f09-address-list-sdk-query-serialization.test.cjs",
+      "cloudBaseQueryAdapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts",
+      "cloudBaseQueryAdapterTestPath": "tests/sp08-f09-cloudbase-list-query-adapter.test.cjs",
+      "cloudBaseQueryMaxLimit": 1000,
+      "maxPageSizeForLookahead": 999,
+      "sharedPageSizeCapEnforced": false,
       "operations": [
         "Resolve accountId only from the injected trusted owner scope.",
         "Read and validate the Owner control document, then separately read and validate the pinned default entry on the first page.",
@@ -463,8 +468,9 @@
       "cloudCalls": false,
       "runtimeVerified": false,
       "limitations": [
-        "A local test verifies the candidate filter serialization and Query builder order/limit using the locked SDK; this does not prove server-side acceptance or returned-row semantics.",
-        "No CloudBase query has been executed; index wiring/hits, target environment query plan, and createdAt database representation remain unverified.",
+        "The local CloudBase Node adapter constructs the candidate filter and calls the query port; synthetic tests verify the call shape and response guard, not CloudBase server behavior.",
+        "The adapter rejects a query limit above 1000; because the service fetches pageSize + 1, pageSize must be at most 999 for this adapter. The SDK-neutral shared service does not yet enforce this provider-specific cap.",
+        "No real CloudBase query has been executed; server acceptance, index wiring/hits, target environment query plan, and createdAt database representation remain unverified.",
         "The default-pointer read and page query are not a shared snapshot; consistency under mutation between those reads is unverified.",
         "Synthetic local tests do not prove database authorization, owner isolation, pagination behavior, persistence, or product acceptance."
       ]
@@ -522,7 +528,7 @@
     {
       "id": "query-paths-and-indexes",
       "question": "所有者地址簿读取、按地址 ID 的归属核验及默认解析分别使用什么 SDK 路径和索引？",
-      "reason": "锁定 Node SDK 的本地 Query builder/序列化结构已有专项测试；具体 CloudBase 服务端接受性、Owner 过滤实际执行、索引接线/命中和目标环境执行计划均未验证。"
+      "reason": "锁定 Node SDK 的本地 Query builder/序列化结构与合成集合适配器调用形状已有专项测试；具体 CloudBase 服务端接受性、Owner 过滤实际执行、索引接线/命中和目标环境执行计划均未验证。"
     },
     {
       "id": "persisted-version-source-and-transition",
@@ -563,13 +569,14 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "运行 F09 锁定 Node SDK 的离线查询序列化专项测试；这只核对本地过滤条件、排序和 limit 编码，不发起数据库请求；服务端接受性、Owner 隔离、索引接线/命中、默认指针与列表页并发一致性仍显式未验证。",
+    "运行合成集合适配器专项测试，核对实际调用构造、查询参数/响应拒绝路径；测试不连接数据库。CloudBase 单次 limit 为 1000，pageSize + 1 要求 pageSize 不超过 999；shared 尚未统一执行该上限。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],
   "reuseDecision": {
-    "project": "复用 F09 shared 字段/命令/快照合同、精确物理文档 codec、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增 shared 列表编排和注入式读取 seam，不创建 CloudBase SDK 或查询 API 抽象。",
-    "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；锁定 SDK 的本地查询条件序列化与 Query builder 形状已验证，不宣称目标服务端接受、索引命中或并发语义已实测。",
-    "thirdParty": "复用锁定的 @cloudbase/node-sdk 3.18.7 / @cloudbase/database 1.4.3，无新增依赖；本地专项测试使用 no-network request stub，不调用 get()。"
+    "project": "复用 F09 shared 字段/命令/快照合同、精确物理文档 codec、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增 shared 列表编排、注入式读取 seam 和锁定 CloudBase Node SDK 列表查询适配器。",
+    "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；锁定 SDK 的本地查询条件序列化、Query builder 形状和合成集合适配器调用形状已验证，不宣称目标服务端接受、索引命中或并发语义已实测。",
+    "thirdParty": "复用锁定的 @cloudbase/node-sdk 3.18.7 / @cloudbase/database 1.4.3，无新增依赖；序列化测试不调用 get()，适配器测试只调用合成集合的 get()。"
   }
 }

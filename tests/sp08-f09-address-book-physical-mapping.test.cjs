@@ -193,14 +193,25 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   ]);
   const listOperation = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-list-address-entries');
   assert.equal(listOperation.interfaceName, 'SDK-neutral shared list service plus injected physical read port');
-  assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-and-injected-read-port-implemented-local-tests-only');
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-plus-local-cloudbase-query-adapter-synthetic-tests-only');
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.runtimeVerified, false);
   assert.equal(
     mapping.physicalDesign.localAddressListAdapter.sdkSerializationTestPath,
     'tests/sp08-f09-address-list-sdk-query-serialization.test.cjs',
   );
-  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /local test verifies.*server-side acceptance/i);
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryAdapterPath,
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-list-query.ts',
+  );
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryAdapterTestPath,
+    'tests/sp08-f09-cloudbase-list-query-adapter.test.cjs',
+  );
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryMaxLimit, 1000);
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.maxPageSizeForLookahead, 999);
+  assert.equal(mapping.physicalDesign.localAddressListAdapter.sharedPageSizeCapEnforced, false);
+  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /synthetic tests verify the call shape.*not CloudBase server behavior/i);
   assert.match(markdown, /sp08-f09-address-list-sdk-query-serialization\.test\.cjs/);
   assert.match(markdown, /不证明 CloudBase 服务端接受该组合/);
   assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
