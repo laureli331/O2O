@@ -141,6 +141,21 @@ async function readOwnerPointer<TTransaction extends object>(
   if (control === null || control._id !== ownerControlId || control.accountId !== accountId) {
     return { defaultAddressId: undefined, revision: undefined };
   }
+  if (control.defaultAddressId !== null) {
+    const pointerTargetStored = await dependencies.getDocument(
+      transaction,
+      ADDRESS_COLLECTION,
+      control.defaultAddressId,
+    );
+    const pointerTarget = parsePrivateAddressBookAddressDocument(pointerTargetStored);
+    if (
+      pointerTarget === null
+      || pointerTarget._id !== control.defaultAddressId
+      || pointerTarget.accountId !== accountId
+    ) {
+      return { defaultAddressId: undefined, revision: undefined };
+    }
+  }
   return {
     defaultAddressId: control.defaultAddressId,
     revision: control.defaultPointerRevision,

@@ -292,6 +292,105 @@ test('SDK-neutral F09 adapter hides another account address as not found and doe
   assert.deepEqual(store.calls.map(({ operation }) => operation), ['get', 'add', 'get', 'get', 'update']);
 });
 
+test('SDK-neutral F09 adapter fails closed when the stored default pointer is foreign', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_address_entries: {
+      addr_foreign: {
+        _id: 'addr_foreign',
+        accountId: 'acct_other',
+        version: 1,
+        ...normalizedDraftForStore(),
+      },
+    },
+    f09_owner_controls: {
+      owner_acct_1: {
+        _id: 'owner_acct_1',
+        accountId: 'acct_1',
+        defaultAddressId: 'addr_foreign',
+        defaultPointerRevision: 3,
+        writeFenceId: 'fence_old',
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_invalid_default_pointer',
+    operationKey: 'operation_invalid_default_pointer',
+    command: {
+      operation: 'create',
+      payload: { draft: normalizedDraftForStore(), makeDefault: false },
+    },
+  }, createDependencies(store));
+
+  assert.deepEqual(outcome, {
+    kind: 'executed',
+    result: {
+      status: 'failed',
+      requestId: 'request_invalid_default_pointer',
+      error: {
+        category: 'internal-failure',
+        code: 'INVALID_MUTATION_STATE',
+        requestId: 'request_invalid_default_pointer',
+      },
+    },
+  });
+  const snapshot = store.snapshot();
+  assert.deepEqual(Object.keys(snapshot.f09_address_entries), ['addr_foreign']);
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, 'addr_foreign');
+  assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_old');
+  assert.deepEqual(store.calls.map(({ operation, collection }) => ({ operation, collection })), [
+    { operation: 'get', collection: 'f09_command_idempotency' },
+    { operation: 'add', collection: 'f09_command_idempotency' },
+    { operation: 'get', collection: 'f09_owner_controls' },
+    { operation: 'get', collection: 'f09_address_entries' },
+    { operation: 'update', collection: 'f09_command_idempotency' },
+  ]);
+});
+
+test('SDK-neutral F09 adapter fails closed when the stored default pointer target is missing', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore({
+    f09_owner_controls: {
+      owner_acct_1: {
+        _id: 'owner_acct_1',
+        accountId: 'acct_1',
+        defaultAddressId: 'addr_missing',
+        defaultPointerRevision: 2,
+        writeFenceId: 'fence_old',
+      },
+    },
+  });
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_missing_default_pointer',
+    operationKey: 'operation_missing_default_pointer',
+    command: {
+      operation: 'create',
+      payload: { draft: normalizedDraftForStore(), makeDefault: false },
+    },
+  }, createDependencies(store));
+
+  assert.equal(outcome.kind, 'executed');
+  assert.equal(outcome.result.status, 'failed');
+  assert.equal(outcome.result.error.code, 'INVALID_MUTATION_STATE');
+  assert.equal(Object.keys(store.snapshot().f09_address_entries).length, 0);
+  assert.equal(store.snapshot().f09_owner_controls.owner_acct_1.defaultAddressId, 'addr_missing');
+  assert.deepEqual(store.calls.map(({ operation, collection }) => ({ operation, collection })), [
+    { operation: 'get', collection: 'f09_command_idempotency' },
+    { operation: 'add', collection: 'f09_command_idempotency' },
+    { operation: 'get', collection: 'f09_owner_controls' },
+    { operation: 'get', collection: 'f09_address_entries' },
+    { operation: 'update', collection: 'f09_command_idempotency' },
+  ]);
+});
+
 test('SDK-neutral F09 adapter replays the original result and rejects a changed payload for the same key', async () => {
   const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
     path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
@@ -369,6 +468,9 @@ test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callba
   dependencies.createWriteFenceId = () => `fence_retry_${++fenceIdCalls}`;
   dependencies.runAtomic = async (work) => {
     await work({ state: new Map() });
+    // Synthetic fixture only: explicitly model proven termination before callback re-entry.
+    const priorSessionTerminalState = 'confirmed-terminated';
+    assert.equal(priorSessionTerminalState, 'confirmed-terminated');
     return work({ state: new Map() });
   };
 

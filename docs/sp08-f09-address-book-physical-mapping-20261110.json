@@ -396,6 +396,7 @@
       "operations": [
         "Connect the shared F09 command service to injected transaction-scoped document operations.",
         "Map idempotency, Owner control, address ownership/version reads, mutation-plan writes, and minimum replay-result persistence to the accepted collections.",
+        "Validate a non-null Owner default pointer target in the same transaction; fail closed if the target is missing, malformed, or owned by another account.",
         "Generate the write fence once before entering the transaction callback; reuse it if the callback is re-entered.",
         "Propagate add/read/write errors without readback or adapter-managed retry."
       ],
@@ -403,6 +404,7 @@
       "cloudCalls": false,
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
+        "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
         "Concrete SDK binding, trusted account mapping, owner-control ID encoding, address-list query/index, unknown-result recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]

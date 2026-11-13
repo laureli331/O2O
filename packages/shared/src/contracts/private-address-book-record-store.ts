@@ -8,7 +8,11 @@ export type PrivateAddressBookPhysicalCollection =
 
 /** SDK-neutral transaction operations for the SP08 physical adapter seam. */
 export interface PrivateAddressBookPhysicalDocumentStore<TTransaction extends object> {
-  /** Must use one transaction/session; callback re-entry and all session outcomes belong to the implementation. */
+  /**
+   * Must use one transaction/session. The callback may be re-entered only after every
+   * prior session and SDK Promise has a proven terminal state; if termination is unknown,
+   * reject and do not invoke the callback again. Wrapper fulfillment alone is insufficient.
+   */
   runAtomic<TValue>(work: (transaction: TTransaction) => Promise<TValue>): Promise<TValue>;
   /** Returns null only for a confirmed missing record; errors must reject. */
   getDocument(

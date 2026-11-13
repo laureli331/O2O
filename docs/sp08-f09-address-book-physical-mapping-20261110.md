@@ -107,7 +107,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 已新增 `packages/shared/src/contracts/private-address-book-record-store.ts` 的事务存储 seam，以及 `apps/cloud-functions/src/adapters/private-address-book-command-store.ts` 适配器。适配器复用 shared 命令服务和 mutation planner，将幂等 claim/结果、Owner 控制记录、地址读取与 create/update/delete 映射到接受的三类集合；`accountId` 解析、Owner 控制文档 ID、地址 ID、write-fence token 和事务读写能力均通过依赖注入。
 
-纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。适配器传播存储错误，不自行重试或做事务后读回。**这些是本地编排测试，不是 CloudBase 原子性、冲突处理或 session 终态证据。**具体 SDK 绑定、可信身份来源、Owner ID 编码、列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
+纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。适配器传播存储错误，不自行重试或做事务后读回。**这些是本地编排测试，不是 CloudBase 原子性、冲突处理或 session 终态证据。**具体 SDK 绑定、可信身份来源、Owner ID 编码、列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
 
 ## 四字段任务快照
 
