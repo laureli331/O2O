@@ -8,6 +8,7 @@ import type {
   PrivateAddressBookPhysicalAdapterInput,
 } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
 import { createPrivateAddressBookAddressId } from './private-address-book-address-id';
+import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from './private-address-book-cloudbase-transaction-runner';
 import {
   createPrivateAddressBookAddressDocument,
   parsePrivateAddressBookAddressDocument,
@@ -154,7 +155,24 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
     },
   };
 
-  return executePrivateAddressBookCommand(input, ports);
+  try {
+    return await executePrivateAddressBookCommand(input, ports);
+  } catch (error) {
+    if (hasErrorCode(error, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN)) {
+      return {
+        kind: 'unknown',
+        result: { status: 'unknown', requestId: input.requestId },
+      };
+    }
+    throw error;
+  }
+}
+
+function hasErrorCode(input: unknown, expectedCode: string): boolean {
+  return typeof input === 'object'
+    && input !== null
+    && !Array.isArray(input)
+    && (input as Record<string, unknown>).code === expectedCode;
 }
 
 async function readOwnerPointer<TTransaction extends object>(

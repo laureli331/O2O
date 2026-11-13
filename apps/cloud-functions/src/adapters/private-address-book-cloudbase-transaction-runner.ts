@@ -11,8 +11,10 @@ export interface CloudBaseF09TransactionDatabase<TTransaction extends CloudBaseF
   startTransaction(): Promise<TTransaction>;
 }
 
+export const CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN = 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN';
+
 class CloudBaseF09TransactionOutcomeUnknownError extends Error {
-  readonly code = 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN';
+  readonly code = CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN;
   readonly causeValue: unknown;
 
   constructor(operation: 'start' | 'commit' | 'rollback', causeValue?: unknown) {

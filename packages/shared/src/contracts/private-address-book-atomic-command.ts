@@ -54,6 +54,7 @@ export interface PrivateAddressBookAtomicCommandPorts<TTransaction> {
 export type PrivateAddressBookAtomicCommandOutcome =
   | { readonly kind: 'executed'; readonly result: CommandResult<unknown> }
   | { readonly kind: 'replayed'; readonly result: CommandResult<unknown> }
+  | { readonly kind: 'unknown'; readonly result: Extract<CommandResult<unknown>, { readonly status: 'unknown' }> }
   | { readonly kind: 'rejected'; readonly reason: 'payload-mismatch' }
   | {
     readonly kind: 'invalid';

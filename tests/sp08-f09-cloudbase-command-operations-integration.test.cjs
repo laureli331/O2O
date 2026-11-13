@@ -38,11 +38,13 @@ function createSyntheticCloudBaseTransactionStore(seed = {}) {
     [collection, new Map(Object.entries(records).map(([id, record]) => [id, clone(record)]))]
   )));
   const calls = [];
+  const lifecycleCalls = [];
   let commitCount = 0;
   let rollbackCount = 0;
 
   return {
     calls,
+    lifecycleCalls,
     get commitCount() { return commitCount; },
     get rollbackCount() { return rollbackCount; },
     snapshot() {
@@ -128,13 +130,21 @@ function createTransactionFacade(store, lifecycle = {}) {
 function createManualSyntheticDatabase(store, options = {}) {
   return {
     async startTransaction() {
+      store.lifecycleCalls.push('start');
       const records = new Map(Object.entries(store.snapshot()).map(([name, documents]) => (
         [name, new Map(Object.entries(documents))]
       )));
       const facadeStore = { records, calls: store.calls, failSet: options.failSet === true };
       return createTransactionFacade(facadeStore, {
-        commit: () => store._commit(records),
-        rollback: () => store._rollback(),
+        commit: () => {
+          store.lifecycleCalls.push('commit');
+          store._commit(records);
+          if (options.commitOutcomeUnknown === true) throw new Error('synthetic commit response lost');
+        },
+        rollback: () => {
+          store.lifecycleCalls.push('rollback');
+          store._rollback();
+        },
       });
     },
   };
@@ -226,4 +236,48 @@ test('F09 transaction operation composition does not commit an error-shaped SDK 
   assert.equal(store.commitCount, 0);
   assert.equal(store.rollbackCount, 1);
   assert.deepEqual(store.snapshot(), {});
+});
+
+test('F09 command maps an ambiguous commit to unknown without querying, rolling back, or retrying', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-command-store.ts',
+  );
+  const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
+  );
+  const { createCloudBasePrivateAddressBookTransactionRunner } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
+  );
+  const store = createSyntheticCloudBaseTransactionStore();
+  const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(
+    createManualSyntheticDatabase(store, { commitOutcomeUnknown: true }),
+  );
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-a', requestId: 'request-create-ambiguous', operationKey: 'create-ambiguous',
+    command: {
+      operation: 'create', expectedDefaultPointerRevision: 0,
+      payload: { draft: { contact: '小林', phone: '13800138000', community: '莲花社区', detailAddress: '2栋301室', remark: '' }, makeDefault: true },
+    },
+  }, {
+    ...createCloudBasePrivateAddressBookTransactionOperations(),
+    runAtomic,
+    sha256Utf8Hex: (value) => createHash('sha256').update(value, 'utf8').digest('hex'),
+    createAddressId: () => 'addr-ambiguous', createAddressCreatedAtMs: () => 1_800_000_000_002,
+    createWriteFenceId: () => 'fence-ambiguous', resolveAccountId: () => 'acct-a',
+    deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
+  });
+
+  assert.deepEqual(outcome, {
+    kind: 'unknown',
+    result: { status: 'unknown', requestId: 'request-create-ambiguous' },
+  });
+  assert.deepEqual(store.lifecycleCalls, ['start', 'commit']);
+  assert.equal(store.rollbackCount, 0);
+  assert.equal(store.commitCount, 1);
+  assert.equal(store.snapshot().f09_address_entries['addr-ambiguous'].contact, '小林');
+  assert.equal(store.snapshot().f09_command_idempotency[
+    store.calls.find(({ method, collection }) => method === 'add' && collection === 'f09_command_idempotency').documentId
+  ].originalResult.status, 'succeeded');
+  assert.equal(store.calls.at(-1).method, 'update');
 });

@@ -532,7 +532,7 @@
         ]
       },
       "commandOperationsIntegrationTestPath": "tests/sp08-f09-cloudbase-command-operations-integration.test.cjs",
-      "commandOperationsIntegrationScope": "Composes transaction CRUD operations, the manual lifecycle runner, and the F09 physical command adapter on an in-memory transaction facade; success commits and a write-receipt failure rolls back. This proves local wiring only, not CloudBase atomicity or target-session outcomes.",
+      "commandOperationsIntegrationScope": "Composes transaction CRUD operations, the manual lifecycle runner, and the F09 physical command adapter on an in-memory transaction facade; success commits, a write-receipt failure rolls back, and a possibly committed command with a lost commit response returns unknown without readback or retry. This proves local wiring only, not CloudBase atomicity or target-session outcomes.",
       "transactionRunner": {
         "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts",
         "testPath": "tests/sp08-f09-cloudbase-transaction-runner.test.cjs",
@@ -550,7 +550,8 @@
           "Local tests and the pinned SDK request stub verify adapter control flow and SDK start/commit/abort call shapes only.",
           "The SDK transaction object's terminal marker is local SDK evidence, not independent observation of the server session.",
           "Network loss, server-side conflict termination, commit/rollback effects, atomicity, and target CloudBase behavior remain unverified."
-        ]
+        ],
+        "commandOutcomeMapping": "The physical command adapter maps only CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN to {kind: unknown, result: {status: unknown, requestId}}. It performs no query, readback, retry, or cleanup; query-original-request behavior remains unimplemented and externally gated."
       },
       "transactionRunnerSourceReview": {
         "sdkVersion": "@cloudbase/database@1.4.3",
@@ -582,7 +583,7 @@
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
         "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
-        "Trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
+        "Trusted account mapping, owner-control ID encoding, target index wiring, same-request unknown-result query/recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]
     }

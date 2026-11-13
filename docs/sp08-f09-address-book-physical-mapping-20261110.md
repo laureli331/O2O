@@ -131,7 +131,9 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts`，复用已有 `cloudbase-add-result.ts` 的单文档添加回执校验，并将 add/set/update/remove 映射为 shared 事务端口的 add/set/update/delete。整条 set 记录会先校验 `_id` 与目标一致，再从字段中剥离 `_id`；SDK 若以 fulfilled error-shaped result 返回、添加回执 ID 不匹配、set 未确认更新/目标 upsert、update/delete 数量不是 1，都会以稳定内部错误拒绝。CloudBase 官方[事务文档](https://docs.cloudbase.net/database/transaction)说明了事务内支持的文档操作；具体 SDK 调用和回执字段依据锁定 SDK 源码。合成测试及锁定 SDK 的本地请求桩验证调用/序列化；该 CRUD 适配器本身不实现事务生命周期，生命周期由独立 runner 注入；这些本地证据不能替代 A3-03 门禁。
 
-`tests/sp08-f09-cloudbase-command-operations-integration.test.cjs` 将事务 CRUD、手动事务 runner 和 F09 命令适配器组合在内存事务门面上，覆盖创建默认地址的读写顺序、结果持久化，以及写回执异常时经 runner 回滚并丢弃局部写入。它只证明本地组件接线与本地事务模拟，不证明 CloudBase 原子性。
+`tests/sp08-f09-cloudbase-command-operations-integration.test.cjs` 将事务 CRUD、手动事务 runner 和 F09 命令适配器组合在内存事务门面上，覆盖创建默认地址的读写顺序、结果持久化、写回执异常时经 runner 回滚并丢弃局部写入，以及模拟 commit 已落地但响应丢失后只返回 unknown 且不再读取/重试。它只证明本地组件接线与本地事务模拟，不证明 CloudBase 原子性。
+
+结果映射遵循既有 `CommandResult.status = unknown`：F09 CloudBase 物理命令适配器只把 runner 的稳定终态不明错误转换为 `{ kind: 'unknown', result: { status: 'unknown', requestId } }`。这不会宣称命令失败或成功，也不会查询原请求、重放、读回或清理；只完成未知结果的安全呈现。按 QI04/BA04 查询原请求的服务路径尚不存在，且仍须等待可证明的 session 终态与幂等记录一致性证据。
 
 另核对锁定 `@cloudbase/database@1.4.3` 的 `transaction/index.js`：`runTransaction` 成功路径 `await callback` 后 `await commit`，然后返回回调值；当捕获到 `DATABASE_TRANSACTION_CONFLICT` 且尚有次数时，源码递归创建并初始化新的 Transaction 再调用回调。该分支在开始下一次尝试前没有显式调用前一事务的 `rollback()`；本地请求桩观察到新 transactionId，但没有 abort 请求。失败尝试对应的服务端 session 是否已因冲突终止，公开文档/SDK 本地实现不足以证明，所以 F09 不使用该自动重试 wrapper。
 
@@ -139,7 +141,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 上述判断使用锁定 SDK 的可观察 Promise 终态、事务对象状态标记及回执形状作为本地适配器约束。**这不证明目标 CloudBase 对每种网络断连、服务端冲突或响应丢失都能提供相同终态保证**；目标环境 session 终态、提交/回滚效果、事务并发与服务端冲突行为仍未实测。A3-03 继续 HOLD。
 
-纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。事务 runner 本地测试验证一次回调、手动提交/回滚、不自动重试，以及终态不明时停止；SDK request stub 只验证锁定 SDK 的本地 start/commit/abort 请求。**这些是本地编排和 SDK 源码形状证据，不是 CloudBase 原子性、冲突处理或目标 session 终态证据。**可信身份来源、Owner ID 编码、目标列表索引与未知结果恢复仍未确定/未验证；A3-03 保持 HOLD。
+纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。事务 runner 本地测试验证一次回调、手动提交/回滚、不自动重试，以及终态不明时停止；SDK request stub 只验证锁定 SDK 的本地 start/commit/abort 请求。**这些是本地编排和 SDK 源码形状证据，不是 CloudBase 原子性、冲突处理或目标 session 终态证据。**可信身份来源、Owner ID 编码、目标列表索引与同请求结果查询/恢复仍未确定/未验证；A3-03 保持 HOLD。
 
 按当前源码逐个事务回调估算的**抽象存储端口调用数**如下，不含 `runAtomic` 事务控制操作、回调重入或 SDK 内部操作，也不是 CloudBase SDK 上界；F09 尚无单独数值预算：
 
