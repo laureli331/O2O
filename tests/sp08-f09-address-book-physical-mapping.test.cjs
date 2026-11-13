@@ -196,7 +196,13 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(mapping.physicalDesign.localAddressListAdapter.status, 'sdk-neutral-list-orchestration-and-injected-read-port-implemented-local-tests-only');
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.runtimeVerified, false);
-  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /query implementation.*accountId.*unverified/i);
+  assert.equal(
+    mapping.physicalDesign.localAddressListAdapter.sdkSerializationTestPath,
+    'tests/sp08-f09-address-list-sdk-query-serialization.test.cjs',
+  );
+  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /local test verifies.*server-side acceptance/i);
+  assert.match(markdown, /sp08-f09-address-list-sdk-query-serialization\.test\.cjs/);
+  assert.match(markdown, /不证明 CloudBase 服务端接受该组合/);
   assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
   assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
   assert.match(mapping.physicalDesign.idempotencyIntegration, /versioned deterministic ID candidate with add/);

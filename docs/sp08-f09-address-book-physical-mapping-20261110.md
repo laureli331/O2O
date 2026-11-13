@@ -109,9 +109,11 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 现有 `packages/shared/src/application/private-address-book-list-service.ts` 提供 shared 列表编排，`apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts` 提供本地物理文档映射。每页查询前读取 Owner 控制记录；续页修订不匹配时，在地址查询前返回 `stale-cursor`。查询端口接收可信解析出的 `accountId`、默认项排除 ID、键集边界和 `pageSize + 1` 上限。成功取得页面后再读控制记录复核修订号；变化时丢弃页面并返回 `stale-cursor`，第一页也适用，成功查询每页多一次控制记录读取。shared 服务还校验游标形状、返回条目的 ID/时间、严格顺序、重复与默认项泄漏，并生成下一页游标。物理适配器用现有精确 codec 校验控制文档及列表结果，拒绝格式错误或属于其它 Owner 的记录。
 
-这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。查询前后的修订号相同仅在存储读取一致且每次指针变化均递增修订号时，为该区间提供乐观复核；不能替代数据库快照或目标 CloudBase 一致性证据。代码仍没有具体 CloudBase 查询表达式、索引接线、SDK 游标能力或时间字段兼容性证据。合成测试只覆盖本地编排和拒绝路径，不构成数据库授权、隔离、分页稳定性、执行计划或产品验收证据。没有新增依赖。
+这里的“SDK 中立”只表示读取由注入端口承接：**端口实现必须自行保证查询始终按 `accountId` 过滤、按游标过滤并返回正确排序**。查询前后的修订号相同仅在存储读取一致且每次指针变化均递增修订号时，为该区间提供乐观复核；不能替代数据库快照或目标 CloudBase 一致性证据。
 
-复用调查：项目内没有 F09 列表查询合同或键集游标实现；复用现有 shared 合同、精确文档 codec、TypeScript 与 `node:test`。CloudBase 官方 Node SDK 资料及锁定版本 `@cloudbase/node-sdk@3.18.7` 的本地类型声明能确认 `where/orderBy/limit/skip/get`，未发现 `startAfter` 游标方法；因此不新增依赖，也不编造 SDK 游标调用，具体查询表达式保留未验证。索引字段只作为候选；本地代码测试不能证明运行时兼容或性能。
+新增 `tests/sp08-f09-address-list-sdk-query-serialization.test.cjs`，用锁定的 `@cloudbase/node-sdk@3.18.7` / `@cloudbase/database@1.4.3` 本地 Query builder 与 no-network request stub，核对首屏和续页过滤条件、`createdAt DESC, _id DESC` 与 `pageSize + 1`。续页游标 OR 的第二支将 `_id != defaultAddressId` 与 `_id < cursor.addressId` 编为同字段 `$and`；Unix 毫秒时间在 SDK EJSON 中编码为 `$numberLong`。测试不调用 `.get()`，不发起网络/数据库请求。它证明锁定本地 SDK 能构造并序列化候选请求形状，但不证明 CloudBase 服务端接受该组合、`$numberLong` 对应字段的存储/排序语义、索引命中、目标环境执行计划、授权隔离或并发一致性，也不构成产品验收证据。没有新增依赖。
+
+复用调查：项目内没有 F09 列表查询合同或键集游标实现；复用现有 shared 合同、精确文档 codec、锁定 CloudBase SDK、TypeScript 与 `node:test`，未新增第三方依赖。官方资料展示跨字段游标 OR 与复合排序/索引的一般模式；本地专项测试进一步核对锁定 Node SDK 的序列化表达及排序/limit builder 结果。未发现 `startAfter` 游标方法，因此采用显式键集过滤条件。候选查询字段与方向仍非目标环境索引或执行计划证据；服务端行为保留未验证。
 
 这一步没有选定 CloudBase SDK 接线，也没有改变 A3-03 HOLD。集合、索引、权限、事务 session 与 Promise 终态、并发、提交结果、未知结果恢复和实际数据留存仍未验证。
 
@@ -155,6 +157,6 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ## 验证方案与边界
 
-配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、具体 SDK 键集查询、索引存在性、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、codec/适配器专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
+配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询序列化形状、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、真实事务终态、冲突效果、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、codec/适配器专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
 
 这些检查验证本地来源映射、记录形状和纯函数行为，不验证数据库权限、目标环境 schema、事务、并发、数据保留实施或产品行为。本次未访问或修改 CloudBase，不创建资源、不修改权限或预算。SP08 仍为 `in-progress`，A3-03 仍为 `HOLD`，SP09 仍为 `planned`，产品验收未通过。
