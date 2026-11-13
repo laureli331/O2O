@@ -109,6 +109,7 @@ function createDependencies(store) {
     deleteDocument: store.deleteDocument,
     sha256Utf8Hex: (input) => createHash('sha256').update(input, 'utf8').digest('hex'),
     createAddressId: () => 'addr_test_1',
+    createAddressCreatedAtMs: () => 1_800_000_000_123,
     createWriteFenceId: () => 'fence_test_1',
     resolveAccountId: (trustedScope) => trustedScope === 'trusted:acct_1' ? 'acct_1' : '',
     deriveOwnerControlDocumentId: (accountId) => `owner_${accountId}`,
@@ -161,6 +162,7 @@ test('SDK-neutral F09 adapter creates address, default pointer and minimal idemp
     _id: 'addr_test_1',
     accountId: 'acct_1',
     version: 1,
+    createdAt: 1_800_000_000_123,
     contact: '小林',
     phone: '13800138000',
     community: '莲花社区',
@@ -191,6 +193,7 @@ test('SDK-neutral F09 adapter updates only an address owned by the resolved acco
         _id: 'addr_existing',
         accountId: 'acct_1',
         version: 2,
+        createdAt: 1_700_000_000_006,
         contact: '小林',
         phone: '13800138000',
         community: '莲花社区',
@@ -235,6 +238,7 @@ test('SDK-neutral F09 adapter updates only an address owned by the resolved acco
   const snapshot = store.snapshot();
   assert.equal(snapshot.f09_address_entries.addr_existing.version, 3);
   assert.equal(snapshot.f09_address_entries.addr_existing.contact, '小陈');
+  assert.equal(snapshot.f09_address_entries.addr_existing.createdAt, 1_700_000_000_006);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultAddressId, null);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.defaultPointerRevision, 5);
   assert.equal(snapshot.f09_owner_controls.owner_acct_1.writeFenceId, 'fence_test_1');
@@ -256,12 +260,14 @@ test('SDK-neutral F09 adapter keeps separate reads when updating a non-default a
         _id: 'addr_default',
         accountId: 'acct_1',
         version: 1,
+        createdAt: 1_700_000_000_000,
         ...normalizedDraftForStore(),
       },
       addr_edit: {
         _id: 'addr_edit',
         accountId: 'acct_1',
         version: 4,
+        createdAt: 1_700_000_000_001,
         ...normalizedDraftForStore(),
       },
     },
@@ -314,6 +320,7 @@ test('SDK-neutral F09 adapter hides another account address as not found and doe
         _id: 'addr_other',
         accountId: 'acct_other',
         version: 1,
+        createdAt: 1_700_000_000_002,
         ...normalizedDraftForStore(),
       },
     },
@@ -351,6 +358,7 @@ test('SDK-neutral F09 adapter hides another account address as not found and doe
     _id: 'addr_other',
     accountId: 'acct_other',
     version: 1,
+    createdAt: 1_700_000_000_002,
     ...normalizedDraftForStore(),
   });
   assert.deepEqual(store.calls.map(({ operation }) => operation), ['get', 'add', 'get', 'get', 'update']);
@@ -366,6 +374,7 @@ test('SDK-neutral F09 adapter fails closed when the stored default pointer is fo
         _id: 'addr_foreign',
         accountId: 'acct_other',
         version: 1,
+        createdAt: 1_700_000_000_003,
         ...normalizedDraftForStore(),
       },
     },
@@ -527,8 +536,10 @@ test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callba
   const store = createTransactionalStore();
   const dependencies = createDependencies(store);
   let createIdCalls = 0;
+  let createdAtCalls = 0;
   let fenceIdCalls = 0;
   dependencies.createAddressId = () => `addr_retry_${++createIdCalls}`;
+  dependencies.createAddressCreatedAtMs = () => { createdAtCalls += 1; return 1_800_000_000_124; };
   dependencies.createWriteFenceId = () => `fence_retry_${++fenceIdCalls}`;
   dependencies.runAtomic = async (work) => {
     await work({ state: new Map() });
@@ -552,9 +563,11 @@ test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callba
   const addressAdds = store.calls.filter((call) => call.operation === 'add' && call.collection === 'f09_address_entries');
   const ownerWrites = store.calls.filter((call) => call.operation === 'set' && call.collection === 'f09_owner_controls');
   assert.equal(createIdCalls, 1);
+  assert.equal(createdAtCalls, 1);
   assert.equal(fenceIdCalls, 1);
   assert.equal(addressAdds.length, 2);
   assert.deepEqual(addressAdds.map((call) => call.id), ['addr_retry_1', 'addr_retry_1']);
+  assert.deepEqual(addressAdds.map((call) => call.record.createdAt), [1_800_000_000_124, 1_800_000_000_124]);
   assert.deepEqual(ownerWrites.map((call) => call.record.writeFenceId), ['fence_retry_1', 'fence_retry_1']);
 });
 
@@ -568,12 +581,14 @@ test('SDK-neutral F09 adapter deletes only the target and clears its pointer wit
         _id: 'addr_default',
         accountId: 'acct_1',
         version: 2,
+        createdAt: 1_700_000_000_004,
         ...normalizedDraftForStore(),
       },
       addr_other: {
         _id: 'addr_other',
         accountId: 'acct_1',
         version: 1,
+        createdAt: 1_700_000_000_005,
         ...normalizedDraftForStore(),
       },
     },

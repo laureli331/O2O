@@ -10,7 +10,7 @@ import type {
   PrivateAddressBookOwnerControlDocument,
 } from '../../../../packages/shared/src/contracts/private-address-book-physical-documents';
 
-const ADDRESS_FIELDS = ['_id', 'accountId', 'version', 'contact', 'phone', 'community', 'detailAddress', 'remark'];
+const ADDRESS_FIELDS = ['_id', 'accountId', 'version', 'createdAt', 'contact', 'phone', 'community', 'detailAddress', 'remark'];
 const OWNER_CONTROL_FIELDS = ['_id', 'accountId', 'defaultAddressId', 'defaultPointerRevision', 'writeFenceId'];
 const IDEMPOTENCY_FIELDS = ['_id', 'payloadDigest', 'originalResult'];
 
@@ -20,12 +20,14 @@ export function createPrivateAddressBookAddressDocument(
   accountId: unknown,
   version: unknown,
   draftInput: unknown,
+  createdAt: unknown,
 ): PrivateAddressBookAddressDocument | null {
   if (!isNonblankString(addressId) || !isNonblankString(accountId)) return null;
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
+  if (typeof createdAt !== 'number' || !Number.isSafeInteger(createdAt) || createdAt < 0) return null;
   const draft = parsePrivateAddressBookEntryDraft(draftInput);
   if (!draft.ok) return null;
-  return { _id: addressId, accountId, version, ...draft.value };
+  return { _id: addressId, accountId, version, createdAt, ...draft.value };
 }
 
 /** Narrows an unknown stored address and rejects malformed or noncanonical state. */
@@ -35,12 +37,14 @@ export function parsePrivateAddressBookAddressDocument(
   if (!isRecord(input) || !hasExactKeys(input, ADDRESS_FIELDS)) return null;
   if (!isNonblankString(input._id) || !isNonblankString(input.accountId)) return null;
   if (typeof input.version !== 'number' || !Number.isSafeInteger(input.version) || input.version < 1) return null;
+  if (typeof input.createdAt !== 'number' || !Number.isSafeInteger(input.createdAt) || input.createdAt < 0) return null;
   const draft = parsePrivateAddressBookEntryDraft(readDraftFields(input));
   if (!draft.ok || !matchesDraft(input, draft.value)) return null;
   return {
     _id: input._id,
     accountId: input.accountId,
     version: input.version,
+    createdAt: input.createdAt,
     ...draft.value,
   };
 }

@@ -159,7 +159,7 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.match(mapping.logicalOwner.rule, /具体账号主键与平台身份映射待 SP09 定义/);
   assert.deepEqual(mapping.taskSnapshot.fields, ['contact', 'phone', 'community', 'detailAddress']);
   assert.equal(mapping.taskSnapshot.addressBookRemarkIncluded, false);
-  assert.ok(mapping.logicalOperations.every((accessPath) => (
+  assert.ok(mapping.logicalOperations.filter((accessPath) => accessPath.id !== 'owner-list-address-entries').every((accessPath) => (
     accessPath.interfaceName === null
     && accessPath.databaseMethod === null
     && accessPath.indexes.length === 0
@@ -186,7 +186,14 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'f09_command_idempotency',
   ]);
   assert.equal(mapping.physicalDesign.indexes[0].collection, 'f09_address_entries');
-  assert.deepEqual(mapping.physicalDesign.indexes[0].fields, ['accountId']);
+  assert.deepEqual(mapping.physicalDesign.indexes[0].fields, [
+    { field: 'accountId', direction: 'asc' },
+    { field: 'createdAt', direction: 'desc' },
+    { field: '_id', direction: 'desc' },
+  ]);
+  const listOperation = mapping.logicalOperations.find((accessPath) => accessPath.id === 'owner-list-address-entries');
+  assert.equal(listOperation.interfaceName, 'SDK-neutral pure ordering/cursor contract only');
+  assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
   assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
   assert.match(mapping.physicalDesign.idempotencyIntegration, /add conflict mapping.*remain unverified/);
   assert.equal(mapping.physicalDesign.localDocumentCodec.status, 'pure-shape-codec-implemented-cloud-and-transaction-unverified');
@@ -231,6 +238,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     '物理 schema 只作为本地设计基线记录，未创建 CloudBase 集合、字段或索引',
     '已接受的物理文档设计基线（2026-11-13）',
     'f09_address_entries',
+    'createdAt',
+    '当前默认地址单独置顶',
     'f09_owner_controls',
     'f09_command_idempotency',
     '`writeFenceId`',

@@ -16,6 +16,7 @@ export * from './money';
 export * from './merchant-post-fields';
 export * from './order-objection-fields';
 export * from './private-address-book';
+export * from './private-address-book-list';
 export * from './private-address-book-draft-digest';
 export * from './private-address-book-command-digest';
 export * from './private-address-book-mutation-plan';

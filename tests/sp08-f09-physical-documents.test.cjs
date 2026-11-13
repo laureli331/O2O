@@ -50,18 +50,23 @@ test('F09 address document encoder normalizes the accepted fields and version', 
     'acct_test_1',
     1,
     { ...normalizedDraft, contact: ' 小林 ' },
+    1_800_000_000_123,
   ), {
     _id: 'addr_test_1',
     accountId: 'acct_test_1',
     version: 1,
+    createdAt: 1_800_000_000_123,
     ...normalizedDraft,
   });
   for (const version of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
-    assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', version, normalizedDraft), null);
+    assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', version, normalizedDraft, 1_800_000_000_123), null);
   }
-  assert.equal(createPrivateAddressBookAddressDocument('', 'acct_test_1', 1, normalizedDraft), null);
-  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', ' ', 1, normalizedDraft), null);
-  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, { ...normalizedDraft, extra: true }), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, normalizedDraft, -1), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, normalizedDraft, 1.5), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, normalizedDraft, Number.MAX_SAFE_INTEGER + 1), null);
+  assert.equal(createPrivateAddressBookAddressDocument('', 'acct_test_1', 1, normalizedDraft, 1_800_000_000_123), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', ' ', 1, normalizedDraft, 1_800_000_000_123), null);
+  assert.equal(createPrivateAddressBookAddressDocument('addr_test_1', 'acct_test_1', 1, { ...normalizedDraft, extra: true }, 1_800_000_000_123), null);
 });
 
 test('F09 address document parser rejects malformed, noncanonical, and unexpected persisted fields', () => {
@@ -72,6 +77,7 @@ test('F09 address document parser rejects malformed, noncanonical, and unexpecte
     _id: 'addr_test_1',
     accountId: 'acct_test_1',
     version: 3,
+    createdAt: 1_800_000_000_123,
     ...normalizedDraft,
   };
 

@@ -17,6 +17,7 @@ import {
 const ADDRESS_COLLECTION = 'f09_address_entries' as const;
 const OWNER_CONTROL_COLLECTION = 'f09_owner_controls' as const;
 const IDEMPOTENCY_COLLECTION = 'f09_command_idempotency' as const;
+type ValidatedOwnerAddressRecord = PrivateAddressBookOwnerAddressRecord & { readonly createdAt: number };
 
 /**
  * Connects the existing shared F09 command service to an injected transaction store.
@@ -34,15 +35,18 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
   if (!isNonblankString(ownerControlId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
   const writeFenceId = dependencies.createWriteFenceId();
   if (!isNonblankString(writeFenceId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
+  let allocatedCreateAtMs: number | undefined;
+  const createdAtByTransaction = new WeakMap<TTransaction, Map<string, number>>();
   const pointerTargetByTransaction = new WeakMap<
     TTransaction,
-    { readonly addressId: string; readonly record: PrivateAddressBookOwnerAddressRecord | null }
+    { readonly addressId: string; readonly record: ValidatedOwnerAddressRecord | null }
   >();
 
   const ports: Omit<PrivateAddressBookCommandServicePorts<TTransaction>, 'applyCommand'> = {
     sha256Utf8Hex: dependencies.sha256Utf8Hex,
     createAddressId: dependencies.createAddressId,
     runAtomic: (work) => dependencies.runAtomic(async (transaction) => {
+      createdAtByTransaction.delete(transaction);
       pointerTargetByTransaction.delete(transaction);
       return work(transaction);
     }),
@@ -93,8 +97,15 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
     },
     readOwnerAddress: async (transaction, _scope, addressId) => {
       const pointerTarget = pointerTargetByTransaction.get(transaction);
-      if (pointerTarget?.addressId === addressId) return pointerTarget.record;
-      return readOwnedAddress(transaction, dependencies, accountId, addressId);
+      const record = pointerTarget?.addressId === addressId
+        ? pointerTarget.record
+        : await readOwnedAddress(transaction, dependencies, accountId, addressId);
+      if (record !== null) {
+        const addressTimes = createdAtByTransaction.get(transaction) ?? new Map<string, number>();
+        addressTimes.set(addressId, record.createdAt);
+        createdAtByTransaction.set(transaction, addressTimes);
+      }
+      return record;
     },
     applyMutationPlan: async (transaction, _scope, plan) => {
       const pointerId = plan.defaultPointer.defaultAddressId;
@@ -110,18 +121,26 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
       if (plan.address.kind === 'delete') {
         await dependencies.deleteDocument(transaction, ADDRESS_COLLECTION, plan.address.addressId);
       } else {
+        const createdAt = plan.address.kind === 'create'
+          ? allocatedCreateAtMs ??= dependencies.createAddressCreatedAtMs()
+          : createdAtByTransaction.get(transaction)?.get(plan.address.addressId);
+        if (createdAt === undefined) throw new Error('INVALID_F09_ADDRESS_STATE');
         const addressRecord = createPrivateAddressBookAddressDocument(
           plan.address.addressId,
           accountId,
           plan.address.version,
           plan.address.draft,
+          createdAt,
         );
         if (addressRecord === null) throw new Error('INVALID_F09_ADDRESS_STATE');
         if (plan.address.kind === 'create') {
           await dependencies.addDocument(transaction, ADDRESS_COLLECTION, addressRecord);
         } else {
-          const { _id, ...patch } = addressRecord;
-          await dependencies.updateDocument(transaction, ADDRESS_COLLECTION, _id, patch);
+          await dependencies.updateDocument(transaction, ADDRESS_COLLECTION, addressRecord._id, {
+            accountId: addressRecord.accountId,
+            version: addressRecord.version,
+            ...plan.address.draft,
+          });
         }
       }
 
@@ -203,6 +222,7 @@ function toOwnerAddress(address: NonNullable<ReturnType<typeof parsePrivateAddre
   return {
     addressId: address._id,
     version: address.version,
+    createdAt: address.createdAt,
     draft: {
       contact: address.contact,
       phone: address.phone,

@@ -7,6 +7,8 @@ export type PrivateAddressBookAddressDocument = Readonly<{
   _id: string;
   accountId: string;
   version: number;
+  /** Candidate server-created Unix epoch milliseconds; SDK/database representation is unverified. */
+  createdAt: number;
 }> & PrivateAddressBookEntryDraft;
 
 /** Owner-scoped control-record candidate for default-pointer state. */

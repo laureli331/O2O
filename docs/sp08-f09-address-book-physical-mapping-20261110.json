@@ -62,8 +62,9 @@
         {
           "name": "f09_address_entries",
           "role": "one document per address",
-          "fields": ["_id", "accountId", "version", "contact", "phone", "community", "detailAddress", "remark"],
-          "idRule": "Server-generated opaque addressId; actual platform acceptance remains unverified."
+          "fields": ["_id", "accountId", "version", "createdAt", "contact", "phone", "community", "detailAddress", "remark"],
+          "idRule": "Server-generated opaque addressId; actual platform acceptance remains unverified.",
+          "createdAt": "Candidate non-negative safe-integer Unix epoch milliseconds from an injected server clock; CloudBase runtime representation unverified."
         },
         {
           "name": "f09_owner_controls",
@@ -79,7 +80,18 @@
         }
       ],
       "ownerKey": "accountId is a logical field only; SP09 defines its concrete primary key and trusted platform mapping.",
-      "addressListIndexCandidate": ["accountId"],
+      "addressListIndexCandidate": [
+        { "field": "accountId", "direction": "asc" },
+        { "field": "createdAt", "direction": "desc" },
+        { "field": "_id", "direction": "desc" }
+      ],
+      "addressListOrdering": "Default address is pinned separately; other rows order by createdAt descending, then opaque addressId descending for stable ties.",
+      "addressListCursor": {
+        "fields": ["createdAt", "addressId"],
+        "comparison": "A row is after the cursor when createdAt is lower, or createdAt ties and addressId is lexicographically lower.",
+        "staleDefaultPointer": "Candidate behavior is to reject a continuation cursor when its captured default-pointer revision differs from the current revision; no server list adapter implements this yet.",
+        "sdkTranslationVerified": false
+      },
       "transactionPath": [
         "Claim or read the deterministic idempotency document inside the transaction; existing matching payload replays the original result, different payload rejects.",
         "Read the owner control document by doc(_id); initialize null default pointer and revision 0 in the same transaction when appropriate.",
@@ -157,12 +169,30 @@
       "sharedContractStatus": "parser-enforced-and-included-in-command-payload-digest; server-side comparison and atomicity unproven",
       "physicalRevisionField": "f09_owner_controls.defaultPointerRevision",
       "atomicityVerified": false
+    },
+    {
+      "id": "f09-address-list-order-and-cursor",
+      "status": "user-confirmed-local-candidate-runtime-unverified",
+      "decision": "Pin the current default address first. Order remaining entries by createdAt descending and opaque addressId descending as a stable tie-break, and paginate with a keyset cursor containing createdAt/addressId. Add createdAt to address documents and a compound index candidate accountId ASC, createdAt DESC, _id DESC. A continuation cursor captured under an older default-pointer revision should be rejected and refreshed.",
+      "userAcceptedOn": "2026-11-13",
+      "scope": "local logical and physical candidate only; no CloudBase resource, query implementation, or SDK behavior is approved or verified",
+      "createdAtRepresentation": "Candidate non-negative safe-integer Unix epoch milliseconds from injected server clock; target SDK/database representation unverified.",
+      "cursorFields": ["createdAt", "addressId"],
+      "cursorContextFields": ["defaultPointerRevision"],
+      "compoundIndexFields": [
+        { "field": "accountId", "direction": "asc" },
+        { "field": "createdAt", "direction": "desc" },
+        { "field": "_id", "direction": "desc" }
+      ],
+      "sdkCursorMethodVerified": false,
+      "cloudResourcesCreated": false
     }
   ],
   "scope": [
     "map F09 source-backed logical fields to a user-accepted local physical design baseline",
     "record the user-accepted three-document topology and transaction-path candidate without claiming SDK or runtime proof",
     "record owner-scoped access requirements without inventing endpoint or SDK method names",
+    "record the user-confirmed local address-list order/cursor candidate without claiming server query implementation",
     "preserve the confirmed four-field detached task snapshot rule",
     "keep physical version source, default-pointer conflict detection/atomicity, deletion/cleanup, retention, and physical access decisions unresolved"
   ],
@@ -182,6 +212,14 @@
     {
       "path": "packages/shared/src/contracts/private-address-book.ts",
       "reference": "PrivateAddressBookEntryDraft, PrivateAddressBookDefaultPointer, PrivateAddressBookTaskSnapshot, and field validators; these are logical contracts, not physical schema"
+    },
+    {
+      "path": "packages/shared/src/contracts/private-address-book-list.ts",
+      "reference": "Local pure candidate for default pinning, descending creation-time/address-ID ordering, and keyset cursor boundary; does not execute a query or prove owner scoping"
+    },
+    {
+      "path": "https://docs.cloudbase.net/en/api-reference/webv2/database",
+      "reference": "Official CloudBase query reference lists where/orderBy/limit/skip; this is general query capability documentation and does not prove keyset cursor support in the pinned server Node SDK."
     },
     {
       "path": "packages/shared/src/contracts/private-address-book-command-digest.ts",
@@ -274,6 +312,15 @@
       "indexes": []
     },
     {
+      "id": "owner-list-address-entries",
+      "operations": ["list-addresses"],
+      "accessRequirement": "按可信 Owner 过滤；默认地址独立置顶，其余按 createdAt DESC、_id DESC 键集分页；默认指针修订变化时拒绝旧续页游标。查询表达式与服务端执行未实现。",
+      "interfaceName": "SDK-neutral pure ordering/cursor contract only",
+      "databaseMethod": null,
+      "queryPredicate": "accountId equality plus lexicographic keyset boundary over createdAt and _id",
+      "indexes": ["candidate compound index: accountId ASC, createdAt DESC, _id DESC"]
+    },
+    {
       "id": "owner-read-entry-for-task-snapshot",
       "operations": ["select-for-task-snapshot"],
       "accessRequirement": "按可信所有者范围读取当前地址并生成快照；任务选址没有独立的版本比较要求",
@@ -336,19 +383,23 @@
   "physicalDesign": {
     "collectionNames": ["f09_address_entries", "f09_owner_controls", "f09_command_idempotency"],
     "physicalFieldNames": [
-      "f09_address_entries: _id, accountId, version, contact, phone, community, detailAddress, remark",
+      "f09_address_entries: _id, accountId, version, createdAt, contact, phone, community, detailAddress, remark",
       "f09_owner_controls: _id, accountId, defaultAddressId, defaultPointerRevision, writeFenceId",
       "f09_command_idempotency: _id, payloadDigest, originalResult"
     ],
     "physicalTypes": [
-      "IDs and accountId: string; version/defaultPointerRevision: safe-integer number; address text fields: string; defaultAddressId: string|null; writeFenceId: opaque string; payloadDigest: 64-character lowercase hex; originalResult: validated CommandResult object."
+      "IDs and accountId: string; version/defaultPointerRevision/createdAt: safe-integer number; createdAt is a candidate Unix epoch millisecond value; address text fields: string; defaultAddressId: string|null; writeFenceId: opaque string; payloadDigest: 64-character lowercase hex; originalResult: validated CommandResult object."
     ],
     "indexes": [
       {
         "collection": "f09_address_entries",
-        "fields": ["accountId"],
-        "purpose": "Owner-scoped address list outside transactions",
-        "status": "local candidate; target-environment existence and query plan unverified"
+        "fields": [
+          { "field": "accountId", "direction": "asc" },
+          { "field": "createdAt", "direction": "desc" },
+          { "field": "_id", "direction": "desc" }
+        ],
+        "purpose": "Candidate owner-scoped address list with deterministic descending creation-time order and keyset tie-break",
+        "status": "local candidate; exact SDK query, target-environment existence, and query plan unverified"
       }
     ],
     "securityRules": "Not selected or tested; server handlers must enforce authenticated accountId ownership for every read/write. No client direct access is implied.",
@@ -435,7 +486,7 @@
     {
       "id": "query-paths-and-indexes",
       "question": "所有者地址簿读取、按地址 ID 的归属核验及默认解析分别使用什么 SDK 路径和索引？",
-      "reason": "Owner 查询已列 accountId 单字段索引候选；目标环境索引、实际查询/分页/排序路径仍未验证。"
+      "reason": "Owner 查询已列 accountId ASC、createdAt DESC、_id DESC 复合索引候选；目标环境索引、实际 SDK 键集查询、分页/排序路径仍未验证。"
     },
     {
       "id": "persisted-version-source-and-transition",
@@ -475,14 +526,14 @@
   ],
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
-    "确认每个 access path 未命名具体接口、SDK 方法或索引。",
+    "确认每个 access path 区分地址列表纯排序/游标合同与尚未实现的具体 SDK 查询和索引。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"
   ],
   "reuseDecision": {
-    "project": "复用 F09 shared 字段/命令/快照合同、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；这些来源不提供物理 schema，因此本交付不创建新的 SDK/API 抽象。",
-    "platform": "沿用已核对的 CloudBase 官方事务与索引能力说明，形成用户接受的本地三类文档、accountId列表索引及写栅栏候选；不宣称目标资源、SDK接线或并发语义已实测。",
+    "project": "复用 F09 shared 字段/命令/快照合同、SP08 逻辑对象归属图、数据库能力映射及幂等候选记录；新增的 shared list helper 只规定纯排序/游标形状，不创建 CloudBase SDK 或查询 API 抽象。",
+    "platform": "沿用已核对的 CloudBase 官方事务、查询和索引能力说明，形成用户接受的本地三类文档、accountId/createdAt/_id 复合索引及写栅栏候选；不宣称目标资源、SDK键集查询接线或并发语义已实测。",
     "thirdParty": "没有需要新增或适配的第三方依赖；当前是来源映射文档与结构回归检查。"
   }
 }

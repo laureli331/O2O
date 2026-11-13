@@ -53,6 +53,8 @@ export interface PrivateAddressBookPhysicalAdapterDependencies<TTransaction exte
   extends PrivateAddressBookPhysicalDocumentStore<TTransaction> {
   readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
   readonly createAddressId: () => string;
+  /** Server clock candidate used only for address creation; value must be Unix epoch milliseconds. */
+  readonly createAddressCreatedAtMs: () => number;
   /** Called once per command, before the transaction callback can be re-entered. */
   readonly createWriteFenceId: () => string;
   /** Must map only a server-derived trusted scope; never read from command payload. */
