@@ -1,0 +1,191 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+const root = path.resolve(__dirname, '..');
+
+function loadTypeScriptModule(relativePath, cache = new Map()) {
+  const filePath = path.join(root, relativePath);
+  if (cache.has(filePath)) return cache.get(filePath).exports;
+  const source = require('node:fs').readFileSync(filePath, 'utf8');
+  const javascript = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: filePath,
+  }).outputText;
+  const loaded = { exports: {} };
+  cache.set(filePath, loaded);
+  new Function('exports', 'require', 'module', javascript)(loaded.exports, (specifier) => {
+    assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
+    const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
+    return loadTypeScriptModule(path.relative(root, target), cache);
+  }, loaded);
+  return loaded.exports;
+}
+
+function createTransaction(calls, options = {}) {
+  const transaction = {
+    aborted: false,
+    commited: false,
+    getTransactionId() { return 'synthetic-f09-session'; },
+    async commit() {
+      calls.push('commit');
+      if (options.commitError) throw options.commitError;
+      if (options.commitResult) return options.commitResult;
+      transaction.commited = true;
+      return { requestId: 'synthetic-commit' };
+    },
+    async rollback() {
+      calls.push('rollback');
+      if (options.rollbackError) throw options.rollbackError;
+      if (options.rollbackResult) return options.rollbackResult;
+      transaction.aborted = true;
+      return { requestId: 'synthetic-rollback' };
+    },
+  };
+  return transaction;
+}
+
+function loadRunner() {
+  return loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
+  ).createCloudBasePrivateAddressBookTransactionRunner;
+}
+
+test('F09 transaction runner commits one successful callback and returns its value', async () => {
+  const calls = [];
+  const transaction = createTransaction(calls);
+  const runAtomic = loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } });
+  const result = await runAtomic(async (active) => {
+    calls.push(`work:${active.getTransactionId()}`);
+    return { saved: true };
+  });
+
+  assert.deepEqual(result, { saved: true });
+  assert.deepEqual(calls, ['start', 'work:synthetic-f09-session', 'commit']);
+  assert.equal(transaction.commited, true);
+  assert.equal(transaction.aborted, false);
+});
+
+test('F09 transaction runner awaits rollback on callback rejection and never replays work', async () => {
+  const calls = [];
+  const transaction = createTransaction(calls);
+  const failure = new Error('synthetic write conflict');
+  const runAtomic = loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } });
+
+  await assert.rejects(runAtomic(async () => {
+    calls.push('work');
+    throw failure;
+  }), (error) => error === failure);
+
+  assert.deepEqual(calls, ['start', 'work', 'rollback']);
+  assert.equal(transaction.aborted, true);
+  assert.equal(transaction.commited, false);
+});
+
+test('F09 transaction runner treats rejected commit as unknown and does not rollback or read back', async () => {
+  const calls = [];
+  const transaction = createTransaction(calls, { commitError: new Error('commit response lost') });
+  const runAtomic = loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } });
+
+  await assert.rejects(runAtomic(async () => {
+    calls.push('work');
+    return 'candidate';
+  }), { code: 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN' });
+
+  assert.deepEqual(calls, ['start', 'work', 'commit']);
+  assert.equal(transaction.aborted, false);
+  assert.equal(transaction.commited, false);
+});
+
+test('F09 transaction runner stops after rollback outcome is unknown and does not retry or read back', async () => {
+  const calls = [];
+  const transaction = createTransaction(calls, { rollbackError: new Error('rollback response lost') });
+  const runAtomic = loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } });
+
+  await assert.rejects(runAtomic(async () => {
+    calls.push('work');
+    throw new Error('business callback failed');
+  }), { code: 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN' });
+
+  assert.deepEqual(calls, ['start', 'work', 'rollback']);
+  assert.equal(transaction.aborted, false);
+});
+
+test('F09 transaction runner rejects fulfilled but error-shaped or unconfirmed terminal results', async (context) => {
+  const cases = [
+    ['commit error-shaped result', { commitResult: { code: 'DATABASE_COMMIT_FAILED' } }, async () => 'value'],
+    ['commit without terminal state flag', { commitResult: { requestId: 'commit' } }, async (tx) => {
+      // The synthetic SDK resolves without setting its session terminal marker.
+      return tx;
+    }],
+    ['rollback error-shaped result', { rollbackResult: { code: 'DATABASE_ABORT_FAILED' } }, async () => {
+      throw new Error('callback failed');
+    }],
+  ];
+
+  for (const [name, options, work] of cases) {
+    await context.test(name, async () => {
+      const calls = [];
+      const transaction = createTransaction(calls, options);
+      const runAtomic = loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } });
+      await assert.rejects(runAtomic(work), { code: 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN' });
+      assert.equal(calls.filter((call) => call === 'work').length, 0);
+      assert.equal(calls.includes('start'), true);
+    });
+  }
+});
+
+test('F09 transaction runner uses the locked SDK manual start and commit APIs with a local request stub', async () => {
+  const manifest = JSON.parse(require('node:fs').readFileSync(path.join(root, 'apps/cloud-functions/package.json'), 'utf8'));
+  assert.equal(manifest.dependencies['@cloudbase/node-sdk'], '3.18.7');
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const calls = [];
+  requester.request = async ({ params }) => {
+    calls.push(params.action);
+    if (params.action === 'database.startTransaction') return { transactionId: 'offline-f09-runner' };
+    if (params.action === 'database.commitTransaction') return { requestId: 'offline-f09-commit' };
+    throw new Error(`unexpected SDK action: ${params.action}`);
+  };
+
+  try {
+    const database = cloudbaseSdk.init({ env: 'offline-f09-runner' }).database();
+    const runAtomic = loadRunner()(database);
+    const result = await runAtomic(async (transaction) => {
+      assert.equal(transaction.getTransactionId(), 'offline-f09-runner');
+      return 'committed';
+    });
+    assert.equal(result, 'committed');
+    assert.deepEqual(calls, ['database.startTransaction', 'database.commitTransaction']);
+  } finally {
+    requester.request = originalRequest;
+  }
+});
+
+test('F09 transaction runner awaits the locked SDK manual rollback API after callback failure', async () => {
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const calls = [];
+  requester.request = async ({ params }) => {
+    calls.push(params.action);
+    if (params.action === 'database.startTransaction') return { transactionId: 'offline-f09-rollback' };
+    if (params.action === 'database.abortTransaction') return { requestId: 'offline-f09-rollback-result' };
+    throw new Error(`unexpected SDK action: ${params.action}`);
+  };
+
+  try {
+    const database = cloudbaseSdk.init({ env: 'offline-f09-rollback' }).database();
+    const runAtomic = loadRunner()(database);
+    await assert.rejects(runAtomic(async () => {
+      throw new Error('synthetic callback error');
+    }), { message: 'synthetic callback error' });
+    assert.deepEqual(calls, ['database.startTransaction', 'database.abortTransaction']);
+  } finally {
+    requester.request = originalRequest;
+  }
+});

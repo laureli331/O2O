@@ -506,8 +506,9 @@
         "cloudCalls": false,
         "runtimeVerified": false,
         "limitations": [
-          "This reader does not call runTransaction or startTransaction and is not yet connected to a CloudBase transaction runner.",
-          "No evidence is provided for transaction callback retry behavior, session completion, commit/rollback outcomes, conflict termination, or target environment behavior."
+          "This reader does not call runTransaction or startTransaction; it receives the manually started transaction from its caller.",
+          "The reader remains transaction-scoped and does not own the lifecycle; the separate injected runner owns start, commit, and rollback.",
+          "No evidence is provided for target environment session completion, conflict termination, or database effects."
         ]
       },
       "transactionDocumentOperations": {
@@ -526,11 +527,30 @@
         "runAtomicImplemented": false,
         "runtimeVerified": false,
         "limitations": [
-          "The adapter does not start, commit, roll back, or retry a transaction.",
+          "This CRUD adapter does not own start, commit, rollback, or retry; runAtomic is injected from the separate lifecycle runner.",
           "The local request stub verifies locked SDK call/serialization shapes only; it does not prove CloudBase server effects, conflict behavior, session completion, or target environment behavior."
         ]
       },
       "commandOperationsIntegrationTestPath": "tests/sp08-f09-cloudbase-command-operations-integration.test.cjs",
+      "transactionRunner": {
+        "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts",
+        "testPath": "tests/sp08-f09-cloudbase-transaction-runner.test.cjs",
+        "strategy": "One manual startTransaction, one callback invocation, then explicit commit; callback failure awaits rollback. No automatic retry.",
+        "terminalEvidenceRequired": [
+          "the relevant SDK Promise resolves",
+          "the SDK transaction object's commited or aborted terminal marker is true",
+          "the fulfilled SDK response has no truthy error code"
+        ],
+        "unknownOutcomeBehavior": "Reject with CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN. Do not read back, clean up, retry, or issue a compensating rollback after an uncertain commit.",
+        "cloudCalls": false,
+        "runtimeVerified": false,
+        "userDecision": "manual start/commit/rollback; no automatic retry",
+        "limitations": [
+          "Local tests and the pinned SDK request stub verify adapter control flow and SDK start/commit/abort call shapes only.",
+          "The SDK transaction object's terminal marker is local SDK evidence, not independent observation of the server session.",
+          "Network loss, server-side conflict termination, commit/rollback effects, atomicity, and target CloudBase behavior remain unverified."
+        ]
+      },
       "transactionRunnerSourceReview": {
         "sdkVersion": "@cloudbase/database@1.4.3",
         "sourcePath": "node_modules/@cloudbase/database/dist/commonjs/transaction/index.js",
@@ -542,9 +562,9 @@
         ],
         "localEvidence": "locked SDK source inspection plus request-stub test; no CloudBase request",
         "priorSessionTerminalStateProven": false,
-        "runAtomicImplemented": false,
+        "runAtomicImplemented": true,
         "runtimeVerified": false,
-        "conclusion": "Do not infer the prior server session terminal state from wrapper fulfillment or a new transactionId; require direct terminal-state evidence before enabling F09 automatic retry or readback."
+        "conclusion": "Do not use runTransaction automatic retry. The local manual runner executes the callback once and requires the relevant SDK Promise, SDK terminal marker, and successful response shape before treating commit/rollback as complete; this does not prove target server session termination or effects. Unknown outcomes stop without readback, cleanup, or retry."
       },
       "estimatedPortCallsPerCallbackAttempt": [
         { "path": "existing-idempotency-replay-or-payload-mismatch", "count": 1 },
@@ -561,7 +581,7 @@
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
         "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
-        "Transaction lifecycle binding, trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
+        "Trusted account mapping, owner-control ID encoding, address-list query/index wiring, unknown-result recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]
     }

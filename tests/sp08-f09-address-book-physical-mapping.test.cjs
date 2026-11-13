@@ -264,8 +264,19 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'tests/sp08-f09-cloudbase-command-operations-integration.test.cjs',
   );
   assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.priorSessionTerminalStateProven, false);
-  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.runAtomicImplemented, false);
-  assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.conclusion, /Do not infer the prior server session terminal state/);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.runAtomicImplemented, true);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunner.runtimeVerified, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.transactionRunner.cloudCalls, false);
+  assert.equal(
+    mapping.physicalDesign.localCommandAdapter.transactionRunner.adapterPath,
+    'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
+  );
+  assert.equal(
+    mapping.physicalDesign.localCommandAdapter.transactionRunner.testPath,
+    'tests/sp08-f09-cloudbase-transaction-runner.test.cjs',
+  );
+  assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunner.strategy, /no automatic retry/i);
+  assert.match(mapping.physicalDesign.localCommandAdapter.transactionRunnerSourceReview.conclusion, /does not prove target server session termination or effects/);
   assert.deepEqual(
     mapping.physicalDesign.localCommandAdapter.estimatedPortCallsPerCallbackAttempt,
     [
