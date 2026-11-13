@@ -199,7 +199,11 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /query implementation.*accountId.*unverified/i);
   assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
   assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
-  assert.match(mapping.physicalDesign.idempotencyIntegration, /add conflict mapping.*remain unverified/);
+  assert.match(mapping.physicalDesign.idempotencyIntegration, /versioned deterministic ID candidate with add/);
+  assert.match(mapping.physicalDesign.idempotencyIntegration, /same transaction candidate as address\/control writes/);
+  assert.match(mapping.physicalDesign.idempotencyIntegration, /Duplicate conflict mapping.*remain unverified/);
+  assert.match(mapping.commandSemantics.operationKey.logicalRule, /physicalIntegration.*不代表目标运行时已验证/);
+  assert.match(mapping.commandSemantics.operationKey.physicalIntegration, /same transaction.*runtime uniqueness and replay remain unverified/i);
   assert.equal(mapping.physicalDesign.localDocumentCodec.status, 'pure-shape-codec-implemented-cloud-and-transaction-unverified');
   assert.equal(mapping.physicalDesign.localDocumentCodec.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localDocumentCodec.runtimeVerified, false);
@@ -246,6 +250,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     '当前默认地址单独置顶',
     'f09_owner_controls',
     'f09_command_idempotency',
+    '本地物理候选将确定性文档 ID + `add` 用于新建幂等声明',
+    '不证明目标环境唯一性、冲突错误映射、原子性或恢复语义',
     '`writeFenceId`',
     '本地纯文档 codec（无数据库调用）',
     'private-address-book-documents.ts',
@@ -274,6 +280,7 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   ]) {
     assert.ok(markdown.includes(marker), `Markdown missing scope marker: ${marker}`);
   }
+  assert.doesNotMatch(markdown, /本记录不把.*确定性文档 ID.*接入地址记录/);
   assert.ok(mapping.sources.some((source) => source.path === 'docs/prd.md'));
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-object-ownership-map-20261105.json'));
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-data-request-contract-progress-20261105.md'));

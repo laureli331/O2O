@@ -368,7 +368,7 @@
       "atomicityVerified": false
     },
     "operationKey": {
-      "logicalRule": "由现有共享命令/幂等合同处理；本映射不决定物理幂等记录与地址写入的事务接线",
+      "logicalRule": "operationKey 语义复用现有共享命令/幂等合同；F09 本地物理接线候选见 physicalIntegration，不代表目标运行时已验证。",
       "physicalIntegration": "f09_command_idempotency document in the same transaction as address/control writes; runtime uniqueness and replay remain unverified."
     }
   },
@@ -408,7 +408,7 @@
       "Every F09 address mutation writes writeFenceId on the owner control document; pointer revision increments only when defaultAddressId changes.",
       "Address listing uses an owner-accountId query outside the transaction; transaction callbacks use direct doc reads only."
     ],
-    "idempotencyIntegration": "Use existing versioned deterministic ID candidate and save payloadDigest plus originalResult in the same transaction; add conflict mapping, SDK behavior, callback termination, and unknown-result recovery remain unverified.",
+    "idempotencyIntegration": "For a new F09 claim, use the existing versioned deterministic ID candidate with add; save payloadDigest plus originalResult in the same transaction candidate as address/control writes. Duplicate conflict mapping, SDK behavior, transaction atomicity, callback termination, and unknown-result recovery remain unverified.",
     "localDocumentCodec": {
       "status": "pure-shape-codec-implemented-cloud-and-transaction-unverified",
       "sharedTypesPath": "packages/shared/src/contracts/private-address-book-physical-documents.ts",
