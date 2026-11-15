@@ -1043,8 +1043,28 @@
       "limit": "不执行持久读取/写入，不代表 TX01 或 BI01 完整实现。"
     },
     {
+      "path": "apps/cloud-functions/src/adapters/private-address-book-command-store.ts",
+      "scope": "F09 本地物理命令适配候选，连接 shared 命令服务与注入式事务存储，定义地址、Owner 控制和幂等候选集合。",
+      "limit": "依赖注入的身份解析、存储和事务能力；不提供部署入口，不证明目标环境授权、原子性、冲突或恢复行为，也不实现通用 TX01/BI01。"
+    },
+    {
+      "path": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts",
+      "scope": "F09 本地 CloudBase 文档事务 CRUD 适配器，绑定候选文档操作与回执检查。",
+      "limit": "本地 SDK 调用形状与合成测试不能证明目标 CloudBase 环境接受请求或产生预期副作用。"
+    },
+    {
+      "path": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts",
+      "scope": "F09 本地手动事务生命周期候选；单次回调，显式提交/回滚并拒绝不明终态后的读回或重试。",
+      "limit": "SDK Promise 与本地事务对象标记不证明服务端 session 终态；不得替代 A3-03 运行时门禁。"
+    },
+    {
+      "path": "packages/shared/src/contracts/private-address-book-physical-documents.ts",
+      "scope": "F09 地址、Owner 控制和幂等文档的本地候选字段类型。",
+      "limit": "类型定义不证明目标数据库 schema、索引、字段存储语义或部署状态。"
+    },
+    {
       "path": "apps/cloud-functions/README.md",
-      "scope": "说明 Cloud Function 工作区状态与无部署入口/SDK 的边界。",
+      "scope": "说明 Cloud Function 工作区状态、锁定 Node SDK 与无部署入口/环境连接的边界。",
       "limit": "文档声明不是运行时行为实证。"
     }
   ],

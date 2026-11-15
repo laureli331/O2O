@@ -46,9 +46,19 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
 
   const tx01 = mapping.transactions.find((entry) => entry.id === 'TX01');
   const bi01 = mapping.invariants.find((entry) => entry.id === 'BI01');
+  const f09Mapping = JSON.parse(fs.readFileSync(
+    path.join(root, 'docs', 'sp08-f09-address-book-physical-mapping-20261110.json'),
+    'utf8',
+  ));
   assert.match(tx01.limitation, /F09-specific.*does not map TX01/);
   assert.match(bi01.limitation, /F09-specific.*does not prove BI01/);
-  assert.match(markdown, /does not define physical collections, fields, indexes, SDK calls, or transaction read\/write sets/i);
+  assert.match(markdown, /F09 本地物理适配候选/);
+  assert.match(markdown, /不能视为已启用的业务数据库访问服务/);
+  assert.equal(f09Mapping.physicalDesignSelected, true);
+  assert.equal(f09Mapping.runtimeVerified, false);
+  assert.ok(mapping.localCodeEvidence.some((evidence) => (
+    evidence.path === 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'
+  )));
   assert.match(markdown, /^## 逻辑候选来源审阅/m);
   for (const entry of [...mapping.transactions, ...mapping.invariants]) {
     assert.match(markdown, new RegExp(`\\| ${entry.id} \\|`), `${entry.id} is absent from the readable index`);

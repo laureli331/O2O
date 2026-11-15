@@ -8,7 +8,7 @@
 
 本索引完整列出后端合同的 TX01–TX12 和 BI01–BI10，并保留各项原有合同文本及 `not-executed` 产品结果。它只用于追踪合同覆盖状态，不是数据库设计或实施记录。
 
-当前源码没有业务数据库访问层。已有的 F09 幂等构件是局部候选与纯逻辑辅助，不足以推导其他业务读写。F09 特定构件 does not define physical collections, fields, indexes, SDK calls, or transaction read/write sets。所有条目的 `physicalMappingStatus` 均为 `not-mapped`；物理读写集、约束均为空值。
+当前源码包含 F09 本地物理适配候选：地址、Owner 控制和幂等记录的候选集合/字段，以及注入式事务存储、CloudBase 文档操作适配器和手动事务 runner；详情见 [F09 物理映射记录](sp08-f09-address-book-physical-mapping-20261110.md)。这些组件没有部署入口或目标环境连接，依赖注入的账号解析与事务能力也未在云端验证，不能视为已启用的业务数据库访问服务。F09 候选不等于通用 TX01/BI01 的完整物理映射，更不能推导其它业务的读写集。故本索引中所有 TX/BI 条目的 `physicalMappingStatus` 仍为 `not-mapped`；物理读写集、约束均为空值，产品结果仍为 `not-executed`。
 
 本索引不选择物理集合、字段、索引或 SDK API，不推断事务读写集，也不提出云端试验步骤或调整验收预算。所有产品结果仍为 `not-executed`；产品验收未通过；没有操作 CloudBase。
 
