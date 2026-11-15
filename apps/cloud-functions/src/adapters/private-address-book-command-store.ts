@@ -11,6 +11,7 @@ import {
   createPrivateAddressBookAddressId,
   createPrivateAddressBookWriteFenceId,
 } from './private-address-book-address-id';
+import { createPrivateAddressBookOwnerControlDocumentId } from './private-address-book-owner-control-id';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from './private-address-book-cloudbase-transaction-runner';
 import {
   createPrivateAddressBookAddressDocument,
@@ -36,7 +37,8 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
   // trustedOwnerScope must already come from an authenticated server boundary; this adapter does not authenticate.
   const accountId = dependencies.resolveAccountId(input.trustedOwnerScope);
   if (!isNonblankString(accountId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
-  const ownerControlId = dependencies.deriveOwnerControlDocumentId(accountId);
+  const ownerControlId = (dependencies.deriveOwnerControlDocumentId
+    ?? createPrivateAddressBookOwnerControlDocumentId)(accountId);
   if (!isNonblankString(ownerControlId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
   const writeFenceId = (dependencies.createWriteFenceId ?? createPrivateAddressBookWriteFenceId)();
   if (!isNonblankString(writeFenceId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');

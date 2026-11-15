@@ -8,6 +8,7 @@ import {
   parsePrivateAddressBookAddressDocument,
   parsePrivateAddressBookOwnerControlDocument,
 } from './private-address-book-documents';
+import { createPrivateAddressBookOwnerControlDocumentId } from './private-address-book-owner-control-id';
 
 const ADDRESS_COLLECTION = 'f09_address_entries' as const;
 const OWNER_CONTROL_COLLECTION = 'f09_owner_controls' as const;
@@ -25,7 +26,8 @@ export async function listPrivateAddressBookWithPhysicalStore(
       maxPageSize: dependencies.maxPageSize,
       resolveAccountId: dependencies.resolveAccountId,
       readOwnerDefaultPointer: async (accountId) => {
-        const ownerControlId = dependencies.deriveOwnerControlDocumentId(accountId);
+        const ownerControlId = (dependencies.deriveOwnerControlDocumentId
+          ?? createPrivateAddressBookOwnerControlDocumentId)(accountId);
         if (!isNonblankString(ownerControlId)) throw new InvalidPhysicalListState();
         const stored = await dependencies.getDocument(OWNER_CONTROL_COLLECTION, ownerControlId);
         if (stored === null) return { defaultAddressId: null, revision: 0 };

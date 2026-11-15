@@ -60,8 +60,8 @@ export interface PrivateAddressBookPhysicalAdapterDependencies<TTransaction exte
   readonly createWriteFenceId?: () => string;
   /** Must map only a server-derived trusted scope; never read from command payload. */
   readonly resolveAccountId: (trustedOwnerScope: string) => string;
-  /** Must deterministically derive the owner control `_id`; concrete encoding remains an adapter decision. */
-  readonly deriveOwnerControlDocumentId: (accountId: string) => string;
+  /** Optional deterministic test override; the Node adapter supplies the accepted local candidate by default. */
+  readonly deriveOwnerControlDocumentId?: (accountId: string) => string;
 }
 
 export type PrivateAddressBookPhysicalAdapterInput = PrivateAddressBookCommandServiceInput;

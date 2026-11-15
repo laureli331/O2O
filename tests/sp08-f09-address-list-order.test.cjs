@@ -19,6 +19,7 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   const module = { exports: {} };
   cache.set(filePath, module);
   const localRequire = (specifier) => {
+    if (specifier === 'node:crypto') return require('node:crypto');
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
     return loadTypeScriptModule(path.relative(root, target), cache);
@@ -282,6 +283,36 @@ test('F09 SDK-neutral list adapter enforces owner mapping and maps physical docu
     {
       kind: 'query', accountId: 'acct-1', excludeAddressId: 'addr-default', after: null, limit: 2,
     },
+  ]);
+});
+
+test('F09 physical list adapter defaults to the shared owner-control ID candidate', async () => {
+  const { listPrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-address-list-store.ts',
+  );
+  const { createPrivateAddressBookOwnerControlDocumentId } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/private-address-book-owner-control-id.ts',
+  );
+  const accountId = 'acct-1';
+  const ownerControlId = createPrivateAddressBookOwnerControlDocumentId(accountId);
+  const reads = [];
+
+  const result = await listPrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct-1', cursor: null, pageSize: 1,
+  }, {
+    maxPageSize: 999,
+    resolveAccountId: () => accountId,
+    getDocument: async (collection, documentId) => {
+      reads.push({ collection, documentId });
+      return null;
+    },
+    queryOwnerAddressPage: async () => [],
+  });
+
+  assert.equal(result.kind, 'listed');
+  assert.deepEqual(reads, [
+    { collection: 'f09_owner_controls', documentId: ownerControlId },
+    { collection: 'f09_owner_controls', documentId: ownerControlId },
   ]);
 });
 

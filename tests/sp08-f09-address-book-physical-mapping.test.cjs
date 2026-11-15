@@ -70,6 +70,25 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'f09_command_idempotency',
   ]);
   assert.match(physicalLayout.ownerKey, /SP09/);
+  const ownerControlIdDecision = mapping.userDecisions.find((decision) => (
+    decision.id === 'f09-owner-control-document-id-candidate'
+  ));
+  assert.equal(ownerControlIdDecision.status, 'accepted-local-candidate-runtime-unverified');
+  assert.equal(ownerControlIdDecision.runtimeVerified, false);
+  assert.equal(ownerControlIdDecision.cloudMutationsPerformed, false);
+  assert.deepEqual(ownerControlIdDecision.testPaths, [
+    'tests/sp08-f09-physical-command-adapter.test.cjs',
+    'tests/sp08-f09-address-list-order.test.cjs',
+  ]);
+  const ownerControlCollection = physicalLayout.collections.find((collection) => (
+    collection.name === 'f09_owner_controls'
+  ));
+  assert.match(ownerControlCollection.idRule, /owner_v1_.*SHA-256.*73 ASCII characters/);
+  assert.match(ownerControlCollection.idRule, /SP09 still defines accountId/);
+  assert.equal(mapping.physicalDesign.ownerControlIdCandidate.prefix, 'owner_v1_');
+  assert.equal(mapping.physicalDesign.ownerControlIdCandidate.digest, 'lowercase SHA-256 hex');
+  assert.equal(mapping.physicalDesign.ownerControlIdCandidate.expectedAsciiLength, 73);
+  assert.equal(mapping.physicalDesign.ownerControlIdCandidate.runtimeVerified, false);
   assert.equal(physicalLayout.writeFenceId.runtimeConflictBehaviorVerified, false);
   const defaultPointerDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-owner-default-pointer'
@@ -83,6 +102,11 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   const ownerIdentityDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-owner-identity'
   ));
+  assert.equal(
+    (fs.readFileSync(path.join(root, 'docs', 'sp08-f09-address-book-physical-mapping-20261110.json'), 'utf8')
+      .match(/"ownerControlIdCandidate"\s*:/g) ?? []).length,
+    1,
+  );
   const defaultConcurrencyDecision = mapping.userDecisions.find((decision) => (
     decision.id === 'f09-default-concurrency-conflict'
   ));
@@ -348,7 +372,9 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'SDK 中立 F09 物理命令适配器（本地模拟）',
     'Node `crypto.randomUUID()` 默认生成器',
     '合成测试覆盖默认 UUID v4、注入生成失败时不进入事务，以及回调重入时只生成一次并复用',
-    'Owner 控制文档 ID 编码仍由注入依赖提供，尚未选定',
+    'Owner 控制文档 ID 本地候选（2026-11-15）',
+    '`F09 + NUL + owner-control + NUL + ${accountId}`',
+    '伪名 ID 不是匿名化结果',
     'private-address-book-command-store.ts',
     '已接受的逻辑存储拓扑候选（2026-11-11）',
     '用户接受候选 B 作为后续设计基线',

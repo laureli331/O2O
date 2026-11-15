@@ -21,6 +21,7 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   const loaded = { exports: {} };
   cache.set(filePath, loaded);
   const localRequire = (specifier) => {
+    if (specifier === 'node:crypto') return require(specifier);
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
     return loadTypeScriptModule(path.relative(root, target), cache);

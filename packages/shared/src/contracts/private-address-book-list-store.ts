@@ -14,7 +14,8 @@ export interface PrivateAddressBookListPhysicalStore {
   /** Storage limit advertised to shared pagination; one extra row is requested for lookahead. */
   readonly maxPageSize: number;
   readonly resolveAccountId: (trustedOwnerScope: string) => string;
-  readonly deriveOwnerControlDocumentId: (accountId: string) => string;
+  /** Optional deterministic test override; the Node adapter supplies the accepted local candidate by default. */
+  readonly deriveOwnerControlDocumentId?: (accountId: string) => string;
   readonly getDocument: (
     collection: PrivateAddressBookPhysicalCollection,
     documentId: string,

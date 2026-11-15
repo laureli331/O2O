@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "taskId": "SP08",
   "featureId": "F09",
-  "date": "2026-11-13",
+  "date": "2026-11-15",
   "title": "私人地址簿物理映射候选",
   "status": "physical-design-baseline-selected-runtime-unverified",
   "sourceCommit": "50b0f9183e445391a768a20e2dfd0b963a2f72b4",
@@ -11,6 +11,26 @@
   "physicalDesignSelected": true,
   "runtimeVerified": false,
   "userDecisions": [
+    {
+      "id": "f09-owner-control-document-id-candidate",
+      "status": "accepted-local-candidate-runtime-unverified",
+      "decision": "Derive the owner-control document ID as owner_v1_ followed by lowercase SHA-256 hex of the exact UTF-8 bytes of F09\\0owner-control\\0${accountId}.",
+      "decisionScope": "local deterministic ID candidate and adapter default only; SP09 accountId mapping, CloudBase acceptance, and runtime binding remain open",
+      "userAcceptedOn": "2026-11-15",
+      "implementationPath": "apps/cloud-functions/src/adapters/private-address-book-owner-control-id.ts",
+      "testPaths": [
+        "tests/sp08-f09-physical-command-adapter.test.cjs",
+        "tests/sp08-f09-address-list-order.test.cjs"
+      ],
+      "properties": [
+        "The prefix plus SHA-256 hex digest is exactly 73 ASCII characters.",
+        "The same exact nonblank accountId yields the same ID; different IDs are expected to yield different candidates subject to SHA-256 collision resistance, not mathematical uniqueness.",
+        "The accountId bytes are not trimmed or Unicode-normalized before hashing; blank-only values are rejected.",
+        "The digest is pseudonymous and is not anonymization or an authorization credential."
+      ],
+      "runtimeVerified": false,
+      "cloudMutationsPerformed": false
+    },
     {
       "id": "f09-logical-storage-topology-candidate",
       "status": "accepted-as-follow-up-design-baseline",
@@ -70,7 +90,7 @@
           "name": "f09_owner_controls",
           "role": "one control document per logical owner",
           "fields": ["_id", "accountId", "defaultAddressId", "defaultPointerRevision", "writeFenceId"],
-          "idRule": "Deterministic control document ID derived server-side from the logical accountId; concrete encoding remains to be fixed and tested."
+          "idRule": "Local default: owner_v1_ plus lowercase SHA-256 hex of the exact UTF-8 bytes of F09\\0owner-control\\0${accountId}; exactly 73 ASCII characters. Blank-only accountId is rejected; the input is otherwise hashed exactly without trimming or Unicode normalization. This pseudonymous stable ID is not anonymization or an authorization credential. SP09 still defines accountId; CloudBase target acceptance and deployed-runtime binding remain unverified."
         },
         {
           "name": "f09_command_idempotency",
@@ -398,6 +418,27 @@
   },
   "physicalDesign": {
     "collectionNames": ["f09_address_entries", "f09_owner_controls", "f09_command_idempotency"],
+    "ownerControlIdCandidate": {
+      "prefix": "owner_v1_",
+      "formula": "prefix + lowercase SHA-256 hex of the exact UTF-8 bytes of F09\\0owner-control\\0${accountId}",
+      "digest": "lowercase SHA-256 hex",
+      "expectedAsciiLength": 73,
+      "inputNormalization": "none; reject blank-only accountId and hash all other accountId strings exactly as supplied",
+      "pseudonymousNotAnonymized": true,
+      "authorizationCredential": false,
+      "implementationPath": "apps/cloud-functions/src/adapters/private-address-book-owner-control-id.ts",
+      "testPaths": [
+        "tests/sp08-f09-physical-command-adapter.test.cjs",
+        "tests/sp08-f09-address-list-order.test.cjs"
+      ],
+      "runtimeVerified": false,
+      "cloudMutationsPerformed": false,
+      "limitations": [
+        "SP09 still defines the concrete accountId primary key and trusted identity mapping.",
+        "CloudBase target acceptance and deployed function runtime binding remain unverified.",
+        "SHA-256 collision resistance is computational, not a mathematical uniqueness guarantee."
+      ]
+    },
     "physicalFieldNames": [
       "f09_address_entries: _id, accountId, version, createdAt, contact, phone, community, detailAddress, remark",
       "f09_owner_controls: _id, accountId, defaultAddressId, defaultPointerRevision, writeFenceId",
@@ -599,7 +640,7 @@
       "limitations": [
         "The in-memory transaction fixture verifies local orchestration only; it does not prove atomicity, conflict behavior, database operation semantics, or session/Promise terminal states.",
         "The callback re-entry test synthetically marks the prior session terminated before re-entry; it is not evidence of a real SDK session or Promise terminal state.",
-        "Trusted account mapping, owner-control ID encoding, target index wiring, same-request unknown-result query/recovery, and target-runtime behavior remain unresolved.",
+        "Trusted account mapping, CloudBase acceptance of the owner-control ID candidate, target index wiring, same-request unknown-result query/recovery, and target-runtime behavior remain unresolved.",
         "No product handler, deployment entrypoint, CloudBase resource, permission, or real personal-data path is enabled."
       ]
     }

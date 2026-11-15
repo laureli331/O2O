@@ -218,6 +218,52 @@ test('F09 physical adapter defaults to a UUID v4 address ID while preserving inj
   assert.ok(Object.hasOwn(store.snapshot().f09_address_entries, addressId));
 });
 
+test('F09 owner-control ID uses the versioned domain-separated SHA-256 candidate', () => {
+  const { createPrivateAddressBookOwnerControlDocumentId } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-owner-control-id.ts'),
+  );
+  const first = createPrivateAddressBookOwnerControlDocumentId('acct_1');
+
+  assert.equal(
+    first,
+    'owner_v1_4ea9d73c1315545d77a0c7a2f12b8e286972aee6d27c6bb9a09666c1a5153a5e',
+  );
+  assert.equal(first.length, 73);
+  assert.match(first, /^owner_v1_[0-9a-f]{64}$/);
+  assert.equal(createPrivateAddressBookOwnerControlDocumentId('acct_1'), first);
+  assert.notEqual(createPrivateAddressBookOwnerControlDocumentId('acct_2'), first);
+  assert.throws(() => createPrivateAddressBookOwnerControlDocumentId('  '), {
+    message: 'INVALID_F09_ACCOUNT_ID',
+  });
+});
+
+test('F09 physical command adapter defaults to the shared owner-control ID candidate', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const { createPrivateAddressBookOwnerControlDocumentId } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-owner-control-id.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  delete dependencies.deriveOwnerControlDocumentId;
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_owner_id_default',
+    operationKey: 'operation_owner_id_default',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  }, dependencies);
+
+  assert.equal(outcome.kind, 'executed');
+  const expectedId = createPrivateAddressBookOwnerControlDocumentId('acct_1');
+  assert.equal(store.snapshot().f09_owner_controls[expectedId]._id, expectedId);
+});
+
 test('F09 physical adapter defaults to a per-command UUID v4 write fence', async () => {
   const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
     path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
