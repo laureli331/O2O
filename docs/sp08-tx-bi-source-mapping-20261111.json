@@ -7,6 +7,34 @@
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
   "scope": "仅将后端架构合同 TX01-TX12 与 BI01-BI10 纳入覆盖索引，并补充来源可追溯的逻辑候选、责任卡、未决输入和验证门槛；不设计物理 schema、读写集、索引、SDK 调用或云端验证方案。",
+  "offlineCandidates": [
+    {
+      "id": "TX08-BI07-coupon-claim-deterministic-document-id",
+      "status": "user-selected-for-offline-candidate-review",
+      "selectedDirection": "领取记录文档 ID 由可信内部账号主键与稳定活动 ID 的组合确定",
+      "scope": "只讨论每个账号每个活动最多领取一次的寻址方向；不选集合名、字段名、ID编码/hash、索引、精确SDK调用或已验证读写集。",
+      "logicalClaimKey": ["SP09-defined-internal-account-id", "SP25-defined-stable-activity-id"],
+      "logicalClaimCandidate": "把领取/券记录放在可由逻辑组合键直接寻址的文档；服务端从可信身份取得账号主键，不接受客户端提供的主键或文档 ID 作为授权依据。",
+      "candidateAtomicBoundary": {
+        "claimReads": ["可信主体与当前活动事实", "组合键对应的已有领取记录", "本请求的幂等结果"],
+        "claimWrites": ["新增唯一领取/券记录", "扣减当前活动库存", "保存本请求幂等结果"],
+        "redemptionReads": ["可信商家归属", "当前券码映射及券版本/状态"],
+        "redemptionWrites": ["将该券从可用变为已核销并保存核销结果/幂等结果"]
+      },
+      "notPhysicalProof": "以上是候选逻辑边界，不是物理读写集；事务、库存竞争、同ID并发add、未知结果查询/重放和核销唯一性均未验证。",
+      "unresolved": [
+        "SP09 尚未定义并实现内部账号主键及可信映射；SP25 尚未定义稳定活动 ID 和券码寻址/映射规则。",
+        "确定性文档 ID 的版本化编码、字符/长度接受性与碰撞处理未确定；不能直接复用 F09 的请求幂等 ID，因为领取唯一键与每请求幂等键语义不同。",
+        "领取记录已存在但请求键不同的业务响应、请求超时后的原结果查询、库存文档竞争与事务冲突重试策略未定义或未验证。",
+        "活动有效性、商家经营资格、版本、剩余库存的可信来源，以及 E03 数据处理期限，仍需相应模块输入。"
+      ],
+      "officialSources": [
+        "https://docs.cloudbase.net/database/transaction",
+        "https://docs.cloudbase.net/database/data-index",
+        "https://docs.cloudbase.net/error-code/DATABASE_DUPLICATE_WRITE"
+      ]
+    }
+  ],
   "transactions": [
     {
       "id": "TX01",

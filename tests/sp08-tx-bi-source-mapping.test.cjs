@@ -15,6 +15,22 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
   assert.equal(mapping.logicalReviewStatus, 'candidate-source-traced-not-physically-mapped');
   assert.equal(mapping.productAcceptancePassed, false);
   assert.equal(mapping.cloudMutationsPerformed, false);
+  const couponCandidate = mapping.offlineCandidates.find((entry) => entry.id === 'TX08-BI07-coupon-claim-deterministic-document-id');
+  const tx08 = mapping.transactions.find((entry) => entry.id === 'TX08');
+  const bi07 = mapping.invariants.find((entry) => entry.id === 'BI07');
+  assert.ok(couponCandidate);
+  assert.equal(couponCandidate.status, 'user-selected-for-offline-candidate-review');
+  assert.equal(tx08.physicalMappingStatus, 'not-mapped');
+  assert.equal(tx08.physicalReadWriteSet, null);
+  assert.equal(tx08.productResult, 'not-executed');
+  assert.equal(bi07.physicalMappingStatus, 'not-mapped');
+  assert.equal(bi07.physicalConstraint, null);
+  assert.equal(bi07.productResult, 'not-executed');
+  assert.ok(couponCandidate.unresolved.some((input) => input.includes('SP09')));
+  assert.ok(couponCandidate.unresolved.some((input) => input.includes('SP25')));
+  assert.match(couponCandidate.notPhysicalProof, /未验证/);
+  assert.match(markdown, /TX08\/BI07 离线候选：账号＋活动确定性领取文档 ID/);
+  assert.match(markdown, /仍为 `not-mapped`/);
   assert.deepEqual(mapping.transactions.map((entry) => entry.id), contract.transactions.map((entry) => entry.id));
   assert.deepEqual(mapping.invariants.map((entry) => entry.id), contract.invariants.map((entry) => entry.id));
   assert.ok(mapping.transactions.every((entry) => (
