@@ -1309,7 +1309,7 @@ test('F06 cancellation and delivery dispute image count is an integer from zero 
   }
 });
 
-test('F09 default-address pointer models zero or one nonblank opaque address id', () => {
+test('F09 default-address pointer models zero or one ASCII-safe address id', () => {
   const { parsePrivateAddressBookDefaultPointer } = loadTypeScriptModule('contracts/private-address-book.ts');
 
   assert.deepEqual(parsePrivateAddressBookDefaultPointer({ defaultAddressId: null }), {
@@ -1324,9 +1324,9 @@ test('F09 default-address pointer models zero or one nonblank opaque address id'
     ok: true,
     value: { defaultAddressId: 'address-b' },
   });
-  assert.deepEqual(parsePrivateAddressBookDefaultPointer({ defaultAddressId: ' address-c ' }), {
+  assert.deepEqual(parsePrivateAddressBookDefaultPointer({ defaultAddressId: 'Address_09-a' }), {
     ok: true,
-    value: { defaultAddressId: ' address-c ' },
+    value: { defaultAddressId: 'Address_09-a' },
   });
 });
 
@@ -1344,7 +1344,7 @@ test('F09 default-address pointer rejects malformed, inherited, blank, or untrus
     ok: false,
     reason: { code: 'missing-field' },
   });
-  for (const defaultAddressId of ['', '  ', 1, false, undefined]) {
+  for (const defaultAddressId of ['', '  ', ' address-c ', '地址甲', 'address/a', 1, false, undefined]) {
     assert.deepEqual(parsePrivateAddressBookDefaultPointer({ defaultAddressId }), {
       ok: false,
       reason: { code: 'invalid-address-id' },
