@@ -254,7 +254,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(mapping.physicalDesign.localAddressListAdapter.cloudBaseQueryMaxLimit, 1000);
   assert.equal(mapping.physicalDesign.localAddressListAdapter.maxPageSizeForLookahead, 999);
   assert.match(mapping.physicalDesign.localAddressListAdapter.sharedPageSizeCapability, /maxPageSize.*before persistent reads/);
-  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /synthetic tests verify the call shape.*not CloudBase server behavior/i);
+  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /SDK serialization and synthetic tests verify this local call\/response shape.*not CloudBase server behavior/i);
+  assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /resolves accountId from the injected trusted owner scope.*accountId-scoped keyset filter.*not CloudBase server behavior/i);
   assert.match(markdown, /sp08-f09-address-list-sdk-query-serialization\.test\.cjs/);
   assert.match(markdown, /不证明 CloudBase 服务端接受该组合/);
   assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);

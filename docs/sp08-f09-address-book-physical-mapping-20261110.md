@@ -174,7 +174,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 - 集合名称 `f09_address_entries`、`f09_owner_controls`、`f09_command_idempotency` 及字段/类型仅是已接受的本地候选基线；线上资源未创建，schema 仍未在目标环境验证。
 - 地址 ID 已由 Node `crypto.randomUUID()` 默认生成，并符合 ASCII 安全字符候选；`writeFenceId` 已有同一生成器的每命令默认值，并通过合成测试检查生成失败不进入事务、回调重入复用。Owner 控制文档 ID 已选定本地默认候选：版本化、域分隔 SHA-256；`accountId` 主键与可信平台映射由 SP09 定义。以上不证明 CloudBase ID 接受性、冲突行为或事务原子性。
 - 逻辑 Owner 主体已确认；具体账号主键与平台身份映射待 SP09 定义。当前请求的可信身份上下文、物理 owner 字段、服务器端安全规则和各读取/写入的强制授权路径：未实现或未证明。
-- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排、注入式物理读取 seam、锁定 Node SDK 查询适配器和按 ID 单文档读取适配器已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。本地 SDK 序列化及合成集合/文档调用形状已测试；CloudBase 服务端接受性、时间字段表示、目标环境索引与执行计划仍未验证；适配器以外的存储端口是否完整执行 Owner 过滤、键集条件与排序也未证明。
+- 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排、注入式物理读取 seam、锁定 Node SDK 查询适配器和按 ID 单文档读取适配器已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。本地代码与测试已验证 trusted owner scope 到 `accountId` 的解析、Owner 控制/默认地址归属校验、查询中的 `accountId` 过滤与默认项排除、键集条件、降序排序和 `pageSize + 1`，以及返回行归属/顺序/游标边界校验。该证据只覆盖本地编排、合成集合和锁定 SDK 序列化形状；CloudBase 服务端接受性、时间字段实际存储与排序语义、目标环境索引和执行计划仍未验证。
 - 持久版本的本地字段候选为 `f09_address_entries.version`；用户已确认新建从 1 开始、每次成功更新递增 1、删除前核对 `expectedVersion`。可信 Owner 范围读取、服务端原子比较/写入及目标 CloudBase 验证仍未完成。
 - Owner 级单指针及 `expectedDefaultPointerRevision` 已由用户确认；本地候选将指针、修订号和 `writeFenceId` 放在 Owner 控制文档中。服务端冲突检测，以及并发设置/取消/删除时地址记录和指针如何原子一致仍未验证。
 - 删除地址时的物理清理、历史任务快照关联策略及访问撤回实现：未选择。逻辑触发已确认，但不能证明实际删除或访问撤权。

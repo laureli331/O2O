@@ -516,7 +516,7 @@
       "cloudCalls": false,
       "runtimeVerified": false,
       "limitations": [
-        "The local CloudBase Node adapter constructs the candidate filter and calls the query port; synthetic tests verify the call shape and response guard, not CloudBase server behavior.",
+        "The local path resolves accountId from the injected trusted owner scope, constructs the accountId-scoped keyset filter with pinned-default exclusion, applies the descending order and pageSize-plus-one limit, and validates returned ownership/order/cursor boundaries; SDK serialization and synthetic tests verify this local call/response shape, not CloudBase server behavior.",
         "The single-document reader follows the locked @cloudbase/database 1.4.3 non-transaction get() result shape and public query-data docs; synthetic tests do not verify the target environment or transaction-session response semantics.",
         "CloudBase advertises maxPageSize 999 because shared pagination fetches pageSize + 1 and CloudBase limit is capped at 1000; shared receives this as a storage capability and does not embed the CloudBase constant.",
         "No real CloudBase query has been executed; server acceptance, index wiring/hits, target environment query plan, and createdAt database representation remain unverified.",
