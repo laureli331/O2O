@@ -1068,11 +1068,14 @@ test('F04 errand attachment count accepts only the inclusive zero-to-nine count 
   const prd = fs.readFileSync(path.join(root, 'docs', 'prd.md'), 'utf8');
   const ownership = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'sp08-object-ownership-map-20261105.json'), 'utf8'));
   const f04 = ownership.fieldGroups.find((fieldGroup) => fieldGroup.prdFieldId === 'F04');
+  const attachmentDecision = ownership.unresolved.find((item) => item.id === 'errand-attachment-visibility');
 
   assert.match(prd, /\| F04 \|[^\n]*附件0—9/);
   assert.match(f04.snapshotRule, /附件发布前仅发布者可见，正式选定后仅发布者和已选服务者可见，未选申请候选不可见/);
   assert.match(f04.snapshotRule, /未结争议期间仅保留争议处理所需的双方访问/);
   assert.match(f04.snapshotRule, /任务结束且无未结争议后（如有争议则结案后）立即撤权/);
+  assert.match(attachmentDecision.impact, /shared 纯授权判定已实现并通过合成用例/);
+  assert.match(attachmentDecision.impact, /服务端身份解析、争议关联读取、授权\/撤权及上传\/读取路径仍未实现或验证/);
 
   for (const count of [0, 1, 9]) {
     assert.deepEqual(validateErrandAttachmentCount(count), {
@@ -2060,7 +2063,7 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   const publicRequestProjection = map.snapshots.find((snapshot) => snapshot.id === 'public-request-projection');
   assert.match(publicRequestProjection.rule, /F04附件发布前仅发布者可见；正式选定后仅发布者和已选服务者可见，未选候选不可见/);
   assert.doesNotMatch(publicRequestProjection.rule, /F04附件.*未定/);
-  assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /角色与访问生命周期规则已确认.*服务端授权\/撤权及上传\/读取路径仍未实现或验证.*待E03/);
+  assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /角色与访问生命周期规则已确认.*shared 纯授权判定已实现.*服务端身份解析.*授权\/撤权及上传\/读取路径仍未实现或验证.*待E03/);
   assert.ok(f11.conditionalView.some((view) => view.includes('仅相关申请/履约角色可见')));
   assert.ok(f11.publicView.some((view) => view.includes('不暴露具体时段/忙碌信息')));
   assert.match(f11.snapshotRule, /仅相关申请\/履约角色可见/);

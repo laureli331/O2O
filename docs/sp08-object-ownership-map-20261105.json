@@ -81,7 +81,7 @@
     { "id": "f11-schedule-related-roles-only", "date": "2026-11-11", "status": "confirmed", "selectedOption": "related-application-fulfillment-roles-only", "ownerTask": "SP08/SP14", "decision": "F11时段/忙碌信息仅相关申请/履约角色可见。", "deferredImplementation": "具体页面、阶段和字段由SP14页面合同核定；物理读权限和真实读取仍需实现与验证。" }
   ],
   "unresolved": [
-    { "id": "errand-attachment-visibility", "impact": "角色与访问生命周期规则已确认；服务端授权/撤权及上传/读取路径仍未实现或验证，具体保留/删除期限及其依据待E03，真实入口不得开放。", "ownerTask": "SP08/SP15" },
+    { "id": "errand-attachment-visibility", "impact": "角色与访问生命周期规则已确认；shared 纯授权判定已实现并通过合成用例，争议期间只允许已关联争议的附件进入争议处理范围。服务端身份解析、争议关联读取、授权/撤权及上传/读取路径仍未实现或验证，具体保留/删除期限及其依据待E03，真实附件入口继续关闭。", "ownerTask": "SP08/SP15" },
     { "id": "provider-schedule-view", "impact": "逻辑读者范围已确认为仅相关申请/履约角色；具体页面/阶段/字段及物理授权仍由SP14页面合同与后续实现核定。", "ownerTask": "SP08/SP14" },
     { "id": "retention-and-erasure-periods", "impact": "真实个人信息的保留期限、删除触发及依法保留依据由 E03 决定；未定前不得启用真实个人信息采集/分析。", "ownerTask": "E03; SP09 and later data activation" },
     { "id": "physical-schema-and-access", "impact": "本表是逻辑模型；真实集合/字段/索引/安全规则/SDK查询与角色读写清单还需根据产品工程和云环境验证。", "ownerTask": "SP08" },
