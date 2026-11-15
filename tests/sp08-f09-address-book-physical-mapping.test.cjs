@@ -313,6 +313,8 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.match(mapping.physicalDesign.localCommandAdapter.estimateBoundary, /not a CloudBase SDK upper bound/i);
   assert.match(markdown, /目标地址就是该指针目标，复用同一事务中已校验的读取结果/);
   assert.match(markdown, /F09 尚无单独数值预算/);
+  assert.match(markdown, /持久版本的本地字段候选为 `f09_address_entries\.version`/);
+  assert.doesNotMatch(markdown, /持久版本字段名\/位置、可信版本读取与并发条件写：未选择/);
 
   const unresolvedIds = mapping.unresolved.map((item) => item.id);
   for (const requiredId of [
