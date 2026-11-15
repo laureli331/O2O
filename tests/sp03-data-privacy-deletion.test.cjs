@@ -134,6 +134,12 @@ test('user-confirmed SP03 boundaries are recorded without closing open evidence 
   assert.match(records.get('F13').purpose.confirmed, /用户已确认.*业务必需字段.*核验结论/);
   assert.match(records.get('F02').deletion.systemAction, /撤回后立即停止公开.*未结任务.*最少数据/);
   assert.match(records.get('F04').deletion.systemAction, /撤回后立即停止公开.*未结任务.*最少数据/);
+  assert.match(records.get('F04').visibility.confirmed, /附件发布前仅发布者可见.*正式选定后仅发布者和已选服务者可见.*未选候选不可见/);
+  assert.match(records.get('F04').source, /用户确认的附件访问生命周期 2026-11-15/);
+  assert.doesNotMatch(records.get('F02').source, /附件访问生命周期/);
+  assert.match(records.get('F04').visibility.confirmed, /未结争议期间.*双方必要访问.*任务结束且无未结争议后.*立即撤销双方访问/);
+  assert.match(records.get('F04').deletion.systemAction, /任务结束且无未结争议后.*立即撤销双方附件访问/);
+  assert.match(records.get('F04').retention.evidenceNeeded, /具体保留\/删除期限.*仍未确认/);
   assert.match(records.get('F06').deletion.systemAction, /撤回后立即停止公开.*未结任务.*最少数据/);
   assert.match(records.get('F03').purpose.proposed, /联系渠道仅按发布者明确授权展示/);
   assert.match(e03.owner, /已由用户确认/);
