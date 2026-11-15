@@ -45,7 +45,9 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
   }
 
   const tx01 = mapping.transactions.find((entry) => entry.id === 'TX01');
+  const tx02 = mapping.transactions.find((entry) => entry.id === 'TX02');
   const bi01 = mapping.invariants.find((entry) => entry.id === 'BI01');
+  const bi10 = mapping.invariants.find((entry) => entry.id === 'BI10');
   const f09Mapping = JSON.parse(fs.readFileSync(
     path.join(root, 'docs', 'sp08-f09-address-book-physical-mapping-20261110.json'),
     'utf8',
@@ -54,6 +56,14 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
   assert.match(bi01.limitation, /F09-specific.*does not prove BI01/);
   assert.match(markdown, /F09 本地物理适配候选/);
   assert.match(markdown, /不能视为已启用的业务数据库访问服务/);
+  for (const entry of [tx02, bi10]) {
+    assert.ok(entry.logicalReview.facts.some((fact) => (
+      fact.includes('F04附件仅发布者和已选服务者可见，未选申请候选不可见')
+    )), `${entry.id} must carry the confirmed F04 visibility rule`);
+    assert.ok(entry.logicalReview.unresolvedInputs.some((input) => (
+      input.includes('任务终态/争议后的访问回收')
+    )), `${entry.id} must retain unresolved post-terminal access revocation`);
+  }
   assert.equal(f09Mapping.physicalDesignSelected, true);
   assert.equal(f09Mapping.runtimeVerified, false);
   assert.ok(mapping.localCodeEvidence.some((evidence) => (
