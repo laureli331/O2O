@@ -56,8 +56,8 @@ export interface PrivateAddressBookPhysicalAdapterDependencies<TTransaction exte
   readonly createAddressId?: () => string;
   /** Server clock candidate used only for address creation; value must be Unix epoch milliseconds. */
   readonly createAddressCreatedAtMs: () => number;
-  /** Called once per command, before the transaction callback can be re-entered. */
-  readonly createWriteFenceId: () => string;
+  /** Optional deterministic test override; the Node adapter generates one per command by default. */
+  readonly createWriteFenceId?: () => string;
   /** Must map only a server-derived trusted scope; never read from command payload. */
   readonly resolveAccountId: (trustedOwnerScope: string) => string;
   /** Must deterministically derive the owner control `_id`; concrete encoding remains an adapter decision. */

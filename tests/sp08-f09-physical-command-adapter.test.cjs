@@ -218,6 +218,60 @@ test('F09 physical adapter defaults to a UUID v4 address ID while preserving inj
   assert.ok(Object.hasOwn(store.snapshot().f09_address_entries, addressId));
 });
 
+test('F09 physical adapter defaults to a per-command UUID v4 write fence', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  delete dependencies.createWriteFenceId;
+  const runAtomic = store.runAtomic;
+  dependencies.runAtomic = async (work) => {
+    return runAtomic(work);
+  };
+
+  const outcome = await executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_uuid_fence',
+    operationKey: 'operation_uuid_fence',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: true },
+    },
+  }, dependencies);
+
+  assert.equal(outcome.kind, 'executed');
+  const fenceId = store.snapshot().f09_owner_controls.owner_acct_1.writeFenceId;
+  assert.match(fenceId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.ok(store.calls
+    .filter((call) => call.operation === 'set' && call.collection === 'f09_owner_controls')
+    .every((call) => call.record.writeFenceId === fenceId));
+});
+
+test('F09 physical adapter does not enter the transaction when write-fence generation fails', async () => {
+  const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
+  );
+  const store = createTransactionalStore();
+  const dependencies = createDependencies(store);
+  dependencies.createWriteFenceId = () => { throw new Error('FENCE_GENERATION_FAILED'); };
+
+  await assert.rejects(executePrivateAddressBookWithPhysicalStore({
+    trustedOwnerScope: 'trusted:acct_1',
+    requestId: 'request_bad_fence',
+    operationKey: 'operation_bad_fence',
+    command: {
+      operation: 'create',
+      expectedDefaultPointerRevision: 0,
+      payload: { draft: normalizedDraftForStore(), makeDefault: false },
+    },
+  }, dependencies), /FENCE_GENERATION_FAILED/);
+  assert.equal(store.calls.length, 0);
+  assert.equal(store.commits, 0);
+  assert.equal(store.rollbacks, 0);
+});
+
 test('SDK-neutral F09 adapter updates only an address owned by the resolved account and advances versions', async () => {
   const { executePrivateAddressBookWithPhysicalStore } = loadTypeScriptModule(
     path.join(root, 'apps/cloud-functions/src/adapters/private-address-book-command-store.ts'),
@@ -573,10 +627,15 @@ test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callba
   let createIdCalls = 0;
   let createdAtCalls = 0;
   let fenceIdCalls = 0;
+  const eventOrder = [];
   dependencies.createAddressId = () => `addr_retry_${++createIdCalls}`;
   dependencies.createAddressCreatedAtMs = () => { createdAtCalls += 1; return 1_800_000_000_124; };
-  dependencies.createWriteFenceId = () => `fence_retry_${++fenceIdCalls}`;
+  dependencies.createWriteFenceId = () => {
+    eventOrder.push('fence-generated');
+    return `fence_retry_${++fenceIdCalls}`;
+  };
   dependencies.runAtomic = async (work) => {
+    eventOrder.push('transaction-started');
     await work({ state: new Map() });
     // Synthetic fixture only: explicitly model proven termination before callback re-entry.
     const priorSessionTerminalState = 'confirmed-terminated';
@@ -600,6 +659,7 @@ test('SDK-neutral F09 adapter reuses create and fence IDs when the atomic callba
   assert.equal(createIdCalls, 1);
   assert.equal(createdAtCalls, 1);
   assert.equal(fenceIdCalls, 1);
+  assert.deepEqual(eventOrder, ['fence-generated', 'transaction-started']);
   assert.equal(addressAdds.length, 2);
   assert.deepEqual(addressAdds.map((call) => call.id), ['addr_retry_1', 'addr_retry_1']);
   assert.deepEqual(addressAdds.map((call) => call.record.createdAt), [1_800_000_000_124, 1_800_000_000_124]);

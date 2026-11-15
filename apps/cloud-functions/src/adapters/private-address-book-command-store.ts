@@ -7,7 +7,10 @@ import type {
   PrivateAddressBookPhysicalAdapterDependencies,
   PrivateAddressBookPhysicalAdapterInput,
 } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
-import { createPrivateAddressBookAddressId } from './private-address-book-address-id';
+import {
+  createPrivateAddressBookAddressId,
+  createPrivateAddressBookWriteFenceId,
+} from './private-address-book-address-id';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from './private-address-book-cloudbase-transaction-runner';
 import {
   createPrivateAddressBookAddressDocument,
@@ -35,7 +38,7 @@ export async function executePrivateAddressBookWithPhysicalStore<TTransaction ex
   if (!isNonblankString(accountId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
   const ownerControlId = dependencies.deriveOwnerControlDocumentId(accountId);
   if (!isNonblankString(ownerControlId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
-  const writeFenceId = dependencies.createWriteFenceId();
+  const writeFenceId = (dependencies.createWriteFenceId ?? createPrivateAddressBookWriteFenceId)();
   if (!isNonblankString(writeFenceId)) throw new Error('INVALID_F09_PHYSICAL_ADAPTER_CONTEXT');
   let allocatedCreateAtMs: number | undefined;
   const createdAtByTransaction = new WeakMap<TTransaction, Map<string, number>>();

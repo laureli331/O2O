@@ -9,3 +9,8 @@ export function createPrivateAddressBookAddressId(): string {
   }
   return addressId;
 }
+
+/** Generates an opaque per-command fence token before a transaction can be re-entered. */
+export function createPrivateAddressBookWriteFenceId(): string {
+  return randomUUID();
+}
