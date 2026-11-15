@@ -58,11 +58,11 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
   assert.match(markdown, /不能视为已启用的业务数据库访问服务/);
   for (const entry of [tx02, bi10]) {
     assert.ok(entry.logicalReview.facts.some((fact) => (
-      fact.includes('F04附件仅发布者和已选服务者可见，未选申请候选不可见')
+      fact.includes('F04附件发布前仅发布者可见；正式选定后仅发布者和已选服务者可见，未选申请候选不可见')
     )), `${entry.id} must carry the confirmed F04 visibility rule`);
     assert.ok(entry.logicalReview.unresolvedInputs.some((input) => (
-      input.includes('任务终态/争议后的访问回收')
-    )), `${entry.id} must retain unresolved post-terminal access revocation`);
+      input.includes('F04 服务端授权/撤权')
+    )), `${entry.id} must retain unresolved server-side authorization implementation`);
   }
   assert.equal(f09Mapping.physicalDesignSelected, true);
   assert.equal(f09Mapping.runtimeVerified, false);

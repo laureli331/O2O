@@ -1070,7 +1070,9 @@ test('F04 errand attachment count accepts only the inclusive zero-to-nine count 
   const f04 = ownership.fieldGroups.find((fieldGroup) => fieldGroup.prdFieldId === 'F04');
 
   assert.match(prd, /\| F04 \|[^\n]*附件0—9/);
-  assert.match(f04.snapshotRule, /附件仅发布者和已选服务者可见，未选申请候选不可见/);
+  assert.match(f04.snapshotRule, /附件发布前仅发布者可见，正式选定后仅发布者和已选服务者可见，未选申请候选不可见/);
+  assert.match(f04.snapshotRule, /未结争议期间仅保留争议处理所需的双方访问/);
+  assert.match(f04.snapshotRule, /任务结束且无未结争议后（如有争议则结案后）立即撤权/);
 
   for (const count of [0, 1, 9]) {
     assert.deepEqual(validateErrandAttachmentCount(count), {
@@ -2053,12 +2055,12 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   assert.ok(map.unresolved.some((item) => item.id === 'errand-attachment-visibility'));
   const f04 = map.fieldGroups.find((group) => group.prdFieldId === 'F04');
   const f11 = map.fieldGroups.find((group) => group.prdFieldId === 'F11');
-  assert.ok(f04.conditionalView.some((view) => view.includes('附件仅发布者和已选服务者可见，未选申请候选不可见')));
-  assert.match(f04.snapshotRule, /附件仅发布者和已选服务者可见，未选申请候选不可见/);
+  assert.ok(f04.conditionalView.some((view) => view.includes('附件发布前仅发布者可见；正式选定后仅发布者和已选服务者可见，未选申请候选不可见')));
+  assert.match(f04.snapshotRule, /附件发布前仅发布者可见，正式选定后仅发布者和已选服务者可见，未选申请候选不可见/);
   const publicRequestProjection = map.snapshots.find((snapshot) => snapshot.id === 'public-request-projection');
-  assert.match(publicRequestProjection.rule, /F04附件仅发布者和已选服务者可见，未选申请候选不可见/);
+  assert.match(publicRequestProjection.rule, /F04附件发布前仅发布者可见；正式选定后仅发布者和已选服务者可见，未选候选不可见/);
   assert.doesNotMatch(publicRequestProjection.rule, /F04附件.*未定/);
-  assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /逻辑范围已明确为发布者和已选服务者可见、未选申请候选不可见.*物理授权及上传\/读取路径仍未实现或验证/);
+  assert.match(map.unresolved.find((item) => item.id === 'errand-attachment-visibility').impact, /角色与访问生命周期规则已确认.*服务端授权\/撤权及上传\/读取路径仍未实现或验证.*待E03/);
   assert.ok(f11.conditionalView.some((view) => view.includes('仅相关申请/履约角色可见')));
   assert.ok(f11.publicView.some((view) => view.includes('不暴露具体时段/忙碌信息')));
   assert.match(f11.snapshotRule, /仅相关申请\/履约角色可见/);
@@ -2096,8 +2098,10 @@ test('SP08 logical ownership map covers PRD field groups without pretending to d
   assert.ok(map.decisions.some((decision) => (
     decision.id === 'f04-authorized-participant-attachments'
     && decision.status === 'confirmed'
-    && decision.selectedOption === 'publisher-and-selected-provider-only'
+    && decision.selectedOption === 'publisher-selected-provider-lifecycle'
     && decision.decision.includes('未选申请候选不可见')
+    && decision.decision.includes('任务结束且无未结争议后')
+    && decision.deferredImplementation.includes('具体保留/删除期限')
   )));
   assert.ok(map.decisions.some((decision) => (
     decision.id === 'f11-schedule-related-roles-only'
