@@ -211,7 +211,7 @@
       "status": "user-confirmed-local-candidate-runtime-unverified",
       "decision": "Pin the current default address first. Order remaining entries by createdAt descending and ASCII-safe addressId descending as a stable tie-break, and paginate with a keyset cursor containing createdAt/addressId. Candidate addressId alphabet is [A-Za-z0-9_-]+. Add createdAt to address documents and a compound index candidate accountId ASC, createdAt DESC, _id DESC. A continuation cursor captured under an older default-pointer revision should be rejected and refreshed.",
       "userAcceptedOn": "2026-11-13",
-      "scope": "local logical and physical candidate only; no CloudBase resource, query implementation, or SDK behavior is approved or verified",
+      "scope": "the user decision selects local logical/physical list semantics only. A local CloudBase SDK query adapter and serialization path were added and tested later; no CloudBase resources or target-server query/runtime behavior are approved or verified",
       "createdAtRepresentation": "Candidate non-negative safe-integer Unix epoch milliseconds from injected server clock; target SDK/database representation unverified.",
       "cursorFields": ["createdAt", "addressId"],
       "cursorContextFields": ["defaultPointerRevision"],

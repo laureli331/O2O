@@ -258,7 +258,9 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.match(mapping.physicalDesign.localAddressListAdapter.limitations.join(' '), /resolves accountId from the injected trusted owner scope.*accountId-scoped keyset filter.*not CloudBase server behavior/i);
   assert.match(markdown, /sp08-f09-address-list-sdk-query-serialization\.test\.cjs/);
   assert.match(markdown, /不证明 CloudBase 服务端接受该组合/);
-  assert.equal(mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor').sdkCursorMethodVerified, false);
+  const addressListDecision = mapping.userDecisions.find((decision) => decision.id === 'f09-address-list-order-and-cursor');
+  assert.equal(addressListDecision.sdkCursorMethodVerified, false);
+  assert.match(addressListDecision.scope, /local CloudBase SDK query adapter and serialization path were added and tested later.*no CloudBase resources or target-server query\/runtime behavior/i);
   assert.match(mapping.physicalDesign.transactionSchedule.join(' '), /one server Node SDK transaction/);
   assert.match(mapping.physicalDesign.idempotencyIntegration, /versioned deterministic ID candidate with add/);
   assert.match(mapping.physicalDesign.idempotencyIntegration, /same transaction candidate as address\/control writes/);
