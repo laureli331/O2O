@@ -149,7 +149,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 上述判断使用锁定 SDK 的可观察 Promise 终态、事务对象状态标记及回执形状作为本地适配器约束。**这不证明目标 CloudBase 对每种网络断连、服务端冲突或响应丢失都能提供相同终态保证**；目标环境 session 终态、提交/回滚效果、事务并发与服务端冲突行为仍未实测。A3-03 继续 HOLD。
 
-纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。事务 runner 本地测试验证一次回调、手动提交/回滚、不自动重试，以及终态不明时停止；SDK request stub 只验证锁定 SDK 的本地 start/commit/abort 请求。**这些是本地编排和 SDK 源码形状证据，不是 CloudBase 原子性、冲突处理或目标 session 终态证据。**可信身份来源、Owner ID 编码、目标列表索引与同请求结果查询/恢复仍未确定/未验证；A3-03 保持 HOLD。
+纯合成 in-memory 测试覆盖创建、更新、删除默认项时不提升其它地址、跨 Owner 隐藏为 not-found、拒绝缺失或跨 Owner 的默认指针目标、同键重放/载荷冲突、错误后不读回，以及回调重入时复用地址 ID 和 write-fence。回调重入用例只在合成夹具中显式模拟“前一事务已确认终止”，不构成任何真实 SDK session/Promise 终态证据。事务 runner 本地测试验证一次回调、手动提交/回滚、不自动重试，以及终态不明时停止；SDK request stub 只验证锁定 SDK 的本地 start/commit/abort 请求。**这些是本地编排和 SDK 源码形状证据，不是 CloudBase 原子性、冲突处理或目标 session 终态证据。**F09 Owner ID 的本地编码候选已于 2026-11-15 选定；可信身份来源、CloudBase 对候选 ID 的接受性、目标列表索引与同请求结果查询/恢复仍未证明；A3-03 保持 HOLD。
 
 按当前源码逐个事务回调估算的**抽象存储端口调用数**如下，不含 `runAtomic` 事务控制操作、回调重入或 SDK 内部操作，也不是 CloudBase SDK 上界；F09 尚无单独数值预算：
 

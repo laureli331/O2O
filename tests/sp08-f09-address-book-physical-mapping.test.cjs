@@ -399,6 +399,7 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   ]) {
     assert.ok(markdown.includes(marker), `Markdown missing scope marker: ${marker}`);
   }
+  assert.doesNotMatch(markdown, /Owner ID 编码仍未确定/);
   assert.doesNotMatch(markdown, /本记录不把.*确定性文档 ID.*接入地址记录/);
   assert.ok(mapping.sources.some((source) => source.path === 'docs/prd.md'));
   assert.ok(mapping.sources.some((source) => source.path === 'docs/sp08-object-ownership-map-20261105.json'));
