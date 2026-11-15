@@ -645,6 +645,20 @@
       ]
     }
   },
+  "scopeClarifications": [
+    {
+      "id": "community-allowlist",
+      "status": "not-required-by-current-prd",
+      "decision": "保留村/社区为必填文本；不增加允许值目录、权威目录来源或额外长度限制。",
+      "reason": "PRD F09 只规定村/社区必填，未定义枚举目录或最大长度。只有 PRD 变更时才重新评估。"
+    },
+    {
+      "id": "phone-control-verification",
+      "status": "not-required-by-current-prd",
+      "decision": "联系电话按 11 位数字字段处理，不增加短信验证码或号码控制权验证流程，也不声称号码已验证。",
+      "reason": "PRD F09 明确地址簿电话不声称已验证控制权。只有 PRD 变更时才重新评估。"
+    }
+  ],
   "unresolved": [
     {
       "id": "physical-schema-runtime-verification",
@@ -680,16 +694,6 @@
       "id": "e03-retention-and-erasure",
       "question": "地址簿项与任务快照的具体期限、法定/合同保留依据，以及备份和日志副本的删除传播如何确定？",
       "reason": "用户已确认逻辑删除/注销触发，但 E03 尚未提供具体期限、法定/合同保留依据或备份/日志删除传播证据；不填天数，不处理真实数据。"
-    },
-    {
-      "id": "community-allowlist",
-      "question": "是否需要村/社区允许值目录及其权威来源？",
-      "reason": "PRD 只要求该字段必填，未给目录或最大长度；本映射不臆定。"
-    },
-    {
-      "id": "phone-control-verification",
-      "question": "如未来需要验证联系电话控制权，应采用何种已确认流程？",
-      "reason": "F09 明确说明当前地址簿电话字段不声称已验证控制权；本映射不增加验证码流程。"
     },
     {
       "id": "transaction-and-idempotency-integration",

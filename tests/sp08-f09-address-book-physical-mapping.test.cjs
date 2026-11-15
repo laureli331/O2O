@@ -352,12 +352,17 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     'default-pointer-uniqueness-and-concurrency',
     'delete-cleanup-and-snapshot-retention',
     'e03-retention-and-erasure',
-    'community-allowlist',
-    'phone-control-verification',
     'transaction-and-idempotency-integration',
   ]) {
     assert.ok(unresolvedIds.includes(requiredId), `missing unresolved item: ${requiredId}`);
   }
+  const scopeClarificationIds = mapping.scopeClarifications.map((item) => item.id);
+  assert.ok(scopeClarificationIds.includes('community-allowlist'));
+  assert.ok(scopeClarificationIds.includes('phone-control-verification'));
+  assert.ok(!unresolvedIds.includes('community-allowlist'));
+  assert.ok(!unresolvedIds.includes('phone-control-verification'));
+  assert.match(markdown, /当前范围澄清/);
+  assert.match(markdown, /这不是 F09 阻塞项/);
 
   for (const marker of [
     '物理 schema 只作为本地设计基线记录，未创建 CloudBase 集合、字段或索引',
