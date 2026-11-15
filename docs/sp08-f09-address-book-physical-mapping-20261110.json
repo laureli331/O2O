@@ -114,7 +114,10 @@
       ],
       "writeFenceId": {
         "purpose": "Candidate shared write target to make owner-scoped concurrent address mutations conflict even when the logical pointer value does not change.",
-        "generation": "Opaque server-generated token created before transaction execution and reused across callback re-entry.",
+        "generation": "Node crypto.randomUUID() by default, once per command before transaction execution; optional injected override is retained for deterministic tests, and the generated value is reused across callback re-entry.",
+        "localGeneratorImplemented": true,
+        "localGeneratorTestPath": "tests/sp08-f09-physical-command-adapter.test.cjs",
+        "localGenerationFailureStopsBeforeTransaction": true,
         "runtimeConflictBehaviorVerified": false
       },
       "cloudResourcesCreated": false,
@@ -496,9 +499,22 @@
         "Map idempotency, Owner control, address ownership/version reads, mutation-plan writes, and minimum replay-result persistence to the accepted collections.",
         "Validate a non-null Owner default pointer target in the same transaction; fail closed if the target is missing, malformed, or owned by another account.",
         "Reuse the validated default-address projection for update/delete when the command target has the same address ID; use a separate read when it differs.",
-        "Generate the write fence once before entering the transaction callback; reuse it if the callback is re-entered.",
+        "Generate a default UUID v4 write fence once before transaction execution; reuse it if the callback is re-entered, while allowing deterministic test injection.",
         "Propagate add/read/write errors without readback or adapter-managed retry."
       ],
+      "writeFenceIdGenerator": {
+        "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-address-id.ts",
+        "generator": "createPrivateAddressBookWriteFenceId",
+        "default": "Node crypto.randomUUID()",
+        "testPath": "tests/sp08-f09-physical-command-adapter.test.cjs",
+        "localBehaviorVerified": [
+          "default value is UUID v4",
+          "generation failure stops before transaction or storage calls",
+          "one command reuses its generated value when the synthetic callback is re-entered"
+        ],
+        "cloudCalls": false,
+        "runtimeConflictBehaviorVerified": false
+      },
       "transactionDocumentReader": {
         "adapterPath": "apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts",
         "testPath": "tests/sp08-f09-cloudbase-transaction-document-reader.test.cjs",
@@ -643,7 +659,7 @@
   "validationPlan": [
     "核对 JSON 字段与 PRD F09、shared draft/snapshot 类型及地址簿逻辑归属一致。",
     "运行 F09 锁定 Node SDK 的离线查询序列化专项测试；这只核对本地过滤条件、排序和 limit 编码，不发起数据库请求；服务端接受性、Owner 隔离、索引接线/命中、默认指针与列表页并发一致性仍显式未验证。",
-    "运行合成集合/文档适配器与组合专项测试，核对查询构造、事务外/事务内单文档读取、事务 CRUD 调用与回执校验、F09 命令组合、两页编排和 maxPageSize 前置拒绝；锁定 SDK 请求桩不发送网络请求。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
+    "运行合成集合/文档适配器与组合专项测试，核对查询构造、事务外/事务内单文档读取、事务 CRUD 调用与回执校验、F09 命令组合、writeFence 默认生成/失败前置拒绝/回调重入复用、两页编排和 maxPageSize 前置拒绝；锁定 SDK 请求桩不发送网络请求。CloudBase 单次 limit 为 1000，pageSize + 1 要求该物理端口提供 maxPageSize 999。",
     "确认版本生命周期及 owner 级默认指针候选已记录；shared parser 按命令类别强制 expectedDefaultPointerRevision 的必需/省略范围、非负安全整数形状，命令摘要包含该字段；F09 逻辑删除/注销触发与快照目的结束触发已获用户确认；具体期限、法定/合同保留依据、备份/日志删除传播、物理删除/访问回收、可信读取和并发原子性仍未决，不填天数。",
     "运行本映射专项回归；其结果仅验证来源映射与未决项登记，不验证产品或 CloudBase。",
     "执行共享 TypeScript 检查、工作区边界检查和 JSON/Markdown 一致性检查。"

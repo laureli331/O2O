@@ -125,7 +125,9 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ### SDK 中立 F09 物理命令适配器（本地模拟）
 
-已新增 `packages/shared/src/contracts/private-address-book-record-store.ts` 的事务存储 seam，以及 `apps/cloud-functions/src/adapters/private-address-book-command-store.ts` 适配器。适配器复用 shared 命令服务和 mutation planner，将幂等 claim/结果、Owner 控制记录、地址读取与 create/update/delete 映射到接受的三类集合；`accountId` 解析、Owner 控制文档 ID、地址 ID、write-fence token 和事务读写能力均通过依赖注入。
+已新增 `packages/shared/src/contracts/private-address-book-record-store.ts` 的事务存储 seam，以及 `apps/cloud-functions/src/adapters/private-address-book-command-store.ts` 适配器。适配器复用 shared 命令服务和 mutation planner，将幂等 claim/结果、Owner 控制记录、地址读取与 create/update/delete 映射到接受的三类集合；`accountId` 解析、Owner 控制文档 ID 和事务读写能力通过依赖注入。地址 ID 与 `writeFenceId` 提供 Node `crypto.randomUUID()` 默认生成器，同时保留确定性测试注入点。
+
+`writeFenceId` 在进入事务前按命令生成一次；若事务回调在已确认前次 session 终止后重入，该命令复用同一个值。合成测试覆盖默认 UUID v4、注入生成失败时不进入事务，以及回调重入时只生成一次并复用。该本地生成与编排证据不证明目标 CloudBase 的冲突检测、session 终态或原子提交。
 
 新增 `apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts`，把一次受限集合的单文档读取委托给传入的事务对象 `transaction.collection(name).doc(id).get()`，并要求 `getTransactionId()` 返回非空值。锁定 `@cloudbase/database@1.4.3` 源码显示 `Transaction.collection()` 将事务 ID 传入文档引用，事务态 `DocumentReference.get()` 返回 `{ data: documentOrNull, requestId }`；CloudBase 官方[事务文档](https://docs.cloudbase.net/database/transaction)也使用此读取链并检查 `data`。适配器只把 `data` 中的对象或 `null` 映射为 shared 存储端口值，并传播读取异常。
 
@@ -164,7 +166,7 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 ## 仍未定案或未验证的物理细节
 
 - 集合名称 `f09_address_entries`、`f09_owner_controls`、`f09_command_idempotency` 及字段/类型仅是已接受的本地候选基线；线上资源未创建，schema 仍未在目标环境验证。
-- 地址与控制文档 ID 编码、`writeFenceId` 的生成实现及失败/重试语义仍需实现和测试；`accountId` 主键与可信平台映射由 SP09 定义。
+- 地址 ID 已由 Node `crypto.randomUUID()` 默认生成，并符合 ASCII 安全字符候选；`writeFenceId` 已有同一生成器的每命令默认值，并通过合成测试检查生成失败不进入事务、回调重入复用。Owner 控制文档 ID 编码仍由注入依赖提供，尚未选定；`accountId` 主键与可信平台映射由 SP09 定义。以上不证明 CloudBase 冲突行为或事务原子性。
 - 逻辑 Owner 主体已确认；具体账号主键与平台身份映射待 SP09 定义。当前请求的可信身份上下文、物理 owner 字段、服务器端安全规则和各读取/写入的强制授权路径：未实现或未证明。
 - 地址簿列表排序/键集语义和 `createdAt` 毫秒时间候选已记录；shared 编排、注入式物理读取 seam、锁定 Node SDK 查询适配器和按 ID 单文档读取适配器已在本地实现。复合索引候选为 `accountId ASC, createdAt DESC, _id DESC`。本地 SDK 序列化及合成集合/文档调用形状已测试；CloudBase 服务端接受性、时间字段表示、目标环境索引与执行计划仍未验证；适配器以外的存储端口是否完整执行 Owner 过滤、键集条件与排序也未证明。
 - 持久版本字段名/位置、可信版本读取与并发条件写：未选择；版本初始化与增量规则已由用户确认，但未在数据库实现或验证。
@@ -177,6 +179,6 @@ CloudBase 官方事务资料说明事务仅面向服务端 Node SDK，事务内�
 
 ## 验证方案与边界
 
-配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、列表排序/游标纯函数、锁定 SDK 查询/事务 CRUD 序列化和事务 runner 源码桩测、本地 CloudBase 查询/事务外文档/事务内文档读取及命令组合适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、冲突后真实 session 终态、真实提交/回滚、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
+配套专项回归检查以下内容：字段与 PRD/shared 合同相符；Owner 归属与逻辑对象图一致；任务快照字段恰为四项；已接受的三类文档结构、`createdAt` 编码、地址 ID 与 writeFence 默认生成、生成失败与回调重入复用、列表排序/游标纯函数、锁定 SDK 查询/事务 CRUD 序列化和事务 runner 源码桩测、本地 CloudBase 查询/事务外文档/事务内文档读取及命令组合适配器、纯 codec、SDK 中立物理命令适配器和候选读写路径在 Markdown/JSON 一致；SP09 主键映射、目标服务端对候选查询的接受性、索引存在性/命中、冲突后真实 session 终态、真实提交/回滚、版本/默认指针原子性和物理删除清理仍显式未验证；F09 逻辑删除触发须体现用户确认，具体期限、法定/合同保留依据与备份/日志删除传播继续未决且不填天数。配对 JSON/Markdown、合成排序/游标、SDK 序列化、适配器、codec 专项测试、shared/云函数类型检查和工作区边界检查用于本地验证。
 
 这些检查验证本地来源映射、记录形状和纯函数行为，不验证数据库权限、目标环境 schema、事务、并发、数据保留实施或产品行为。本次未访问或修改 CloudBase，不创建资源、不修改权限或预算。SP08 仍为 `in-progress`，A3-03 仍为 `HOLD`，SP09 仍为 `planned`，产品验收未通过。

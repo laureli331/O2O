@@ -57,6 +57,13 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(physicalLayout.userAcceptedOn, '2026-11-13');
   assert.equal(physicalLayout.cloudResourcesCreated, false);
   assert.equal(physicalLayout.runtimeVerified, false);
+  assert.equal(physicalLayout.writeFenceId.localGeneratorImplemented, true);
+  assert.equal(physicalLayout.writeFenceId.localGenerationFailureStopsBeforeTransaction, true);
+  assert.equal(physicalLayout.writeFenceId.runtimeConflictBehaviorVerified, false);
+  assert.equal(
+    physicalLayout.writeFenceId.localGeneratorTestPath,
+    'tests/sp08-f09-physical-command-adapter.test.cjs',
+  );
   assert.deepEqual(physicalLayout.collections.map((collection) => collection.name), [
     'f09_address_entries',
     'f09_owner_controls',
@@ -239,6 +246,16 @@ test('F09 physical mapping records the accepted local schema while keeping runti
   assert.equal(mapping.physicalDesign.localCommandAdapter.status, 'sdk-neutral-physical-command-adapter-implemented-local-transaction-simulation-only');
   assert.equal(mapping.physicalDesign.localCommandAdapter.cloudCalls, false);
   assert.equal(mapping.physicalDesign.localCommandAdapter.runtimeVerified, false);
+  assert.deepEqual(
+    mapping.physicalDesign.localCommandAdapter.writeFenceIdGenerator.localBehaviorVerified,
+    [
+      'default value is UUID v4',
+      'generation failure stops before transaction or storage calls',
+      'one command reuses its generated value when the synthetic callback is re-entered',
+    ],
+  );
+  assert.equal(mapping.physicalDesign.localCommandAdapter.writeFenceIdGenerator.cloudCalls, false);
+  assert.equal(mapping.physicalDesign.localCommandAdapter.writeFenceIdGenerator.runtimeConflictBehaviorVerified, false);
   assert.equal(
     mapping.physicalDesign.localCommandAdapter.transactionDocumentReader.adapterPath,
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts',
@@ -327,6 +344,9 @@ test('F09 physical mapping records the accepted local schema while keeping runti
     '本地纯文档 codec（无数据库调用）',
     'private-address-book-documents.ts',
     'SDK 中立 F09 物理命令适配器（本地模拟）',
+    'Node `crypto.randomUUID()` 默认生成器',
+    '合成测试覆盖默认 UUID v4、注入生成失败时不进入事务，以及回调重入时只生成一次并复用',
+    'Owner 控制文档 ID 编码仍由注入依赖提供，尚未选定',
     'private-address-book-command-store.ts',
     '已接受的逻辑存储拓扑候选（2026-11-11）',
     '用户接受候选 B 作为后续设计基线',
