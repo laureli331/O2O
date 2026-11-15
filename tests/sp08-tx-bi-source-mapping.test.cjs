@@ -60,10 +60,14 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
     assert.ok(entry.logicalReview.facts.some((fact) => (
       fact.includes('F04附件发布前仅发布者可见；正式选定后仅发布者和已选服务者可见，未选申请候选不可见')
     )), `${entry.id} must carry the confirmed F04 visibility rule`);
+    assert.ok(entry.logicalReview.facts.some((fact) => (
+      fact.includes('任务结束且所有关联争议均已结案这一撤权条件提交后，拒绝新下载请求；撤权前已获准的本次传输可完成，已下载副本无法远程撤回')
+    )), `${entry.id} must carry the confirmed F04 revocation timing`);
     assert.ok(entry.logicalReview.unresolvedInputs.some((input) => (
       input.includes('F04 服务端授权/撤权')
     )), `${entry.id} must retain unresolved server-side authorization implementation`);
   }
+  assert.match(markdown, /任务结束且所有关联争议均已结案这一撤权条件提交后，拒绝新下载请求；撤权前已获准的本次传输可完成，已下载副本无法远程撤回/);
   assert.equal(f09Mapping.physicalDesignSelected, true);
   assert.equal(f09Mapping.runtimeVerified, false);
   assert.ok(mapping.localCodeEvidence.some((evidence) => (
