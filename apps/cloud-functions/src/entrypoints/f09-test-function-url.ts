@@ -1,9 +1,16 @@
 import { executePrivateAddressBookWithPhysicalStore } from '../adapters/private-address-book-command-store';
+import { createPrivateAddressBookOriginalCommandQueryPorts } from '../adapters/private-address-book-command-query-store';
+import type { PrivateAddressBookIdempotencyDocumentReader } from '../adapters/private-address-book-command-query-store';
+import { queryPrivateAddressBookOriginalCommand } from '../../../../packages/shared/src/application/private-address-book-command-query';
 import type { PrivateAddressBookPhysicalAdapterDependencies } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
 
 const SYNTHETIC_OWNER_SCOPE = 'o2o:f09-test:synthetic-owner:v1';
 const SYNTHETIC_ACCOUNT_ID = 'f09_test_owner_v1';
 const ALLOWED_REQUEST_FIELDS = ['requestId', 'operationKey', 'command'] as const;
+type F09TestFunctionUrlDependencies<TTransaction extends object> =
+  Omit<PrivateAddressBookPhysicalAdapterDependencies<TTransaction>, 'resolveAccountId'> & {
+    readonly readIdempotencyDocument: PrivateAddressBookIdempotencyDocumentReader;
+  };
 
 export interface ScfFunctionUrlResponse {
   readonly statusCode: number;
@@ -18,7 +25,7 @@ export interface ScfFunctionUrlResponse {
  * platform-side CAM gate. It is not a production endpoint or proof of an SCF deployment.
  */
 export function createF09TestFunctionUrlHandler<TTransaction extends object>(
-  dependencies: Omit<PrivateAddressBookPhysicalAdapterDependencies<TTransaction>, 'resolveAccountId'>,
+  dependencies: F09TestFunctionUrlDependencies<TTransaction>,
 ): (event: unknown) => Promise<ScfFunctionUrlResponse> {
   const scopedDependencies: PrivateAddressBookPhysicalAdapterDependencies<TTransaction> = {
     ...dependencies,
@@ -40,6 +47,22 @@ export function createF09TestFunctionUrlHandler<TTransaction extends object>(
     }
 
     try {
+      if (parsed.route === 'query') {
+        const queryPorts = createPrivateAddressBookOriginalCommandQueryPorts(
+          dependencies.readIdempotencyDocument,
+        );
+        const outcome = await queryPrivateAddressBookOriginalCommand({
+          trustedOwnerScope: SYNTHETIC_OWNER_SCOPE,
+          requestId: parsed.request.requestId,
+          operationKey: parsed.request.operationKey,
+          command: parsed.request.command,
+        }, {
+          sha256Utf8Hex: dependencies.sha256Utf8Hex,
+          ...queryPorts,
+        });
+        return jsonResponse(200, outcome);
+      }
+
       const outcome = await executePrivateAddressBookWithPhysicalStore({
         trustedOwnerScope: SYNTHETIC_OWNER_SCOPE,
         requestId: parsed.request.requestId,
@@ -64,6 +87,7 @@ type ParsedFunctionUrlEvent =
   | { readonly kind: 'invalid-request' }
   | {
     readonly kind: 'request';
+    readonly route: 'command' | 'query';
     readonly request: {
       readonly requestId: string;
       readonly operationKey: string;
@@ -74,7 +98,7 @@ type ParsedFunctionUrlEvent =
 function parseFunctionUrlEvent(input: unknown): ParsedFunctionUrlEvent {
   if (!isRecord(input)) return { kind: 'invalid-request' };
   if (input.httpMethod !== 'POST') return { kind: 'method-not-allowed' };
-  if (input.path !== '/') return { kind: 'not-found' };
+  if (input.path !== '/' && input.path !== '/query') return { kind: 'not-found' };
   if (typeof input.body !== 'string') return { kind: 'invalid-request' };
 
   let body: unknown;
@@ -95,6 +119,7 @@ function parseFunctionUrlEvent(input: unknown): ParsedFunctionUrlEvent {
 
   return {
     kind: 'request',
+    route: input.path === '/query' ? 'query' : 'command',
     request: {
       requestId: body.requestId,
       operationKey: body.operationKey,

@@ -51,6 +51,10 @@ function createDependencies() {
       calls.push(`get:${collection}`);
       return clone(documents.get(key(collection, id)) ?? null);
     },
+    async readIdempotencyDocument(collection, id) {
+      calls.push(`read:${collection}`);
+      return clone(documents.get(key(collection, id)) ?? null);
+    },
     async addDocument(activeTransaction, collection, record) {
       assert.equal(activeTransaction, transaction);
       calls.push(`add:${collection}`);
@@ -135,6 +139,47 @@ test('F09 Function URL entrypoint binds commands to the internal synthetic owner
   ));
   assert.ok(ownerControl);
   assert.ok(dependencies.calls.includes('transaction'));
+});
+
+test('F09 Function URL query returns the stored command result using one independent read and no transaction', async () => {
+  const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+  const dependencies = createDependencies();
+  const handler = createF09TestFunctionUrlHandler(dependencies);
+  const request = {
+    requestId: 'f09_test_request_query_1',
+    operationKey: 'f09_test_operation_query_1',
+    command: createCommand,
+  };
+
+  const mutationResponse = await handler(makeEvent(request));
+  assert.equal(mutationResponse.statusCode, 200);
+  dependencies.calls.length = 0;
+
+  const queryResponse = await handler(makeEvent(request, { path: '/query' }));
+  assert.equal(queryResponse.statusCode, 200);
+  assert.deepEqual(JSON.parse(queryResponse.body), {
+    kind: 'found',
+    result: JSON.parse(mutationResponse.body).result,
+  });
+  assert.deepEqual(dependencies.calls, ['read:f09_command_idempotency']);
+});
+
+test('F09 Function URL query reports unknown when no original command record exists', async () => {
+  const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+  const dependencies = createDependencies();
+  const handler = createF09TestFunctionUrlHandler(dependencies);
+  const response = await handler(makeEvent({
+    requestId: 'f09_test_request_query_missing',
+    operationKey: 'f09_test_operation_query_missing',
+    command: createCommand,
+  }, { path: '/query' }));
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(JSON.parse(response.body), {
+    kind: 'unknown',
+    result: { status: 'unknown', requestId: 'f09_test_request_query_missing' },
+  });
+  assert.deepEqual(dependencies.calls, ['read:f09_command_idempotency']);
 });
 
 test('F09 Function URL entrypoint rejects caller-supplied owner identity before storage access', async () => {
