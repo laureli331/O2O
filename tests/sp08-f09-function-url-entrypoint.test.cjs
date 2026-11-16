@@ -1,0 +1,211 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+const root = path.resolve(__dirname, '..');
+
+function loadTypeScriptModule(filePath, cache = new Map()) {
+  const resolvedPath = path.resolve(filePath);
+  if (cache.has(resolvedPath)) return cache.get(resolvedPath).exports;
+  const source = fs.readFileSync(resolvedPath, 'utf8');
+  const javascript = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: resolvedPath,
+  }).outputText;
+  const module = { exports: {} };
+  cache.set(resolvedPath, module);
+  const localRequire = (specifier) => {
+    if (specifier === 'node:crypto') return require('node:crypto');
+    assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
+    const target = `${path.resolve(path.dirname(resolvedPath), specifier)}.ts`;
+    return loadTypeScriptModule(target, cache);
+  };
+  new Function('exports', 'require', 'module', javascript)(module.exports, localRequire, module);
+  return module.exports;
+}
+
+function clone(value) {
+  return value === undefined ? undefined : structuredClone(value);
+}
+
+function createDependencies() {
+  const documents = new Map();
+  const calls = [];
+  const key = (collection, id) => `${collection}/${id}`;
+  const transaction = {};
+
+  return {
+    calls,
+    documents,
+    async runAtomic(work) {
+      calls.push('transaction');
+      return work(transaction);
+    },
+    async getDocument(activeTransaction, collection, id) {
+      assert.equal(activeTransaction, transaction);
+      calls.push(`get:${collection}`);
+      return clone(documents.get(key(collection, id)) ?? null);
+    },
+    async addDocument(activeTransaction, collection, record) {
+      assert.equal(activeTransaction, transaction);
+      calls.push(`add:${collection}`);
+      const id = record._id;
+      if (documents.has(key(collection, id))) throw new Error('DUPLICATE_DOCUMENT');
+      documents.set(key(collection, id), clone(record));
+    },
+    async setDocument(activeTransaction, collection, id, record) {
+      assert.equal(activeTransaction, transaction);
+      calls.push(`set:${collection}`);
+      documents.set(key(collection, id), clone(record));
+    },
+    async updateDocument(activeTransaction, collection, id, patch) {
+      assert.equal(activeTransaction, transaction);
+      calls.push(`update:${collection}`);
+      const current = documents.get(key(collection, id));
+      if (current === undefined) throw new Error('DOCUMENT_NOT_FOUND');
+      documents.set(key(collection, id), { ...clone(current), ...clone(patch) });
+    },
+    async deleteDocument(activeTransaction, collection, id) {
+      assert.equal(activeTransaction, transaction);
+      calls.push(`delete:${collection}`);
+      documents.delete(key(collection, id));
+    },
+    sha256Utf8Hex: (input) => createHash('sha256').update(input, 'utf8').digest('hex'),
+    createAddressId: () => 'f09_test_address_1',
+    createAddressCreatedAtMs: () => 1_800_000_000_000,
+    createWriteFenceId: () => 'f09_test_write_fence_1',
+  };
+}
+
+function loadEntrypoint() {
+  return loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/entrypoints/f09-test-function-url.ts'),
+  );
+}
+
+function makeEvent(body, overrides = {}) {
+  return {
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json' },
+    httpMethod: 'POST',
+    path: '/',
+    queryString: {},
+    ...overrides,
+  };
+}
+
+const createCommand = {
+  operation: 'create',
+  payload: {
+    draft: {
+      contact: 'F09 合成联系人',
+      phone: '00000000000',
+      community: 'F09 合成社区',
+      detailAddress: '仅用于专项测试的合成地址',
+      remark: '',
+    },
+    makeDefault: false,
+  },
+};
+
+test('F09 Function URL entrypoint binds commands to the internal synthetic owner', async () => {
+  const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+  const dependencies = createDependencies();
+  const handler = createF09TestFunctionUrlHandler(dependencies);
+  const response = await handler(makeEvent({
+    requestId: 'f09_test_request_1',
+    operationKey: 'f09_test_operation_1',
+    command: createCommand,
+  }));
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['Content-Type'], 'application/json');
+  const envelope = JSON.parse(response.body);
+  assert.equal(envelope.kind, 'executed');
+  assert.equal(envelope.result.status, 'succeeded');
+  assert.equal(envelope.result.value.addressId, 'f09_test_address_1');
+  assert.equal(dependencies.documents.get('f09_address_entries/f09_test_address_1').accountId, 'f09_test_owner_v1');
+  const ownerControl = [...dependencies.documents.values()].find((record) => (
+    record.accountId === 'f09_test_owner_v1' && Object.hasOwn(record, 'defaultPointerRevision')
+  ));
+  assert.ok(ownerControl);
+  assert.ok(dependencies.calls.includes('transaction'));
+});
+
+test('F09 Function URL entrypoint rejects caller-supplied owner identity before storage access', async () => {
+  const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+  const dependencies = createDependencies();
+  const handler = createF09TestFunctionUrlHandler(dependencies);
+  const response = await handler(makeEvent({
+    requestId: 'f09_test_request_2',
+    operationKey: 'f09_test_operation_2',
+    command: createCommand,
+    accountId: 'caller-chosen-account',
+  }));
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(JSON.parse(response.body).error.code, 'INVALID_REQUEST_ENVELOPE');
+  assert.deepEqual(dependencies.calls, []);
+});
+
+test('F09 Function URL entrypoint rejects wrong method and path before parsing or storage access', async (context) => {
+  const cases = [
+    ['wrong method', { httpMethod: 'GET' }, 405],
+    ['wrong path', { path: '/other' }, 404],
+  ];
+
+  for (const [name, overrides, statusCode] of cases) {
+    await context.test(name, async () => {
+      const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+      const dependencies = createDependencies();
+      const handler = createF09TestFunctionUrlHandler(dependencies);
+      const response = await handler(makeEvent(null, { ...overrides, body: '{not-json' }));
+      assert.equal(response.statusCode, statusCode);
+      assert.deepEqual(dependencies.calls, []);
+    });
+  }
+});
+
+test('F09 Function URL entrypoint rejects malformed event bodies without database calls', async (context) => {
+  const cases = [
+    ['non-string event body', { body: { requestId: 'x' } }],
+    ['malformed JSON', { body: '{not-json' }],
+    ['missing operation key', { body: JSON.stringify({ requestId: 'x', command: createCommand }) }],
+    ['extra envelope key', { body: JSON.stringify({ requestId: 'x', operationKey: 'y', command: createCommand, owner: 'z' }) }],
+  ];
+
+  for (const [name, overrides] of cases) {
+    await context.test(name, async () => {
+      const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+      const dependencies = createDependencies();
+      const handler = createF09TestFunctionUrlHandler(dependencies);
+      const response = await handler(makeEvent(null, overrides));
+      assert.equal(response.statusCode, 400);
+      assert.equal(JSON.parse(response.body).error.code, 'INVALID_REQUEST_ENVELOPE');
+      assert.deepEqual(dependencies.calls, []);
+    });
+  }
+});
+
+test('F09 Function URL entrypoint hides storage exception details from HTTP responses', async () => {
+  const { createF09TestFunctionUrlHandler } = loadEntrypoint();
+  const dependencies = createDependencies();
+  dependencies.getDocument = async () => {
+    throw new Error('synthetic storage detail must not be returned');
+  };
+  const handler = createF09TestFunctionUrlHandler(dependencies);
+  const response = await handler(makeEvent({
+    requestId: 'f09_test_request_3',
+    operationKey: 'f09_test_operation_3',
+    command: createCommand,
+  }));
+
+  assert.equal(response.statusCode, 500);
+  assert.equal(JSON.parse(response.body).error.code, 'F09_TEST_HANDLER_FAILED');
+  assert.doesNotMatch(response.body, /synthetic storage detail/);
+});
