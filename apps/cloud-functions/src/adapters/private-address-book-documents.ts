@@ -114,6 +114,9 @@ function parsePrivateAddressBookOriginalResult(
     if (category !== 'internal-failure' || code !== 'INVALID_MUTATION_STATE') return null;
     return { status: 'failed', requestId: parsed.value.requestId, error: { category, code, requestId } };
   }
+  if (parsed.value.status === 'processing' || parsed.value.status === 'unknown') {
+    return { status: parsed.value.status, requestId: parsed.value.requestId };
+  }
   return null;
 }
 
