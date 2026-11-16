@@ -221,6 +221,103 @@ test('F09 CloudBase Function URL composition wires the query route to one indepe
   assert.match(calls[0], /^get:f09_command_idempotency:/);
 });
 
+test('F09 CloudBase Function URL composition commits a create then queries the stored original result', async () => {
+  const { createF09CloudBaseFunctionUrlHandler } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/entrypoints/f09-cloudbase-function-url.ts'),
+  );
+  const committed = new Map();
+  const sdkCalls = [];
+  const transactionCalls = [];
+  let transactionCount = 0;
+  const cloneMap = (source) => new Map([...source].map(([id, value]) => [id, structuredClone(value)]));
+  const makeCollection = (records, collectionName, transactional) => ({
+    doc(documentId) {
+      return {
+        async get() {
+          sdkCalls.push(`get:${collectionName}:${transactional ? 'tx' : 'db'}`);
+          const record = records.get(documentId);
+          return transactional ? { data: structuredClone(record ?? null) } : { data: record ? [structuredClone(record)] : [] };
+        },
+        async set(data) {
+          const existed = records.has(documentId);
+          records.set(documentId, { _id: documentId, ...structuredClone(data) });
+          return existed ? { updated: 1 } : { updated: 0, upserted: [{ _id: documentId }] };
+        },
+        async update(patch) {
+          const current = records.get(documentId);
+          if (!current) return { updated: 0 };
+          records.set(documentId, { ...current, ...structuredClone(patch) });
+          return { updated: 1 };
+        },
+        async remove() {
+          return { deleted: records.delete(documentId) ? 1 : 0 };
+        },
+      };
+    },
+    async add(data) {
+      if (records.has(data._id)) return { code: 'DUPLICATE' };
+      records.set(data._id, structuredClone(data));
+      return { id: data._id, inserted: 1, ok: 1 };
+    },
+  });
+  const database = {
+    collection(name) {
+      return makeCollection(committed.get(name) ?? new Map(), name, false);
+    },
+    async startTransaction() {
+      transactionCount += 1;
+      const staged = new Map([...committed].map(([name, records]) => [name, cloneMap(records)]));
+      const transaction = {
+        commited: false,
+        aborted: false,
+        getTransactionId: () => `synthetic-tx-${transactionCount}`,
+        collection(name) {
+          if (!staged.has(name)) staged.set(name, new Map());
+          return makeCollection(staged.get(name), name, true);
+        },
+        async commit() {
+          transactionCalls.push('commit');
+          for (const [name, records] of staged) committed.set(name, cloneMap(records));
+          transaction.commited = true;
+          return { requestId: 'synthetic-commit' };
+        },
+        async rollback() {
+          transactionCalls.push('rollback');
+          transaction.aborted = true;
+          return { requestId: 'synthetic-rollback' };
+        },
+      };
+      transactionCalls.push('start');
+      return transaction;
+    },
+  };
+  const handler = createF09CloudBaseFunctionUrlHandler(database, () => 1_800_000_000_000);
+  const request = {
+    requestId: 'f09_test_roundtrip_request',
+    operationKey: 'f09_test_roundtrip_operation',
+    command: createCommand,
+  };
+
+  const mutationResponse = await handler(makeEvent(request));
+  const mutationEnvelope = JSON.parse(mutationResponse.body);
+  assert.equal(mutationResponse.statusCode, 200);
+  assert.equal(mutationEnvelope.kind, 'executed');
+  assert.equal(mutationEnvelope.result.status, 'succeeded');
+  assert.equal(transactionCount, 1);
+  assert.deepEqual(transactionCalls, ['start', 'commit']);
+
+  sdkCalls.length = 0;
+  const queryResponse = await handler(makeEvent(request, { path: '/query' }));
+  assert.equal(queryResponse.statusCode, 200);
+  assert.deepEqual(JSON.parse(queryResponse.body), {
+    kind: 'found',
+    result: mutationEnvelope.result,
+  });
+  assert.equal(transactionCount, 1);
+  assert.deepEqual(transactionCalls, ['start', 'commit']);
+  assert.deepEqual(sdkCalls, ['get:f09_command_idempotency:db']);
+});
+
 test('F09 CloudBase main pins the supplied EnvID and can be exercised without initializing the real SDK', async () => {
   const initCalls = [];
   const sdkStub = {
