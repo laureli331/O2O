@@ -22,6 +22,7 @@ export * from './private-address-book-draft-digest';
 export * from './private-address-book-command-digest';
 export * from './private-address-book-mutation-plan';
 export * from './private-address-book-command-service';
+export * from './private-address-book-command-query';
 export * from './private-address-book-atomic-command';
 export * from './private-address-book-physical-documents';
 export * from './private-address-book-record-store';
