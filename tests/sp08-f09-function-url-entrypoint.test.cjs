@@ -9,7 +9,7 @@ const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
 
-function loadTypeScriptModule(filePath, cache = new Map()) {
+function loadTypeScriptModule(filePath, cache = new Map(), externalModules = new Map()) {
   const resolvedPath = path.resolve(filePath);
   if (cache.has(resolvedPath)) return cache.get(resolvedPath).exports;
   const source = fs.readFileSync(resolvedPath, 'utf8');
@@ -20,10 +20,11 @@ function loadTypeScriptModule(filePath, cache = new Map()) {
   const module = { exports: {} };
   cache.set(resolvedPath, module);
   const localRequire = (specifier) => {
+    if (externalModules.has(specifier)) return externalModules.get(specifier);
     if (specifier === 'node:crypto') return require('node:crypto');
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(resolvedPath), specifier)}.ts`;
-    return loadTypeScriptModule(target, cache);
+    return loadTypeScriptModule(target, cache, externalModules);
   };
   new Function('exports', 'require', 'module', javascript)(module.exports, localRequire, module);
   return module.exports;
@@ -218,6 +219,37 @@ test('F09 CloudBase Function URL composition wires the query route to one indepe
   });
   assert.equal(calls.length, 1);
   assert.match(calls[0], /^get:f09_command_idempotency:/);
+});
+
+test('F09 CloudBase main pins the supplied EnvID and can be exercised without initializing the real SDK', async () => {
+  const initCalls = [];
+  const sdkStub = {
+    init(options) {
+      initCalls.push(options);
+      return {
+        database() {
+          return {
+            collection() {
+              throw new Error('invalid event must be rejected before database access');
+            },
+            async startTransaction() {
+              throw new Error('invalid event must be rejected before database access');
+            },
+          };
+        },
+      };
+    },
+  };
+  const { main } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/entrypoints/f09-test-function-url-main.ts'),
+    new Map(),
+    new Map([['@cloudbase/node-sdk', sdkStub]]),
+  );
+
+  assert.deepEqual(initCalls, [{ env: 'cloud1-d2gjahlq39bf141c7' }]);
+  assert.equal(typeof main, 'function');
+  const response = await main({ httpMethod: 'GET', path: '/', body: '' });
+  assert.equal(response.statusCode, 405);
 });
 
 test('F09 Function URL entrypoint rejects caller-supplied owner identity before storage access', async () => {
