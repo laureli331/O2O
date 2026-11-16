@@ -182,6 +182,44 @@ test('F09 Function URL query reports unknown when no original command record exi
   assert.deepEqual(dependencies.calls, ['read:f09_command_idempotency']);
 });
 
+test('F09 CloudBase Function URL composition wires the query route to one independent SDK read', async () => {
+  const { createF09CloudBaseFunctionUrlHandler } = loadTypeScriptModule(
+    path.join(root, 'apps/cloud-functions/src/entrypoints/f09-cloudbase-function-url.ts'),
+  );
+  const calls = [];
+  const database = {
+    collection(name) {
+      return {
+        doc(documentId) {
+          return {
+            async get() {
+              calls.push(`get:${name}:${documentId}`);
+              return { data: [] };
+            },
+          };
+        },
+      };
+    },
+    async startTransaction() {
+      throw new Error('query must not start a transaction');
+    },
+  };
+  const handler = createF09CloudBaseFunctionUrlHandler(database, () => 1_800_000_000_000);
+  const response = await handler(makeEvent({
+    requestId: 'f09_test_composed_query',
+    operationKey: 'f09_test_composed_operation',
+    command: createCommand,
+  }, { path: '/query' }));
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(JSON.parse(response.body), {
+    kind: 'unknown',
+    result: { status: 'unknown', requestId: 'f09_test_composed_query' },
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^get:f09_command_idempotency:/);
+});
+
 test('F09 Function URL entrypoint rejects caller-supplied owner identity before storage access', async () => {
   const { createF09TestFunctionUrlHandler } = loadEntrypoint();
   const dependencies = createDependencies();
