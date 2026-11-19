@@ -221,12 +221,13 @@ test('F09 CloudBase Function URL composition wires the query route to one indepe
   assert.match(calls[0], /^get:f09_command_idempotency:/);
 });
 
-test('F09 CloudBase Function URL composition commits a create then queries the stored original result', async () => {
+test('F09 composition queries a committed command after its response is discarded and rejects changed payloads without writes', async () => {
   const { createF09CloudBaseFunctionUrlHandler } = loadTypeScriptModule(
     path.join(root, 'apps/cloud-functions/src/entrypoints/f09-cloudbase-function-url.ts'),
   );
   const committed = new Map();
   const sdkCalls = [];
+  const writeCalls = [];
   const transactionCalls = [];
   let transactionCount = 0;
   const cloneMap = (source) => new Map([...source].map(([id, value]) => [id, structuredClone(value)]));
@@ -239,22 +240,26 @@ test('F09 CloudBase Function URL composition commits a create then queries the s
           return transactional ? { data: structuredClone(record ?? null) } : { data: record ? [structuredClone(record)] : [] };
         },
         async set(data) {
+          writeCalls.push(`set:${collectionName}:${transactional ? 'tx' : 'db'}`);
           const existed = records.has(documentId);
           records.set(documentId, { _id: documentId, ...structuredClone(data) });
           return existed ? { updated: 1 } : { updated: 0, upserted: [{ _id: documentId }] };
         },
         async update(patch) {
+          writeCalls.push(`update:${collectionName}:${transactional ? 'tx' : 'db'}`);
           const current = records.get(documentId);
           if (!current) return { updated: 0 };
           records.set(documentId, { ...current, ...structuredClone(patch) });
           return { updated: 1 };
         },
         async remove() {
+          writeCalls.push(`remove:${collectionName}:${transactional ? 'tx' : 'db'}`);
           return { deleted: records.delete(documentId) ? 1 : 0 };
         },
       };
     },
     async add(data) {
+      writeCalls.push(`add:${collectionName}:${transactional ? 'tx' : 'db'}`);
       if (records.has(data._id)) return { code: 'DUPLICATE' };
       records.set(data._id, structuredClone(data));
       return { id: data._id, inserted: 1, ok: 1 };
@@ -298,24 +303,54 @@ test('F09 CloudBase Function URL composition commits a create then queries the s
     command: createCommand,
   };
 
-  const mutationResponse = await handler(makeEvent(request));
-  const mutationEnvelope = JSON.parse(mutationResponse.body);
-  assert.equal(mutationResponse.statusCode, 200);
-  assert.equal(mutationEnvelope.kind, 'executed');
-  assert.equal(mutationEnvelope.result.status, 'succeeded');
+  // The synthetic transaction commits, but this caller discards the returned response.
+  // This models an unavailable response at the test boundary, not a real transport failure.
+  await handler(makeEvent(request));
   assert.equal(transactionCount, 1);
   assert.deepEqual(transactionCalls, ['start', 'commit']);
+  const committedSnapshot = structuredClone([...committed.entries()].map(([name, rows]) => [name, [...rows.entries()]]));
+  const committedWriteCalls = [...writeCalls];
 
   sdkCalls.length = 0;
   const queryResponse = await handler(makeEvent(request, { path: '/query' }));
   assert.equal(queryResponse.statusCode, 200);
-  assert.deepEqual(JSON.parse(queryResponse.body), {
-    kind: 'found',
-    result: mutationEnvelope.result,
-  });
+  const queryEnvelope = JSON.parse(queryResponse.body);
+  assert.equal(queryEnvelope.kind, 'found');
+  const storedClaims = [...committed.get('f09_command_idempotency').values()];
+  assert.equal(storedClaims.length, 1);
+  assert.equal(storedClaims[0].originalResult.status, 'succeeded');
+  assert.deepEqual(queryEnvelope.result, storedClaims[0].originalResult);
   assert.equal(transactionCount, 1);
   assert.deepEqual(transactionCalls, ['start', 'commit']);
   assert.deepEqual(sdkCalls, ['get:f09_command_idempotency:db']);
+  assert.deepEqual(writeCalls, committedWriteCalls);
+
+  const changedPayloadResponse = await handler(makeEvent({
+    ...request,
+    command: {
+      ...createCommand,
+      payload: {
+        ...createCommand.payload,
+        draft: { ...createCommand.payload.draft, detailAddress: '9栋902室' },
+      },
+    },
+  }, { path: '/query' }));
+  assert.equal(changedPayloadResponse.statusCode, 200);
+  assert.deepEqual(JSON.parse(changedPayloadResponse.body), {
+    kind: 'rejected',
+    reason: 'payload-mismatch',
+  });
+  assert.equal(transactionCount, 1);
+  assert.deepEqual(transactionCalls, ['start', 'commit']);
+  assert.deepEqual(sdkCalls, [
+    'get:f09_command_idempotency:db',
+    'get:f09_command_idempotency:db',
+  ]);
+  assert.deepEqual(writeCalls, committedWriteCalls);
+  assert.deepEqual(
+    structuredClone([...committed.entries()].map(([name, rows]) => [name, [...rows.entries()]])),
+    committedSnapshot,
+  );
 });
 
 test('F09 CloudBase main pins the supplied EnvID and can be exercised without initializing the real SDK', async () => {
