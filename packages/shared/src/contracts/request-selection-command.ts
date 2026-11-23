@@ -1,0 +1,83 @@
+import { parseCommandEnvelope, type CommandEnvelope } from './command';
+import { parseErrandServiceFee } from './errand-service-fee';
+
+export interface RequestSelectionPayload {
+  readonly applicationId: string;
+  readonly acceptedTimeVersion: number;
+}
+
+export type RequestSelectionCommand = CommandEnvelope<RequestSelectionPayload, 'request.select'>;
+
+export type ParseRequestSelectionResult =
+  | { readonly ok: true; readonly value: RequestSelectionCommand }
+  | { readonly ok: false; readonly reason: string };
+
+/** Client intent only: selecting an application and accepting the displayed time version. */
+export function parseRequestSelectionCommand(input: unknown): ParseRequestSelectionResult {
+  const parsed = parseCommandEnvelope(input);
+  if (!parsed.ok) return { ok: false, reason: `command-${parsed.reason.code}` };
+  const envelope = parsed.value;
+  if (envelope.operation !== 'request.select') return { ok: false, reason: 'invalid-operation' };
+  if (envelope.expectedVersion === undefined || !Number.isSafeInteger(envelope.expectedVersion) || envelope.expectedVersion < 1) {
+    return { ok: false, reason: 'invalid-expected-version' };
+  }
+  const payload = envelope.payload;
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, reason: 'invalid-payload' };
+  const fields = payload as Record<string, unknown>;
+  if (Object.keys(fields).some((field) => !['applicationId', 'acceptedTimeVersion'].includes(field))) return { ok: false, reason: 'unexpected-payload-field' };
+  if (typeof fields.applicationId !== 'string' || fields.applicationId.trim().length === 0) return { ok: false, reason: 'invalid-application-id' };
+  if (typeof fields.acceptedTimeVersion !== 'number' || !Number.isSafeInteger(fields.acceptedTimeVersion) || fields.acceptedTimeVersion < 1) {
+    return { ok: false, reason: 'invalid-time-version' };
+  }
+  return { ok: true, value: { ...envelope, operation: 'request.select', payload: { applicationId: fields.applicationId, acceptedTimeVersion: fields.acceptedTimeVersion } } };
+}
+
+export interface CurrentSelectionFacts {
+  readonly demandVersion: number;
+  readonly timeVersion: number;
+  readonly serviceStartsAtEpochMs: number;
+  readonly serviceExpiresAtEpochMs: number;
+  readonly trustedNowEpochMs: number;
+  readonly applicationId: string;
+  readonly applicationIsActive: boolean;
+  readonly applicationActorId: string;
+  readonly demandKind: 'repair' | 'errand' | 'other';
+  readonly errandFeeYuan?: string;
+  readonly acceptedErrandFeeYuan?: string;
+}
+
+/** Pure matching predicate; facts must be loaded from trusted context within the eventual transaction. */
+export function matchesCurrentSelectionFacts(command: RequestSelectionCommand, facts: CurrentSelectionFacts): boolean {
+  const validTimes = Number.isSafeInteger(facts.serviceStartsAtEpochMs)
+    && Number.isSafeInteger(facts.serviceExpiresAtEpochMs)
+    && Number.isSafeInteger(facts.trustedNowEpochMs)
+    && facts.serviceStartsAtEpochMs > facts.trustedNowEpochMs
+    && facts.serviceExpiresAtEpochMs > facts.serviceStartsAtEpochMs
+    && facts.serviceExpiresAtEpochMs - facts.trustedNowEpochMs <= 720 * 60 * 60 * 1000;
+  let errandFeeMatches = facts.demandKind !== 'errand';
+  if (facts.demandKind === 'errand' && facts.errandFeeYuan !== undefined && facts.acceptedErrandFeeYuan !== undefined) {
+    const currentFee = parseErrandServiceFee(facts.errandFeeYuan);
+    const acceptedFee = parseErrandServiceFee(facts.acceptedErrandFeeYuan);
+    errandFeeMatches = currentFee.ok && acceptedFee.ok && currentFee.valueFen === acceptedFee.valueFen;
+  }
+  return command.objectId.length > 0
+    && command.expectedVersion === facts.demandVersion
+    && command.payload.acceptedTimeVersion === facts.timeVersion
+    && command.payload.applicationId === facts.applicationId
+    && facts.applicationIsActive
+    && facts.applicationActorId.length > 0
+    && validTimes
+    && errandFeeMatches;
+}
+
+/** Logical adapter contract only; no database isolation, authorization, or delivery guarantee is claimed. */
+export const REQUEST_SELECTION_BOUNDARY = {
+  trustedFacts: ['authenticated publisher identity', 'demand ownership and current status', 'active application ownership and accepted terms', 'server clock', 'current demand/time versions', 'commission configuration version and lock rule'],
+  writes: ['unique selected transaction', 'demand selected status/version', 'selected application status', 'contact/address authorization snapshot', 'commission rate/cap snapshot at confirmed selection', 'idempotency result', 'notification intent/outbox event'],
+  atomicity: 'selection, transaction, authorization snapshot, commission snapshot, and idempotency result must commit in one platform-supported transaction; notification delivery is asynchronous and cannot roll back committed selection',
+  idempotency: 'bind trusted actor + operation + demand + canonical payload; replay returns original result; changed payload under same key rejects',
+  concurrency: 'unique constraint or conditional transaction allows one selected application per demand; parse/match functions do not establish this guarantee',
+  unknownCommit: 'query by idempotency key and authoritative demand/transaction state before retry; never report failure or success from timeout alone',
+  evidence: 'logical contract only; physical indexes/transaction limits, two-actor concurrency, authorization revocation, notification recovery, and unknown-commit recovery require SP18 platform evidence',
+  commissionLock: 'repair locks 15% and 30 CNY per-service cap on successful publisher selection; errand locks 15% uncapped on successful selection; no commission billing workflow is implemented here',
+} as const;

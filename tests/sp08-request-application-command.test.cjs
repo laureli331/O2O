@@ -23,6 +23,7 @@ function load(relativePath, cache = new Map()) {
 }
 
 const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
+const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELECTION_BOUNDARY } = load('contracts/request-selection-command.ts');
 function command(operation, payload, expectedVersion = 4) {
   return { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operation, operationKey: 'k1', expectedVersion, payload };
 }
@@ -69,4 +70,26 @@ test('contract records private applicant visibility and server-only transaction 
   const source = fs.readFileSync(path.join(sharedRoot, 'contracts', 'request-application-command.ts'), 'utf8');
   assert.match(source, /not proof of DB isolation or authorization/);
   assert.doesNotMatch(source, /\bany\b/);
+});
+
+test('selection command accepts only chosen application and time version as client intent', () => {
+  const input = { protocolVersion: 1, requestId: 'sel1', objectId: 'd1', operation: 'request.select', operationKey: 'k1', expectedVersion: 5, payload: { applicationId: 'a1', acceptedTimeVersion: 3 } };
+  const parsed = parseRequestSelectionCommand(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parseRequestSelectionCommand({ ...input, payload: { ...input.payload, applicantId: 'forged' } }).ok, false);
+  assert.equal(parseRequestSelectionCommand({ ...input, expectedVersion: undefined }).ok, false);
+});
+
+test('selection matcher requires active current application, future service window within 720h and exact errand fee', () => {
+  const parsed = parseRequestSelectionCommand({ protocolVersion: 1, requestId: 's', objectId: 'd', operation: 'request.select', operationKey: 'k', expectedVersion: 5, payload: { applicationId: 'a', acceptedTimeVersion: 3 } });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const facts = { demandVersion: 5, timeVersion: 3, serviceStartsAtEpochMs: 2_000_000, serviceExpiresAtEpochMs: 2_100_000, trustedNowEpochMs: 1_000_000, applicationId: 'a', applicationIsActive: true, applicationActorId: 'provider', demandKind: 'repair' };
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, facts), true);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationIsActive: false }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 721 * 60 * 60 * 1000 + 1_000_000 }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' }), true);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.31' }), false);
+  assert.match(REQUEST_SELECTION_BOUNDARY.evidence, /physical indexes/);
+  assert.match(REQUEST_SELECTION_BOUNDARY.commissionLock, /30 CNY per-service cap/);
 });

@@ -38,4 +38,5 @@ export * from './rating-response-text';
 export * from './repair-other-public-text';
 export * from './repair-request-publication';
 export * from './request-application-command';
+export * from './request-selection-command';
 export * from './result';
