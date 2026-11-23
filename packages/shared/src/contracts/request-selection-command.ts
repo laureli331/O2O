@@ -33,36 +33,46 @@ export function parseRequestSelectionCommand(input: unknown): ParseRequestSelect
 }
 
 export interface CurrentSelectionFacts {
+  readonly demandId: string;
+  readonly applicationDemandId: string;
   readonly demandVersion: number;
   readonly timeVersion: number;
+  /** Versions the selected applicant accepted when this application was last made effective. */
+  readonly applicationAcceptedDemandVersion: number;
+  readonly applicationAcceptedTimeVersion: number;
   readonly serviceStartsAtEpochMs: number;
   readonly serviceExpiresAtEpochMs: number;
   readonly trustedNowEpochMs: number;
   readonly applicationId: string;
   readonly applicationIsActive: boolean;
   readonly applicationActorId: string;
-  readonly demandKind: 'repair' | 'errand' | 'other';
+  readonly demandKind: string;
   readonly errandFeeYuan?: string;
   readonly acceptedErrandFeeYuan?: string;
 }
 
 /** Pure matching predicate; facts must be loaded from trusted context within the eventual transaction. */
 export function matchesCurrentSelectionFacts(command: RequestSelectionCommand, facts: CurrentSelectionFacts): boolean {
+  if (facts.demandKind !== 'repair' && facts.demandKind !== 'errand') return false;
   const validTimes = Number.isSafeInteger(facts.serviceStartsAtEpochMs)
     && Number.isSafeInteger(facts.serviceExpiresAtEpochMs)
     && Number.isSafeInteger(facts.trustedNowEpochMs)
     && facts.serviceStartsAtEpochMs > facts.trustedNowEpochMs
     && facts.serviceExpiresAtEpochMs > facts.serviceStartsAtEpochMs
     && facts.serviceExpiresAtEpochMs - facts.trustedNowEpochMs <= 720 * 60 * 60 * 1000;
-  let errandFeeMatches = facts.demandKind !== 'errand';
+  let errandFeeMatches = true;
   if (facts.demandKind === 'errand' && facts.errandFeeYuan !== undefined && facts.acceptedErrandFeeYuan !== undefined) {
     const currentFee = parseErrandServiceFee(facts.errandFeeYuan);
     const acceptedFee = parseErrandServiceFee(facts.acceptedErrandFeeYuan);
     errandFeeMatches = currentFee.ok && acceptedFee.ok && currentFee.valueFen === acceptedFee.valueFen;
   }
   return command.objectId.length > 0
+    && facts.demandId === command.objectId
+    && facts.applicationDemandId === facts.demandId
     && command.expectedVersion === facts.demandVersion
     && command.payload.acceptedTimeVersion === facts.timeVersion
+    && facts.applicationAcceptedDemandVersion === facts.demandVersion
+    && facts.applicationAcceptedTimeVersion === facts.timeVersion
     && command.payload.applicationId === facts.applicationId
     && facts.applicationIsActive
     && facts.applicationActorId.length > 0
