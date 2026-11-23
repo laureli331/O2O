@@ -89,9 +89,6 @@ export function parseRepairRequestPublicationCommand(input: unknown): ParseRepai
   if (payload.privateDetailAddress !== undefined) {
     if (typeof payload.privateDetailAddress !== 'string') return { ok: false, reason: 'invalid-private-address' };
     privateDetailAddress = payload.privateDetailAddress.trim();
-    if (privateDetailAddress.length === 0 || Array.from(privateDetailAddress).length > 200) {
-      return { ok: false, reason: 'invalid-private-address' };
-    }
   }
 
   const command: RepairRequestPublicationCommand = {

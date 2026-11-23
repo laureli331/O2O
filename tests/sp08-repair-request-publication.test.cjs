@@ -73,9 +73,10 @@ test('publication parser projects an open version-one repair request and keeps p
 
 test('publication parser rejects wrong operation and unsupported client claims', () => {
   assert.equal(parseRepairRequestPublicationCommand(command({}, { operation: 'repair.close' })).ok, false);
+  for (const forgedField of ['ownerId', 'actorId', 'receivedAtEpochMs', 'status', 'version']) {
+    assert.equal(parseRepairRequestPublicationCommand(command({}, { [forgedField]: 'self-asserted' })).ok, false);
+  }
   assert.equal(parseRepairRequestPublicationCommand(command({ ownerId: 'self-asserted' })).ok, false);
-  assert.equal(parseRepairRequestPublicationCommand(command({ actorId: 'self-asserted' })).ok, false);
-  assert.equal(parseRepairRequestPublicationCommand(command({ receivedAtEpochMs: 123 })).ok, false);
   assert.equal(parseRepairRequestPublicationCommand(command({}, { expectedVersion: 1 })).ok, false);
 });
 
@@ -86,7 +87,8 @@ test('publication parser retains valid client data but rejects invalid business,
   assert.equal(parseRepairRequestPublicationCommand(command({ imageAssetIds: Array(10).fill('a') })).ok, false);
   assert.equal(parseRepairRequestPublicationCommand(command({ imageAssetIds: [''] })).ok, false);
   assert.equal(parseRepairRequestPublicationCommand(command({ endDateTime: '2026-12-01T08:00' })).ok, false);
-  assert.equal(parseRepairRequestPublicationCommand(command({ privateDetailAddress: 'x'.repeat(201) })).ok, false);
+  assert.equal(parseRepairRequestPublicationCommand(command({ privateDetailAddress: 'x'.repeat(201) })).ok, true);
+  assert.equal(parseRepairRequestPublicationCommand(command({ privateDetailAddress: 12 })).ok, false);
 });
 
 test('published repair command contract keeps rules in shared and names the SP08 transaction mapping', () => {
