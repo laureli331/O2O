@@ -11,7 +11,10 @@ test('Node release signature candidate is manual, read-only, pinned, and digest-
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/sp08-node-signature-verify.yml'), 'utf8');
   const script = fs.readFileSync(path.join(root, 'tools/sp08-node-signature-verify.sh'), 'utf8');
 
-  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /push:\s+branches:\s+- codex\/sp08-node-signature-verify/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/codex\/sp08-node-signature-verify'/);
+  assert.match(workflow, /github\.run_attempt == 1/);
+  assert.doesNotMatch(workflow, /workflow_dispatch|pull_request|schedule:/);
   assert.match(workflow, /runs-on: ubuntu-24\.04/);
   assert.match(workflow, /permissions:\s+contents: read/);
   assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
