@@ -69,5 +69,5 @@ test('project handoff separates verified Node signature evidence from the unfini
   assert.match(handoff, /conclusion `success`/);
   assert.match(handoff, /Signature valid; signed manifest matches the recorded archive SHA-256/);
   assert.match(handoff, /SHA-256 为 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb`/);
-  assert.match(handoff, /保持A3-03 `HOLD`/);
+  assert.match(handoff, /A3-03继续 `HOLD`/);
 });
