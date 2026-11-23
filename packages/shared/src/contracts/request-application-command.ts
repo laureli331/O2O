@@ -97,11 +97,13 @@ export function matchesCurrentErrandApplicationTerms(
   command: ErrandApplicationCommand,
   current: CurrentErrandApplicationTerms,
 ): boolean {
-  const fee = parseErrandServiceFee(current.serviceFeeYuan);
-  return fee.ok
+  const currentFee = parseErrandServiceFee(current.serviceFeeYuan);
+  const acceptedFee = parseErrandServiceFee(command.payload.acceptedServiceFeeYuan);
+  return currentFee.ok
+    && acceptedFee.ok
     && command.expectedVersion === current.demandVersion
     && command.payload.acceptedTimeVersion === current.timeVersion
-    && command.payload.acceptedServiceFeeYuan === current.serviceFeeYuan;
+    && acceptedFee.valueFen === currentFee.valueFen;
 }
 
 /** Read visibility and logical writes for adapters. This is not proof of DB isolation or authorization. */

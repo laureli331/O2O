@@ -51,8 +51,13 @@ test('global demand version rejects stale fee acceptance after an amount change 
   assert.equal(parsed.ok, true);
   if (!parsed.ok || parsed.value.kind !== 'errand') return;
   assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12.30', timeVersion: 7 }), true);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12.3', timeVersion: 7 }), true);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12', timeVersion: 7 }), false);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: 'not-money', timeVersion: 7 }), false);
+  const malformedAcceptedFee = { ...parsed.value.command, payload: { ...parsed.value.command.payload, acceptedServiceFeeYuan: '12.301' } };
+  assert.equal(matchesCurrentErrandApplicationTerms(malformedAcceptedFee, { demandVersion: 10, serviceFeeYuan: '12.30', timeVersion: 7 }), false);
   // The fee changed and returned to the same value, but the monotonic demand version advanced.
-  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 12, serviceFeeYuan: '12.30', timeVersion: 7 }), false);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 12, serviceFeeYuan: '12', timeVersion: 7 }), false);
   assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '15.00', timeVersion: 7 }), false);
   assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12.30', timeVersion: 8 }), false);
 });
