@@ -95,6 +95,12 @@ test('selection matcher requires active current application, future service wind
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 720 * 60 * 60 * 1000 + 1_000_000 }), true);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' }), true);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.31' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', acceptedErrandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: 'bad', acceptedErrandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: 'bad' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, facts), true);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', demandVersion: 7, applicationAcceptedDemandVersion: 5, errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.30' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'other' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'invalid' }), false);

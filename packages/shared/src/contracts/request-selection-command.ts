@@ -60,7 +60,7 @@ export function matchesCurrentSelectionFacts(command: RequestSelectionCommand, f
     && facts.serviceStartsAtEpochMs > facts.trustedNowEpochMs
     && facts.serviceExpiresAtEpochMs > facts.serviceStartsAtEpochMs
     && facts.serviceExpiresAtEpochMs - facts.trustedNowEpochMs <= 720 * 60 * 60 * 1000;
-  let errandFeeMatches = true;
+  let errandFeeMatches = facts.demandKind === 'repair';
   if (facts.demandKind === 'errand' && facts.errandFeeYuan !== undefined && facts.acceptedErrandFeeYuan !== undefined) {
     const currentFee = parseErrandServiceFee(facts.errandFeeYuan);
     const acceptedFee = parseErrandServiceFee(facts.acceptedErrandFeeYuan);
