@@ -60,7 +60,12 @@ test('FR00 maps first-release contracts to code, remaining evidence, and a gated
     assert.ok(document.includes(evidence), `missing TLS evidence boundary ${evidence}`);
   }
   assert.ok(document.includes('A3-03 HOLD'));
-  assert.match(document, /FR00-02：只做SP08本地/);
+  assert.match(document, /#### FR00-02 维修需求发布契约增量/);
+  assert.match(document, /本地 shared 契约 `repair\.publish`/);
+  assert.match(document, /本增量没有接云或证明物理原子性/);
+  assert.match(document, /#### FR00-03 跑腿需求发布契约增量/);
+  assert.match(document, /本地 shared 契约 `errand\.publish`/);
+  assert.match(document, /不代表SP08产品验收或FR01放行/);
   assert.ok(document.includes('维修15%同次封顶30元、跑腿15%不封顶'));
   assert.ok(document.includes('D03–D08候选不作全局前置'));
 });
