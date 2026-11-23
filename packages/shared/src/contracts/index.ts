@@ -35,4 +35,5 @@ export * from './rating-image-count';
 export * from './rating-text';
 export * from './rating-response-text';
 export * from './repair-other-public-text';
+export * from './repair-request-publication';
 export * from './result';
