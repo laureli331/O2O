@@ -50,3 +50,17 @@ test('confirmed phased scope keeps full product acceptance open and documents na
   assert.ok(document.includes('A3-03保持HOLD'));
   assert.ok(document.includes('连续14天稳定观察'));
 });
+
+test('FR00 maps first-release contracts to code, remaining evidence, and a gated next unit', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  for (const contract of ['BA01/03/04/11/15', 'E02/BA03', 'E03/BA10/BA11/BA13', 'BA09/TX11', 'BA05/13', 'E04/BA08/TX06/07', 'BA07/TX05', 'QG01/E03']) {
+    assert.ok(document.includes(contract), `missing FR00 contract mapping ${contract}`);
+  }
+  for (const evidence of ['44751703864', '44740089494', '44740422789', '45001327119', '同一作业、一次性绑定']) {
+    assert.ok(document.includes(evidence), `missing TLS evidence boundary ${evidence}`);
+  }
+  assert.ok(document.includes('A3-03 HOLD'));
+  assert.match(document, /FR00-02：只做SP08本地/);
+  assert.ok(document.includes('维修15%同次封顶30元、跑腿15%不封顶'));
+  assert.ok(document.includes('D03–D08候选不作全局前置'));
+});
