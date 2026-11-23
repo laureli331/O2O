@@ -37,3 +37,21 @@ test('project handoff points to the governing plan, quality contract, and detail
     assert.ok(handoff.includes(reference), `handoff does not reference: ${reference}`);
   }
 });
+
+test('project handoff records the bounded Node download result and cleanup evidence', () => {
+  const handoff = fs.readFileSync(handoffPath, 'utf8');
+
+  assert.match(handoff, /SP08\/A3-03「上海无公网 CVM 下载 Node 并校验与回收」/);
+  assert.match(handoff, /ins-f5c90v0h/);
+  assert.match(handoff, /命令成功.*ExitCode `0`/);
+  assert.match(handoff, /2026-11-23 19:12:13（Asia\/Shanghai）/);
+  assert.match(handoff, /没有单独显示 TAT invocation\/task ID/);
+  assert.match(handoff, /169\.254\.0\.3/);
+  assert.match(handoff, /`32064292` 字节/);
+  assert.match(handoff, /4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb/);
+  assert.match(handoff, /上海云硬盘库存为 0/);
+  assert.match(handoff, /撤回本次添加的 5 条出站规则/);
+  assert.match(handoff, /本轮未读取账单，尚未结算/);
+  assert.match(handoff, /上游签名未验证/);
+  assert.match(handoff, /SP08-A3-03 `HOLD`/);
+});
