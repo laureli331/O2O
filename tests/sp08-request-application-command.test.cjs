@@ -1,0 +1,55 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+const root = path.resolve(__dirname, '..');
+const sharedRoot = path.join(root, 'packages', 'shared', 'src');
+function load(relativePath, cache = new Map()) {
+  const filePath = path.resolve(sharedRoot, relativePath.endsWith('.ts') ? relativePath : `${relativePath}.ts`);
+  if (cache.has(filePath)) return cache.get(filePath);
+  const source = fs.readFileSync(filePath, 'utf8');
+  const javascript = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  cache.set(filePath, module.exports);
+  new Function('exports', 'require', 'module', javascript)(module.exports, (specifier) => {
+    assert.ok(specifier.startsWith('.'));
+    const resolved = path.resolve(path.dirname(filePath), specifier);
+    return load(path.relative(sharedRoot, fs.existsSync(`${resolved}.ts`) ? `${resolved}.ts` : path.join(resolved, 'index.ts')), cache);
+  }, module);
+  cache.set(filePath, module.exports);
+  return module.exports;
+}
+
+const { parseRequestApplicationCommand, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
+function command(operation, payload, expectedVersion = 4) {
+  return { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operation, operationKey: 'k1', expectedVersion, payload };
+}
+
+test('repair application accepts optional estimate and bounded explanation without claiming a formal fee', () => {
+  const result = parseRequestApplicationCommand(command('repair.apply', { explanation: '可周末上门', estimatedServiceFeeYuan: '0', acceptedTimeVersion: 2 }));
+  assert.equal(result.ok, true);
+  assert.equal(result.value.estimatedServiceFeeFen, 0);
+  assert.equal(parseRequestApplicationCommand(command('repair.apply', { estimatedServiceFeeYuan: '1.001', acceptedTimeVersion: 2 })).ok, false);
+  assert.equal(parseRequestApplicationCommand(command('repair.apply', { explanation: '修'.repeat(301), acceptedTimeVersion: 2 })).ok, false);
+});
+
+test('errand application repeats publisher fee and accepted time version, with conditional applicant advance terms', () => {
+  const accepted = parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12.30', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: true, advanceLimitYuan: '80' } }));
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.value.acceptedServiceFeeFen, 1230);
+  assert.equal(accepted.value.advanceTerms.advanceLimitFen, 8000);
+  assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '0', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: false } })).ok, false);
+  assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: true } })).ok, false);
+  assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 0, advanceTerms: { willingToAdvance: false } })).ok, false);
+});
+
+test('contract records private applicant visibility and server-only transaction invariants', () => {
+  assert.equal(REQUEST_APPLICATION_BOUNDARY.reads.otherApplicants, 'publisher-only');
+  assert.match(REQUEST_APPLICATION_BOUNDARY.idempotency, /trusted actor/);
+  assert.match(REQUEST_APPLICATION_BOUNDARY.ordering, /withdraw then reapply/);
+  const source = fs.readFileSync(path.join(sharedRoot, 'contracts', 'request-application-command.ts'), 'utf8');
+  assert.match(source, /not proof of DB isolation or authorization/);
+  assert.doesNotMatch(source, /\bany\b/);
+});
