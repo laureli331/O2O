@@ -12,7 +12,7 @@
   "residentCommission": "existing-rules",
   "deferred": ["secondhand", "other-services", "ai", "coupons", "merchant-paid-membership", "banner-production", "advertising", "advanced-analytics"],
   "tasks": [
-    {"id": "FR00", "title": "接续与首批验收映射", "sourceCards": ["SP08"], "dependsOn": [], "status": "planned"},
+    {"id": "FR00", "title": "接续与首批验收映射", "sourceCards": ["SP08"], "dependsOn": [], "status": "planned", "executionUnits": [{"id": "FR00-05", "title": "维修、跑腿选人确认命令契约", "sourceCards": ["SP08"], "status": "implemented-local-contract", "commit": "068faa7791530cd6c62219a1d5c2f78b4c4bfd1f", "validation": ["Node 20.19.3/npm 10.8.2: 23 SP08/F09 tests passed", "check:shared passed", "check:boundaries passed", "git diff --check passed"], "logicalWriteSet": ["unique selected transaction and demand/application status versions", "necessary contact/address authorization snapshot", "commission rate/cap snapshot at successful selection", "idempotency result and notification intent/outbox event"], "evidenceGaps": ["physical indexes and platform transaction guarantees", "authenticated actor and object/application authorization", "two-actor concurrent selection and unknown-commit recovery", "authorization revocation and notification delivery recovery"], "releaseGate": "FR01 not released; A3-03 HOLD"}]},
     {"id": "FR01", "title": "身份、内容、通知、运营及佣金支付基础", "sourceCards": ["SP09", "SP10", "SP11", "SP12", "SP13", "SP14"], "dependsOn": ["FR00"], "status": "planned"},
     {"id": "FR02", "title": "维修跑腿发布、申请及确认", "sourceCards": ["SP15", "SP16", "SP17", "SP18"], "dependsOn": ["FR01"], "status": "planned"},
     {"id": "FR03", "title": "履约、异常、评价与居民闭环", "sourceCards": ["SP19", "SP20", "SP21", "SP22"], "dependsOn": ["FR02"], "status": "planned"},
