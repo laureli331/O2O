@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-23",
+  "targetDate": "2026-12-31",
+  "targetIsCommitment": false,
+  "scopeConfirmed": true,
+  "productAcceptancePassed": false,
+  "executionModel": "gpt-6-luna",
+  "originalPlan": "docs/v1-executable-development-plan-20261027.json",
+  "qualityContract": "docs/v1-quality-acceptance-20261027.json",
+  "includedBusinesses": ["repair", "errand"],
+  "merchantMode": "free-trial-basic-display",
+  "residentCommission": "existing-rules",
+  "deferred": ["secondhand", "other-services", "ai", "coupons", "merchant-paid-membership", "banner-production", "advertising", "advanced-analytics"],
+  "tasks": [
+    {"id": "FR00", "title": "接续与首批验收映射", "sourceCards": ["SP08"], "dependsOn": [], "status": "planned"},
+    {"id": "FR01", "title": "身份、内容、通知、运营及佣金支付基础", "sourceCards": ["SP09", "SP10", "SP11", "SP12", "SP13", "SP14"], "dependsOn": ["FR00"], "status": "planned"},
+    {"id": "FR02", "title": "维修跑腿发布、申请及确认", "sourceCards": ["SP15", "SP16", "SP17", "SP18"], "dependsOn": ["FR01"], "status": "planned"},
+    {"id": "FR03", "title": "履约、异常、评价与居民闭环", "sourceCards": ["SP19", "SP20", "SP21", "SP22"], "dependsOn": ["FR02"], "status": "planned"},
+    {"id": "FR04", "title": "佣金账单、缴纳、更正与退款", "sourceCards": ["SP29", "SP30"], "dependsOn": ["FR03"], "status": "planned"},
+    {"id": "FR05", "title": "免费试用商家审核及基础展示", "sourceCards": ["SP23", "SP24"], "dependsOn": ["FR03"], "status": "planned"},
+    {"id": "FR06", "title": "首批集成与真机验收", "sourceCards": ["SP34", "SP35"], "dependsOn": ["FR04", "FR05"], "status": "planned"},
+    {"id": "FR07", "title": "运营交接、批准发布及稳定观察", "sourceCards": ["SP36"], "dependsOn": ["FR06"], "status": "planned"}
+  ]
+}
