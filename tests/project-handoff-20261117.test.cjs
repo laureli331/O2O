@@ -55,3 +55,16 @@ test('project handoff records the bounded Node download result and cleanup evide
   assert.match(handoff, /上游签名未验证/);
   assert.match(handoff, /SP08-A3-03 `HOLD`/);
 });
+
+test('project handoff separates verified Node signature evidence from the unfinished digest check', () => {
+  const handoff = fs.readFileSync(handoffPath, 'utf8');
+
+  assert.match(handoff, /workflow run `45170319648`/);
+  assert.match(handoff, /Good signature/);
+  assert.match(handoff, /5BE8A3F6C8A5C01D106C0AD820B1A390B168D356/);
+  assert.match(handoff, /唯一归档摘要比较没有运行/);
+  assert.match(handoff, /REST tree SHA `c5acf166384a07e0293dbc0ca1f01da9dc227626`/);
+  assert.match(handoff, /返回commit SHA `fa45cf97df773e2e2453911e0daea77ce8205be1`，与目标d2不符/);
+  assert.match(handoff, /未更新任何ref/);
+  assert.match(handoff, /保持A3-03 `HOLD`/);
+});
