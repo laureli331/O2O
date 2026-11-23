@@ -64,7 +64,10 @@ test('project handoff separates verified Node signature evidence from the unfini
   assert.match(handoff, /5BE8A3F6C8A5C01D106C0AD820B1A390B168D356/);
   assert.match(handoff, /唯一归档摘要比较没有运行/);
   assert.match(handoff, /REST tree SHA `c5acf166384a07e0293dbc0ca1f01da9dc227626`/);
-  assert.match(handoff, /返回commit SHA `fa45cf97df773e2e2453911e0daea77ce8205be1`，与目标d2不符/);
-  assert.match(handoff, /未更新任何ref/);
+  assert.match(handoff, /返回commit SHA `fa45cf97df773e2e2453911e0daea77ce8205be1`，与本地d2 SHA不同/);
+  assert.match(handoff, /验签run：`45173961060`/);
+  assert.match(handoff, /conclusion `success`/);
+  assert.match(handoff, /Signature valid; signed manifest matches the recorded archive SHA-256/);
+  assert.match(handoff, /SHA-256 为 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb`/);
   assert.match(handoff, /保持A3-03 `HOLD`/);
 });
