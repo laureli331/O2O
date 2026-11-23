@@ -22,7 +22,7 @@ function load(relativePath, cache = new Map()) {
   return module.exports;
 }
 
-const { parseRequestApplicationCommand, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
+const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
 function command(operation, payload, expectedVersion = 4) {
   return { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operation, operationKey: 'k1', expectedVersion, payload };
 }
@@ -42,7 +42,19 @@ test('errand application repeats publisher fee and accepted time version, with c
   assert.equal(accepted.value.advanceTerms.advanceLimitFen, 8000);
   assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '0', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: false } })).ok, false);
   assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: true } })).ok, false);
+  assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: false, unrecognized: 'different-payload' } })).ok, false);
   assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 0, advanceTerms: { willingToAdvance: false } })).ok, false);
+});
+
+test('global demand version rejects stale fee acceptance after an amount change and ABA restoration', () => {
+  const parsed = parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12.30', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: false } }, 10));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok || parsed.value.kind !== 'errand') return;
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12.30', timeVersion: 7 }), true);
+  // The fee changed and returned to the same value, but the monotonic demand version advanced.
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 12, serviceFeeYuan: '12.30', timeVersion: 7 }), false);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '15.00', timeVersion: 7 }), false);
+  assert.equal(matchesCurrentErrandApplicationTerms(parsed.value.command, { demandVersion: 10, serviceFeeYuan: '12.30', timeVersion: 8 }), false);
 });
 
 test('contract records private applicant visibility and server-only transaction invariants', () => {

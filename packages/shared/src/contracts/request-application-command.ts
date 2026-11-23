@@ -27,6 +27,12 @@ export type ParseRequestApplicationResult =
   | { readonly ok: true; readonly value: ParsedRequestApplication }
   | { readonly ok: false; readonly reason: string };
 
+export interface CurrentErrandApplicationTerms {
+  readonly demandVersion: number;
+  readonly serviceFeeYuan: string;
+  readonly timeVersion: number;
+}
+
 function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === 'object' && input !== null && !Array.isArray(input);
 }
@@ -86,12 +92,24 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
   return { ok: false, reason: 'invalid-operation' };
 }
 
+/** Compare a parsed acceptance with server-loaded current terms; adapters must do this in the write transaction. */
+export function matchesCurrentErrandApplicationTerms(
+  command: ErrandApplicationCommand,
+  current: CurrentErrandApplicationTerms,
+): boolean {
+  const fee = parseErrandServiceFee(current.serviceFeeYuan);
+  return fee.ok
+    && command.expectedVersion === current.demandVersion
+    && command.payload.acceptedTimeVersion === current.timeVersion
+    && command.payload.acceptedServiceFeeYuan === current.serviceFeeYuan;
+}
+
 /** Read visibility and logical writes for adapters. This is not proof of DB isolation or authorization. */
 export const REQUEST_APPLICATION_BOUNDARY = {
   reads: { publicDemand: 'applicant-and-publisher', applicantApplication: 'applicant-and-publisher', otherApplicants: 'publisher-only' },
   writes: ['application', 'idempotency-result', 'necessary-event-intent'],
   idempotency: 'bind trusted actor + operation + demand + canonical payload; same payload returns original result, different payload rejects',
-  versions: 'compare demand expectedVersion and acceptedTimeVersion to current server-loaded versions within the write transaction',
+  versions: 'compare demand expectedVersion, acceptedTimeVersion and accepted service-fee value with server-loaded current terms in one write transaction; every demand edit, including fee changes and restoration to an earlier value, increments the same monotonic demand version; no separate fee version exists',
   ordering: 'first successful valid application creates order; edit preserves it; withdraw then reapply creates a new order',
   uniqueness: 'one active application per trusted natural person and demand',
 } as const;
