@@ -24,12 +24,14 @@ function load(relativePath, cache = new Map()) {
 const { parseErrandRequestPublicationCommand, ERRAND_TASK_TYPES } = load('contracts/errand-request-publication.ts');
 
 function command(payload, operation = 'errand.publish') {
+  const requestPayload = { title: '代取包裹', description: '今天帮忙取送一个包裹',
+    taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
+    startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00',
+    attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', ...payload };
+  for (const [field, value] of Object.entries(requestPayload)) if (value === undefined) delete requestPayload[field];
   return {
     protocolVersion: 1, requestId: 'req-1', objectId: 'new-errand-request', operation,
-    operationKey: 'publish-1', payload: { title: '代取包裹', description: '今天帮忙取送一个包裹',
-      taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
-      startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00',
-      attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', ...payload },
+    operationKey: 'publish-1', payload: requestPayload,
   };
 }
 
@@ -40,6 +42,8 @@ test('projects a valid errand request into public and private views with initial
   assert.equal(result.value.publicProjection.landmark, '南门');
   assert.equal(result.value.privateProjection.pickupAddress, '小区驿站');
   assert.equal(result.value.privateProjection.deliveryAddress, '幸福社区东门');
+  assert.deepEqual(result.value.privateProjection.attachmentAssetIds, []);
+  assert.equal('attachmentAssetIds' in result.value.publicProjection, false);
   assert.equal('pickupAddress' in result.value.publicProjection, false);
   assert.equal(result.value.initialStatus, 'open');
   assert.equal(result.value.initialVersion, 1);
@@ -68,6 +72,24 @@ test('validates service fee, estimated goods amount, time range and attachment b
   assert.equal(parseErrandRequestPublicationCommand(command({ attachmentAssetIds: Array.from({ length: 9 }, (_, index) => `asset-${index}`) })).ok, true);
   assert.equal(parseErrandRequestPublicationCommand(command({ attachmentAssetIds: Array.from({ length: 10 }, (_, index) => `asset-${index}`) })).ok, false);
   assert.equal(parseErrandRequestPublicationCommand(command({ taskType: '代买日用品/菜/饭', pickupAddress: undefined, purchaseDescription: '苹果', goodsEstimateYuan: '0' })).ok, false);
+});
+
+test('validates optional phone and rejects malformed present conditional fields', () => {
+  assert.equal(parseErrandRequestPublicationCommand(command({ recipientPhone: '13800138000' })).ok, true);
+  for (const recipientPhone of ['', '1380013800', '1380013800a', 13800138000, null]) {
+    assert.equal(parseErrandRequestPublicationCommand(command({ recipientPhone })).ok, false);
+  }
+  for (const pickupAddress of ['', null, 1]) {
+    assert.equal(parseErrandRequestPublicationCommand(command({ taskType: '代买日用品/菜/饭', pickupAddress, purchaseDescription: '苹果', goodsEstimateYuan: '10' })).ok, false);
+  }
+  for (const purchaseDescription of ['', null, 1]) {
+    assert.equal(parseErrandRequestPublicationCommand(command({ purchaseDescription })).ok, false);
+  }
+  for (const goodsEstimateYuan of ['', null, 0, '0', '1.001']) {
+    assert.equal(parseErrandRequestPublicationCommand(command({ taskType: '代买日用品/菜/饭', pickupAddress: undefined, purchaseDescription: '苹果', goodsEstimateYuan })).ok, false);
+  }
+  for (const contactName of ['', null, 1]) assert.equal(parseErrandRequestPublicationCommand(command({ contactName })).ok, false);
+  for (const pickupCode of ['', null, 1]) assert.equal(parseErrandRequestPublicationCommand(command({ pickupCode })).ok, false);
 });
 
 test('rejects unexpected command or payload fields and does not trust client identity/time fields', () => {

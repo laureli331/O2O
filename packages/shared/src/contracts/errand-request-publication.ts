@@ -3,6 +3,7 @@ import { validateErrandAttachmentCount } from './errand-attachment-count';
 import { parseErrandServiceFee } from './errand-service-fee';
 import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
 import { validateRepairOtherPublicText } from './repair-other-public-text';
+import { validatePrivateAddressBookPhone } from './private-address-book';
 
 export const ERRAND_TASK_TYPES = [
   '取送物品',
@@ -45,11 +46,11 @@ export interface ErrandRequestPublicationPlan {
     readonly serviceFeeFen: number;
     readonly startDateTime: string;
     readonly endDateTime: string;
-    readonly attachmentAssetIds: readonly string[];
     readonly purchaseDescription?: string;
     readonly goodsEstimateFen?: number;
   };
   readonly privateProjection: {
+    readonly attachmentAssetIds: readonly string[];
     readonly deliveryAddress: string;
     readonly pickupAddress?: string;
     readonly contactName?: string;
@@ -123,12 +124,18 @@ export function parseErrandRequestPublicationCommand(input: unknown): ParseErran
 
   const deliveryAddress = trimmedRequiredText(source.deliveryAddress);
   if (deliveryAddress === undefined) return { ok: false, reason: 'invalid-delivery-address' };
-  const pickupAddress = source.pickupAddress === undefined ? undefined : trimmedRequiredText(source.pickupAddress);
+  const hasPickupAddress = Object.prototype.hasOwnProperty.call(source, 'pickupAddress');
+  const pickupAddress = hasPickupAddress ? trimmedRequiredText(source.pickupAddress) : undefined;
+  if (hasPickupAddress && pickupAddress === undefined) return { ok: false, reason: 'invalid-pickup-address' };
   if ((isBuy && pickupAddress !== undefined) || (!isBuy && pickupAddress === undefined)) {
     return { ok: false, reason: 'invalid-pickup-address' };
   }
-  const purchaseDescription = source.purchaseDescription === undefined ? undefined : trimmedRequiredText(source.purchaseDescription);
-  const goodsEstimate = source.goodsEstimateYuan === undefined ? undefined : parseErrandServiceFee(source.goodsEstimateYuan);
+  const hasPurchaseDescription = Object.prototype.hasOwnProperty.call(source, 'purchaseDescription');
+  const purchaseDescription = hasPurchaseDescription ? trimmedRequiredText(source.purchaseDescription) : undefined;
+  if (hasPurchaseDescription && purchaseDescription === undefined) return { ok: false, reason: 'invalid-purchase-description' };
+  const hasGoodsEstimate = Object.prototype.hasOwnProperty.call(source, 'goodsEstimateYuan');
+  const goodsEstimate = hasGoodsEstimate ? parseErrandServiceFee(source.goodsEstimateYuan) : undefined;
+  if (hasGoodsEstimate && !goodsEstimate?.ok) return { ok: false, reason: 'invalid-goods-estimate' };
   if (isBuy && (purchaseDescription === undefined || goodsEstimate === undefined || !goodsEstimate.ok)) {
     return { ok: false, reason: 'invalid-purchase-details' };
   }
@@ -138,12 +145,16 @@ export function parseErrandRequestPublicationCommand(input: unknown): ParseErran
 
   const landmark = source.landmark === undefined ? undefined : typeof source.landmark === 'string' ? source.landmark.trim() : null;
   if (landmark === null || (landmark !== undefined && Array.from(landmark).length > 50)) return { ok: false, reason: 'invalid-landmark' };
-  const contactName = source.contactName === undefined ? undefined : trimmedRequiredText(source.contactName);
-  const recipientPhone = source.recipientPhone === undefined ? undefined : trimmedRequiredText(source.recipientPhone);
-  const pickupCode = source.pickupCode === undefined ? undefined : trimmedRequiredText(source.pickupCode);
-  if ((source.contactName !== undefined && contactName === undefined)
-    || (source.recipientPhone !== undefined && recipientPhone === undefined)
-    || (source.pickupCode !== undefined && pickupCode === undefined)) return { ok: false, reason: 'invalid-private-text' };
+  const hasContactName = Object.prototype.hasOwnProperty.call(source, 'contactName');
+  const contactName = hasContactName ? trimmedRequiredText(source.contactName) : undefined;
+  const hasRecipientPhone = Object.prototype.hasOwnProperty.call(source, 'recipientPhone');
+  const recipientPhone = hasRecipientPhone ? source.recipientPhone : undefined;
+  const phoneResult = hasRecipientPhone ? validatePrivateAddressBookPhone(recipientPhone) : undefined;
+  const hasPickupCode = Object.prototype.hasOwnProperty.call(source, 'pickupCode');
+  const pickupCode = hasPickupCode ? trimmedRequiredText(source.pickupCode) : undefined;
+  if ((hasContactName && contactName === undefined)
+    || (hasRecipientPhone && !phoneResult?.ok)
+    || (hasPickupCode && pickupCode === undefined)) return { ok: false, reason: 'invalid-private-field' };
 
   const payload: ErrandRequestPublicationPayload = {
     title: title.value,
@@ -160,7 +171,7 @@ export function parseErrandRequestPublicationCommand(input: unknown): ParseErran
     ...(purchaseDescription === undefined ? {} : { purchaseDescription }),
     ...(goodsEstimate?.ok ? { goodsEstimateYuan: source.goodsEstimateYuan as string } : {}),
     ...(contactName === undefined ? {} : { contactName }),
-    ...(recipientPhone === undefined ? {} : { recipientPhone }),
+    ...(phoneResult?.ok ? { recipientPhone: phoneResult.value } : {}),
     ...(pickupCode === undefined ? {} : { pickupCode }),
   };
   return {
@@ -176,15 +187,15 @@ export function parseErrandRequestPublicationCommand(input: unknown): ParseErran
         serviceFeeFen: serviceFee.valueFen,
         startDateTime: serviceTime.startDateTime,
         endDateTime: serviceTime.endDateTime,
-        attachmentAssetIds,
         ...(purchaseDescription === undefined ? {} : { purchaseDescription }),
         ...(goodsEstimate?.ok ? { goodsEstimateFen: goodsEstimate.valueFen } : {}),
       },
       privateProjection: {
+        attachmentAssetIds,
         deliveryAddress,
         ...(pickupAddress === undefined ? {} : { pickupAddress }),
         ...(contactName === undefined ? {} : { contactName }),
-        ...(recipientPhone === undefined ? {} : { recipientPhone }),
+        ...(phoneResult?.ok ? { recipientPhone: phoneResult.value } : {}),
         ...(pickupCode === undefined ? {} : { pickupCode }),
       },
       initialStatus: 'open',
