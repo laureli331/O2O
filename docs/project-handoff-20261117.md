@@ -73,3 +73,12 @@
 - 费用：本轮未读取账单，尚未结算；创建页显示的约 ¥0.22/小时只是页面报价，不是实收金额。
 - 此验证仅为临时下载/完整性与清理实测，不解除 SP08-A3-03 `HOLD`，不构成 harness、CloudBase、部署或产品验收证据。
 
+### SP08/A3-03 Node 上游签名验证准备（2026-11-23）
+
+- 本地未发现 `gpg`/`gpgv`；Windows WSL 命令存在，但未确认已安装的可信 Ubuntu 发行版或可用 gpgv 环境，不运行归档、不安装系统软件。未重复下载 Node 归档。
+- 候选 `tools/sp08-node-signature-verify.sh` 与手动工作流 `.github/workflows/sp08-node-signature-verify.yml` 复用 Node.js 官方“验证二进制”流程：验 `SHASUMS256.txt.asc` 清签名清单，并按 `SHASUMS256.txt.sig` 验分离签名，再检查唯一归档行的 SHA-256。只请求 Node 官方清单/签名和 `nodejs/release-keys` 公钥环；未引入运行依赖。
+- 官方文件已通过 HTTPS 实际读取：v24.22.3 `SHASUMS256.txt` 3171 字节、`.sig` 119 字节、`.asc` 3449 字节；唯一匹配行对应 `node-v24.22.3-linux-x64.tar.xz` 及已实测摘要 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb`。这只是清单行比对，因本机无 gpgv，尚未验签。
+- 复用调查：项目内无 `.github` workflow 或既有验签器；Node.js 官方文档规定对分离 `.asc` 清单运行 gpgv 并使用 `nodejs/release-keys` keyring。本候选将上游仓库固定在提交 `481637f813e912c4aa3622d7964ab426c97b8e8d`，工作流使用已有官方 `actions/checkout` 固定 SHA 和 Ubuntu 24.04 runner。该仓库 README 描述了主密钥指纹并建议交叉核对 nodejs.org；信任来源为 Node.js 官方组织仓库和 TLS，不把同镜像自带密钥视作身份依据。未声称完成密钥指纹独立核验或真实签名验证。release-keys 仓库公开源码/密钥材料，无新增软件包；本地工作流依赖 GitHub-hosted runner 使用其预装 gpgv/curl。兼容性仅作候选判断，待运行作业证实。
+- 作业仅 `workflow_dispatch`，`contents: read`，无 OIDC、secret、云权限、部署步骤；正常 HTTPS 拉取官方清单/签名与固定提交 keyring。签名校验失败、清单摘要不同或归档名不唯一时失败。测试仅检查候选结构与限制，不等价验签。
+- 当前状态：A3-03 仍 `HOLD`。要取得实际签名证据，调度需另行授权一次精确外部动作：将本提交推送到 `codex/miniapp-planning`，然后仅手动运行 `SP08 Node release signature verification` 工作流一次（目标 run 为该推送所触发的 `workflow_dispatch`、仅上述 verify job）。不创建云资源、不调用 CloudBase、不下载/执行 Node 归档；GitHub Actions 使用量按仓库计划计费可能性需在授权前由调度核对。该推送/运行未执行。
+
