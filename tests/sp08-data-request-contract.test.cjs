@@ -2617,7 +2617,20 @@ test('F18 dashboard date-range validator stays pure and does not choose report d
 
   assert.match(contractsIndex, /export \* from '\.\/dashboard-date-range';/);
   assert.equal(typeof shared.validateDashboardDateRange, 'function');
-  assert.doesNotMatch(source, /\bimport\b|\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction|aggregate\s*\(/);
+  assert.deepEqual(source.match(/^import .*;$/gm), ["import { isValidCalendarDate } from './civil-calendar-date';"]);
+  assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction|aggregate\s*\(/);
+});
+
+test('shared calendar validation rejects impossible birth-date shapes without choosing an age cutoff', () => {
+  const { isValidCalendarDate } = loadTypeScriptModule('contracts/civil-calendar-date.ts');
+  assert.equal(isValidCalendarDate('2000-02-29'), true);
+  assert.equal(isValidCalendarDate('2024-02-29'), true);
+  for (const value of ['1900-02-29', '2100-02-29', '2024-04-31', '0000-01-01', '2024-2-29',
+    '2024-02-29T00:00', '2024-02-29Z', undefined, null]) {
+    assert.equal(isValidCalendarDate(value), false);
+  }
+  const source = fs.readFileSync(path.join(sharedRoot, 'contracts', 'civil-calendar-date.ts'), 'utf8');
+  assert.doesNotMatch(source, /\bimport\b|\bwindow\b|\bdocument\b|\bwx\b|Date\.|Intl\./);
 });
 
 test('F19 service start and expiry fields validate Beijing civil date-times only', () => {
@@ -2702,7 +2715,8 @@ test('F19 Beijing service time validator stays pure and does not implement trans
 
   assert.match(contractsIndex, /export \* from '\.\/beijing-service-time-range';/);
   assert.equal(typeof shared.validateBeijingServiceTimeRange, 'function');
-  assert.doesNotMatch(source, /\bimport\b|\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Date\.parse|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction/);
+  assert.deepEqual(source.match(/^import .*;$/gm), ["import { isValidCalendarDate } from './civil-calendar-date';"]);
+  assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Date\.parse|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction/);
   assert.match(source, /local wall-clock string/);
 });
 
