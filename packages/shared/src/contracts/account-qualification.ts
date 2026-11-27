@@ -1,3 +1,5 @@
+import { isValidCalendarDate } from './civil-calendar-date';
+
 export type IdentityQualification =
   | {
       readonly state: 'verified';
@@ -28,6 +30,22 @@ export type AccountQualificationDecision =
         | 'under-minimum-age'
         | 'minor-eligibility-not-confirmed';
     };
+
+/** Compute completed years from a verified date of birth and the server's Beijing calendar date. */
+export function calculateCompletedYears(
+  verifiedBirthDate: unknown,
+  todayInBeijing: unknown,
+): number | null {
+  if (!isValidCalendarDate(verifiedBirthDate) || !isValidCalendarDate(todayInBeijing)
+    || verifiedBirthDate > todayInBeijing) {
+    return null;
+  }
+
+  const calendarYearDifference = Number(todayInBeijing.slice(0, 4)) - Number(verifiedBirthDate.slice(0, 4));
+  // In a non-leap year, 02-28 is before the 02-29 anniversary and 03-01 is after it.
+  const reachedAnniversary = todayInBeijing.slice(5) >= verifiedBirthDate.slice(5);
+  return reachedAnniversary ? calendarYearDifference : calendarYearDifference - 1;
+}
 
 /** Shared identity and age requirement for publishing and accepting work. */
 export function evaluateAccountQualification(

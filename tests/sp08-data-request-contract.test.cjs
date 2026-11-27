@@ -99,6 +99,45 @@ test('the command envelope rejects client-supplied identity fields', () => {
   }
 });
 
+test('SP09 counts completed years on the birthday using a Beijing calendar date', () => {
+  const { calculateCompletedYears } = loadTypeScriptModule('index.ts');
+  const birthDate = '2010-11-27';
+  for (const [date, years] of [['2026-11-26', 15], ['2026-11-27', 16], ['2026-11-28', 16],
+    ['2027-11-26', 16], ['2027-11-27', 17], ['2027-11-28', 17], [birthDate, 0]]) {
+    assert.equal(calculateCompletedYears(birthDate, date), years);
+  }
+  for (const [birth, today] of [[null, '2026-11-27'], [birthDate, null], ['2010-02-29', '2026-11-27'],
+    [birthDate, '2026-02-29'], ['2026-11-28', '2026-11-27'], [birthDate, '2026-11-27T00:00:00+08:00'],
+    ['2010-11-27 ', '2026-11-27']]) {
+    assert.equal(calculateCompletedYears(birth, today), null);
+  }
+});
+
+test('SP09 counts a leap-day anniversary on March 1 in a non-leap year', () => {
+  const { calculateCompletedYears } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const birth = '2008-02-29';
+  for (const [date, years] of [['2024-02-28', 15], ['2024-02-29', 16], ['2024-03-01', 16],
+    ['2025-02-28', 16], ['2025-03-01', 17], ['2026-02-28', 17], ['2026-03-01', 18]]) {
+    assert.equal(calculateCompletedYears(birth, date), years);
+  }
+});
+
+test('SP09 passes calculated age into the existing qualification decision', () => {
+  const { calculateCompletedYears, evaluateAccountQualification } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const accountId = 'account-1';
+  const check = (birthDate, date, minorEligibility) => evaluateAccountQualification(accountId, {
+    accountId,
+    phoneVerification: 'verified',
+    identity: { state: 'verified', completedYears: calculateCompletedYears(birthDate, date), minorEligibility },
+  });
+  assert.deepEqual(check('2010-11-27', '2026-11-26', 'confirmed'), { qualified: false, reason: 'under-minimum-age' });
+  assert.deepEqual(check('2010-11-27', '2026-11-27', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+  assert.deepEqual(check('2010-11-27', '2026-11-27', 'confirmed'), { qualified: true });
+  assert.deepEqual(check('2008-02-29', '2026-02-28', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+  assert.deepEqual(check('2008-02-29', '2026-03-01', 'unknown'), { qualified: true });
+  assert.deepEqual(check(null, '2026-11-27', 'confirmed'), { qualified: false, reason: 'age-unverified' });
+});
+
 test('SP09 applies the confirmed minimum age and requires E02 evidence for 16 and 17', () => {
   const { evaluateAccountQualification } = loadTypeScriptModule('index.ts');
   const facts = { accountId: 'account-1', phoneVerification: 'verified' };
