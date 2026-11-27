@@ -88,6 +88,66 @@ test('SP09 rejects missing, ambiguous, mismatched or unavailable account binding
   assert.deepEqual(await resolve(async () => { throw new Error('store unavailable'); }), { kind: 'binding-unavailable' });
 });
 
+test('SP09 resolves verified identity before reading the current qualification for that account', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('index.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'local-account';
+  const calls = [];
+  let state = 'verified';
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => { calls.push('identity'); return principal; },
+    findWechatAccountBindings: async (identity) => { calls.push(['binding', identity]); return [{ ...principal, accountId }]; },
+    readAccountQualificationFacts: async (id) => {
+      calls.push(['qualification', id]);
+      return { accountId, phoneVerification: 'verified', identity: { state, completedYears: 18 } };
+    },
+  };
+
+  assert.deepEqual(await resolveQualifiedAccount(ports), { kind: 'qualified', accountId });
+  assert.deepEqual(calls, ['identity', ['binding', principal], ['qualification', accountId]]);
+  state = 'expired';
+  assert.deepEqual(await resolveQualifiedAccount(ports), { kind: 'qualification-denied', reason: 'identity-verification-required' });
+  assert.equal(calls.filter(value => Array.isArray(value) && value[0] === 'qualification').length, 2);
+});
+
+test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const binding = { ...principal, accountId: 'account' };
+  for (const [identity, bindings, reason] of [[null, [], 'unverified-identity'],
+    [principal, [], 'binding-not-found'], [principal, [binding, binding], 'binding-conflict']]) {
+    let reads = 0;
+    const result = await resolveQualifiedAccount({
+      expectedWechatAppId: principal.appId,
+      readVerifiedWechatIdentity: async () => identity,
+      findWechatAccountBindings: async () => bindings,
+      readAccountQualificationFacts: async () => { reads += 1; return null; },
+    });
+    assert.deepEqual(result, { kind: 'identity-denied', reason });
+    assert.equal(reads, 0);
+  }
+});
+
+test('SP09 denies malformed, mis-scoped or unavailable qualification facts', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const facts = { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+  const resolve = (readAccountQualificationFacts) => resolveQualifiedAccount({
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    readAccountQualificationFacts,
+  });
+  const denied = { kind: 'qualification-denied', reason: 'qualification-unavailable' };
+  for (const response of [undefined, [], { ...facts, accountId: 'another-account' },
+    { ...facts, identity: null }, { ...facts, identity: Object.create(facts.identity) }, Object.create(facts)]) {
+    assert.deepEqual(await resolve(async () => response), denied);
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('read failed'); }), denied);
+});
+
 test('the command envelope rejects client-supplied identity fields', () => {
   const { parseCommandEnvelope } = loadTypeScriptModule('contracts/command.ts');
   const request = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'update',

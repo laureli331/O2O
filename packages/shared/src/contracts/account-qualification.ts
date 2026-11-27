@@ -50,31 +50,39 @@ export function calculateCompletedYears(
 /** Shared identity and age requirement for publishing and accepting work. */
 export function evaluateAccountQualification(
   authenticatedAccountId: string | null,
-  facts: AccountQualificationFacts | null,
+  facts: unknown,
 ): AccountQualificationDecision {
   if (typeof authenticatedAccountId !== 'string' || authenticatedAccountId.trim().length === 0) {
     return { qualified: false, reason: 'authentication-required' };
   }
-  if (facts === null || facts.accountId !== authenticatedAccountId) {
+  if (!isFactRecord(facts) || !Object.hasOwn(facts, 'accountId') || facts.accountId !== authenticatedAccountId) {
     return { qualified: false, reason: 'qualification-unavailable' };
   }
-  if (facts.identity.state === 'change-pending') {
+  const identity = Object.hasOwn(facts, 'identity') ? facts.identity : undefined;
+  if (!isFactRecord(identity) || !Object.hasOwn(identity, 'state')) {
+    return { qualified: false, reason: 'qualification-unavailable' };
+  }
+  if (identity.state === 'change-pending') {
     return { qualified: false, reason: 'identity-change-pending' };
   }
-  if (facts.phoneVerification !== 'verified') {
+  if (!Object.hasOwn(facts, 'phoneVerification') || facts.phoneVerification !== 'verified') {
     return { qualified: false, reason: 'phone-verification-required' };
   }
-  if (facts.identity.state !== 'verified') {
+  if (identity.state !== 'verified') {
     return { qualified: false, reason: 'identity-verification-required' };
   }
 
-  const age = facts.identity.completedYears;
-  if (typeof age !== 'number' || !Number.isSafeInteger(age) || age < 0) {
+  const age = identity.completedYears;
+  if (!Object.hasOwn(identity, 'completedYears') || typeof age !== 'number' || !Number.isSafeInteger(age) || age < 0) {
     return { qualified: false, reason: 'age-unverified' };
   }
   if (age < 16) return { qualified: false, reason: 'under-minimum-age' };
-  if (age < 18 && facts.identity.minorEligibility !== 'confirmed') {
+  if (age < 18 && (!Object.hasOwn(identity, 'minorEligibility') || identity.minorEligibility !== 'confirmed')) {
     return { qualified: false, reason: 'minor-eligibility-not-confirmed' };
   }
   return { qualified: true };
+}
+
+function isFactRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
