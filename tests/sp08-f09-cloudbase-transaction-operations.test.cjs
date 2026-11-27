@@ -170,6 +170,43 @@ test('locked CloudBase SDK builds F09 transaction add, set, update, and remove r
   }
 });
 
+test('SP09 locked CloudBase SDK serializes document and conditional updates with different transaction scope', async () => {
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  assert.equal(cloudbaseSdk.version, '3.18.7');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const calls = [];
+  requester.request = async ({ params }) => {
+    calls.push(params);
+    if (params.action === 'database.startTransaction') return { transactionId: 'offline-sp09-control' };
+    if (params.action === 'database.modifyDocument') return { data: { updated: 1 }, requestId: 'synthetic-update' };
+    if (params.action === 'database.abortTransaction') return { requestId: 'synthetic-abort' };
+    throw new Error(`unexpected local SDK action: ${params.action}`);
+  };
+
+  try {
+    const database = cloudbaseSdk.init({ env: 'offline-sp09-only' }).database();
+    const transaction = await database.startTransaction();
+    const controls = transaction.collection('synthetic_account_controls');
+    const recordId = 'synthetic-control';
+    await controls.doc(recordId).update({ revision: 8 });
+    await controls.where({ _id: recordId, revision: 7 }).update({ revision: 8 });
+    await transaction.rollback();
+
+    assert.deepEqual(calls.map(({ action }) => action), ['database.startTransaction',
+      'database.modifyDocument', 'database.modifyDocument', 'database.abortTransaction']);
+    const [, documentUpdate, conditionalUpdate] = calls;
+    assert.equal(documentUpdate.transactionId, 'offline-sp09-control');
+    assert.deepEqual(JSON.parse(documentUpdate.query), { _id: recordId });
+    assert.equal(documentUpdate.multi, false);
+    assert.equal(conditionalUpdate.transactionId, undefined);
+    assert.deepEqual(JSON.parse(conditionalUpdate.query), { _id: recordId, revision: { $numberInt: '7' } });
+    assert.deepEqual(JSON.parse(documentUpdate.data), JSON.parse(conditionalUpdate.data));
+  } finally {
+    requester.request = originalRequest;
+  }
+});
+
 test('locked CloudBase runTransaction retries a conflict in a new transaction ID without locally issuing rollback first', async () => {
   const cloudbaseSdk = require('@cloudbase/node-sdk');
   const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
