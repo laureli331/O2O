@@ -5,6 +5,7 @@ export * from './beijing-service-time-range';
 export * from './dashboard-date-range';
 export * from './ai-organization-text';
 export * from './account-profile-text';
+export * from './account-qualification';
 export * from './errand-advance-terms';
 export * from './errand-attachment-count';
 export * from './errand-attachment-access';

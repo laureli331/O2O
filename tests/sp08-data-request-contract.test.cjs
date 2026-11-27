@@ -99,6 +99,46 @@ test('the command envelope rejects client-supplied identity fields', () => {
   }
 });
 
+test('SP09 applies the confirmed minimum age and requires E02 evidence for 16 and 17', () => {
+  const { evaluateAccountQualification } = loadTypeScriptModule('index.ts');
+  const facts = { accountId: 'account-1', phoneVerification: 'verified' };
+  const evaluateAge = (completedYears, minorEligibility) => evaluateAccountQualification(facts.accountId, {
+    ...facts, identity: { state: 'verified', completedYears, minorEligibility },
+  });
+  assert.deepEqual(evaluateAge(15, 'confirmed'), { qualified: false, reason: 'under-minimum-age' });
+  for (const age of [16, 17]) {
+    assert.deepEqual(evaluateAge(age, 'confirmed'), { qualified: true });
+    for (const eligibility of [undefined, 'unknown', 'restricted']) {
+      assert.deepEqual(evaluateAge(age, eligibility), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+    }
+  }
+  assert.deepEqual(evaluateAge(18), { qualified: true });
+  for (const age of [null, NaN, Infinity, -1, 16.5, '18']) {
+    assert.deepEqual(evaluateAge(age, 'confirmed'), { qualified: false, reason: 'age-unverified' });
+  }
+});
+
+test('SP09 requires current verified facts belonging to the authenticated account', () => {
+  const { evaluateAccountQualification } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const facts = { accountId: 'account-1', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+  assert.deepEqual(evaluateAccountQualification(null, facts), { qualified: false, reason: 'authentication-required' });
+  assert.deepEqual(evaluateAccountQualification(facts.accountId, null), { qualified: false, reason: 'qualification-unavailable' });
+  assert.deepEqual(evaluateAccountQualification('another-account', facts), { qualified: false, reason: 'qualification-unavailable' });
+  for (const state of ['pending', 'failed', 'unknown', 'expired']) {
+    assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, identity: { state } }), {
+      qualified: false, reason: 'identity-verification-required',
+    });
+  }
+  assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, identity: { state: 'change-pending' } }), {
+    qualified: false, reason: 'identity-change-pending',
+  });
+  for (const phoneVerification of ['unverified', 'failed', 'unknown']) {
+    assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, phoneVerification }), {
+      qualified: false, reason: 'phone-verification-required',
+    });
+  }
+});
+
 test('shared public entry exports the SP08 request and money contracts', () => {
   const shared = loadTypeScriptModule('index.ts');
 
