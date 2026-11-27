@@ -1,3 +1,4 @@
 export * from './private-address-book-atomic-command';
 export * from './private-address-book-command-query';
 export * from './private-address-book-command-service';
+export * from './resolve-account-identity';

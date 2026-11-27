@@ -35,6 +35,70 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   return module.exports;
 }
 
+test('SP09 resolves the internal account from the verified WeChat pair', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('index.ts');
+  const appId = 'approved-wechat-app';
+  const first = { appId, openId: 'first-user' };
+  const second = { appId, openId: 'second-user' };
+  const resolve = (identity, accountId) => resolveAccountIdentity({
+    expectedWechatAppId: appId,
+    readVerifiedWechatIdentity: async () => ({ ...identity, accountId: 'ignored-account', role: 'admin' }),
+    findWechatAccountBindings: async (lookup) => {
+      assert.deepEqual(lookup, identity);
+      return [{ ...lookup, accountId }];
+    },
+  });
+
+  assert.deepEqual(await Promise.all([resolve(first, 'internal-1'), resolve(second, 'internal-2')]), [
+    { kind: 'resolved', accountId: 'internal-1' },
+    { kind: 'resolved', accountId: 'internal-2' },
+  ]);
+});
+
+test('SP09 rejects missing or wrong-app identity before consulting the account binding store', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('application/resolve-account-identity.ts');
+  const resolve = (readVerifiedWechatIdentity) => resolveAccountIdentity({
+    expectedWechatAppId: 'expected-app',
+    readVerifiedWechatIdentity,
+    findWechatAccountBindings: async () => assert.fail('identity failure must not reach storage'),
+  });
+  for (const identity of [null, { accountId: 'forged' }, { appId: 'other-app', openId: 'user' },
+    { appId: 'expected-app', openId: ' user ' }, Object.create({ appId: 'expected-app', openId: 'user' })]) {
+    assert.deepEqual(await resolve(async () => identity), { kind: 'unverified-identity' });
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('context unavailable'); }), { kind: 'identity-unavailable' });
+});
+
+test('SP09 rejects missing, ambiguous, mismatched or unavailable account bindings', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('application/resolve-account-identity.ts');
+  const identity = { appId: 'app', openId: 'user' };
+  const row = { ...identity, accountId: 'internal-account' };
+  const resolve = (findWechatAccountBindings) => resolveAccountIdentity({
+    expectedWechatAppId: identity.appId,
+    readVerifiedWechatIdentity: async () => identity,
+    findWechatAccountBindings,
+  });
+  assert.deepEqual(await resolve(async () => []), { kind: 'binding-not-found' });
+  assert.deepEqual(await resolve(async () => [row, row]), { kind: 'binding-conflict' });
+  assert.deepEqual(await resolve(async () => [row, { ...row, accountId: 'another' }]), { kind: 'binding-conflict' });
+  for (const response of [undefined, row, [{ ...row, accountId: ' ' }], [{ ...row, appId: 'other' }],
+    [{ ...row, openId: 'other' }], [Object.create(row)]]) {
+    assert.deepEqual(await resolve(async () => response), { kind: 'binding-unavailable' });
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('store unavailable'); }), { kind: 'binding-unavailable' });
+});
+
+test('the command envelope rejects client-supplied identity fields', () => {
+  const { parseCommandEnvelope } = loadTypeScriptModule('contracts/command.ts');
+  const request = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'update',
+    operationKey: 'unique-key', payload: {} };
+  for (const field of ['accountId', 'appId', 'openId', 'role']) {
+    assert.deepEqual(parseCommandEnvelope({ ...request, [field]: 'client-supplied' }), {
+      ok: false, reason: { code: 'unexpected-field', field },
+    });
+  }
+});
+
 test('shared public entry exports the SP08 request and money contracts', () => {
   const shared = loadTypeScriptModule('index.ts');
 
