@@ -103,3 +103,106 @@ test('SP09 probe requires an isolated witness and a confirmed competing transact
     outcome: 'inconclusive', stage: 'write-control', witness: 'absent',
   });
 });
+
+test('SP09 probe preserves two SDK transaction IDs and reads the witness outside both transactions', async (context) => {
+  const sdk = require('@cloudbase/node-sdk');
+  assert.equal(sdk.version, '3.18.7');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  context.after(() => { requester.request = originalRequest; });
+
+  const oldId = 'offline-old-writer';
+  const changeId = 'offline-competing-change';
+  const controlId = 'synthetic-account';
+  const witnessId = 'synthetic-request';
+  const controlCollection = 'synthetic_account_controls';
+  const witnessCollection = 'synthetic_business_witnesses';
+  const sessions = [oldId, changeId];
+  const calls = [];
+  let changeCommitted = false;
+  requester.request = async ({ params }) => {
+    const { action, transactionId, collectionName, query } = params;
+    const documentId = query === undefined ? undefined : JSON.parse(query)._id;
+    calls.push([action, transactionId, documentId]);
+    if (action === 'database.startTransaction') {
+      assert.ok(sessions.length > 0, 'the SDK must not start an extra transaction');
+      return { transactionId: sessions.shift() };
+    }
+    if (action === 'database.getDocument' && collectionName === witnessCollection) {
+      assert.equal(transactionId, undefined);
+      return { data: { list: [] }, requestId: 'synthetic-witness-read' };
+    }
+    if (action === 'database.getDocument' && collectionName === controlCollection) {
+      assert.equal(changeCommitted, false);
+      return { data: { list: [JSON.stringify({ _id: controlId, revision: 7 })] }, requestId: 'synthetic-control-read' };
+    }
+    if (action === 'database.modifyDocument' && collectionName === controlCollection) {
+      assert.deepEqual(JSON.parse(params.data), { $set: { revision: { $numberInt: '8' } } });
+      assert.equal(params.upsert, false);
+      assert.equal(changeCommitted, transactionId === oldId);
+      return { data: { updated: 1 }, requestId: 'synthetic-control-write' };
+    }
+    if (action === 'database.modifyDocument' && collectionName === witnessCollection) {
+      assert.equal(transactionId, oldId);
+      assert.equal(changeCommitted, true);
+      return { data: { updated: 0, upsert_id: witnessId }, requestId: 'synthetic-witness-write' };
+    }
+    if (action === 'database.commitTransaction' && transactionId === changeId) {
+      changeCommitted = true;
+      return { requestId: 'synthetic-change-commit' };
+    }
+    if (action === 'database.commitTransaction' && transactionId === oldId) {
+      assert.equal(changeCommitted, true);
+      return { code: 'DATABASE_TRANSACTION_CONFLICT', requestId: 'synthetic-conflict' };
+    }
+    throw new Error(`unexpected local SDK request: ${action}`);
+  };
+
+  const database = sdk.init({ env: 'offline-sp09-conflict-only' }).database();
+  const readControl = (transaction) => transaction.collection(controlCollection).doc(controlId).get();
+  const writeControl = (transaction, revision) => transaction.collection(controlCollection).doc(controlId).update({ revision });
+  const outcome = await probeAccountControlConflict({
+    async openWriter() {
+      const transaction = await database.startTransaction();
+      return {
+        async readControlRevision() { return (await readControl(transaction)).data?.revision; },
+        async writeControl(revision) { return (await writeControl(transaction, revision)).updated; },
+        async writeBusinessWitness() {
+          const receipt = await transaction.collection(witnessCollection).doc(witnessId).set({ synthetic: true });
+          assert.deepEqual(receipt.upserted, [{ _id: witnessId }]);
+        },
+        commit: () => transaction.commit(),
+        rollback: () => transaction.rollback(),
+        get aborted() { return transaction.aborted; },
+      };
+    },
+    async commitAccountChange() {
+      const transaction = await database.startTransaction();
+      const control = (await readControl(transaction)).data;
+      const update = await writeControl(transaction, control.revision + 1);
+      if (update.updated !== 1) return 'unknown';
+      const receipt = await transaction.commit();
+      return transaction.commited && receipt.requestId === 'synthetic-change-commit' ? 'confirmed' : 'unknown';
+    },
+    async readCommittedWitness() {
+      const receipt = await database.collection(witnessCollection).doc(witnessId).get();
+      if (!Array.isArray(receipt.data)) return 'unknown';
+      if (receipt.data.length === 0) return 'absent';
+      return receipt.data[0]?._id === witnessId ? 'present' : 'unknown';
+    },
+  });
+  assert.deepEqual(outcome, { outcome: 'conflict-confirmed', stage: 'commit', witness: 'absent' });
+  assert.deepEqual(calls, [
+    ['database.getDocument', undefined, witnessId],
+    ['database.startTransaction', undefined, undefined],
+    ['database.getDocument', oldId, controlId],
+    ['database.startTransaction', undefined, undefined],
+    ['database.getDocument', changeId, controlId],
+    ['database.modifyDocument', changeId, controlId],
+    ['database.commitTransaction', changeId, undefined],
+    ['database.modifyDocument', oldId, controlId],
+    ['database.modifyDocument', oldId, witnessId],
+    ['database.commitTransaction', oldId, undefined],
+    ['database.getDocument', undefined, witnessId],
+  ]);
+});
