@@ -159,6 +159,72 @@ test('the command envelope rejects client-supplied identity fields', () => {
   }
 });
 
+test('SP09 routes qualified repair and errand publications and applications through their existing parsers', async () => {
+  const { ERRAND_TASK_TYPES, runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'internal-account';
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    readAccountQualificationFacts: async () => ({ accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } }),
+  };
+  const envelope = { protocolVersion: 1, requestId: 'request', objectId: 'object', operationKey: 'key' };
+  const serviceTime = { startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00' };
+  const cases = [
+    ['repair-publication', { ...envelope, operation: 'repair.publish', payload: { ...serviceTime,
+      title: '修理水龙头', description: '水龙头漏水', business: 'repair', community: '幸福社区', repairCategory: '家电维修', imageAssetIds: [] } }],
+    ['errand-publication', { ...envelope, operation: 'errand.publish', payload: { ...serviceTime,
+      title: '代取包裹', description: '帮忙取送包裹', taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
+      attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门' } }],
+    ['application', { ...envelope, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } }],
+    ['application', { ...envelope, operation: 'errand.apply', expectedVersion: 1,
+      payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30', advanceTerms: { willingToAdvance: false } } }],
+  ];
+  for (const [kind, input] of cases) {
+    let handled = 0;
+    const result = await runNewQualifiedRequestCommand(input, ports, async (actor, command) => {
+      handled += 1;
+      assert.equal(actor, accountId);
+      assert.equal(command.kind, kind);
+      assert.equal(command.value.command.operation, input.operation);
+      return 'fixture-result';
+    });
+    assert.deepEqual(result, { kind: 'handled', result: 'fixture-result' });
+    assert.equal(handled, 1);
+  }
+});
+
+test('SP09 blocks spoofed and unqualified requests before the handler and does not retry a failing handler', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
+    operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'internal-account';
+  let identityReads = 0;
+  let handled = 0;
+  let phoneVerification = 'unknown';
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => { identityReads += 1; return principal; },
+    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    readAccountQualificationFacts: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
+  };
+  const handler = async () => { handled += 1; throw new Error('handler outcome unknown'); };
+  for (const input of [{ ...command, accountId: 'forged' }, { ...command, payload: { ...command.payload, role: 'admin' } },
+    { ...command, operation: 'repair.close' }]) {
+    assert.equal((await runNewQualifiedRequestCommand(input, ports, handler)).kind, 'invalid-command');
+  }
+  assert.equal(identityReads, 0);
+  assert.deepEqual(await runNewQualifiedRequestCommand(command, ports, handler), {
+    kind: 'qualification-denied', reason: 'phone-verification-required',
+  });
+  assert.equal(handled, 0);
+  phoneVerification = 'verified';
+  await assert.rejects(runNewQualifiedRequestCommand(command, ports, handler), /handler outcome unknown/);
+  assert.equal(handled, 1);
+});
+
 test('SP09 counts completed years on the birthday using a Beijing calendar date', () => {
   const { calculateCompletedYears } = loadTypeScriptModule('index.ts');
   const birthDate = '2010-11-27';
