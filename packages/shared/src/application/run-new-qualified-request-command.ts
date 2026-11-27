@@ -9,9 +9,9 @@ import {
 import { parseRequestApplicationCommand, type ParsedRequestApplication } from '../contracts/request-application-command';
 import {
   resolveQualifiedAccount,
-  type ResolveQualifiedAccountPorts,
   type ResolveQualifiedAccountResult,
 } from './resolve-qualified-account';
+import type { ResolveAccountIdentityPorts, VerifiedWechatIdentity } from './resolve-account-identity';
 
 export type NewWorkRequestCommand =
   | { readonly kind: 'repair-publication'; readonly value: RepairRequestPublicationPlan }
@@ -23,23 +23,42 @@ export type RunNewQualifiedRequestCommandResult<T> =
   | { readonly kind: 'invalid-command'; readonly reason: string }
   | Exclude<ResolveQualifiedAccountResult, { kind: 'qualified' }>;
 
+export interface RunNewQualifiedRequestCommandPorts<TTransaction>
+  extends Pick<ResolveAccountIdentityPorts, 'expectedWechatAppId' | 'readVerifiedWechatIdentity'> {
+  /** Run the callback once, returning its result only after a confirmed commit. */
+  readonly runAtomic: <T>(work: (transaction: TTransaction) => Promise<T>) => Promise<T>;
+  readonly findWechatAccountBindings: (transaction: TTransaction, identity: VerifiedWechatIdentity) => Promise<unknown>;
+  /** A concurrent eligibility revocation must invalidate a write based on these facts. */
+  readonly readAccountQualificationForWrite: (transaction: TTransaction, accountId: string) => Promise<unknown>;
+}
+
 /**
  * Gate a new publication or application before invoking the supplied handler.
- * The server still owns operation authorization and the consistency of qualification
- * facts with the atomic write. Original-result queries use their own authorization.
+ * The adapter supplies verified request context, transaction isolation and operation
+ * authorization. Original-result queries use their own authorization.
  */
-export async function runNewQualifiedRequestCommand<T>(
+export async function runNewQualifiedRequestCommand<TTransaction, T>(
   input: unknown,
-  ports: ResolveQualifiedAccountPorts,
-  handle: (accountId: string, command: NewWorkRequestCommand) => Promise<T>,
+  ports: RunNewQualifiedRequestCommandPorts<TTransaction>,
+  handle: (transaction: TTransaction, accountId: string, command: NewWorkRequestCommand) => Promise<T>,
 ): Promise<RunNewQualifiedRequestCommandResult<T>> {
   const command = parseNewWorkRequestCommand(input);
   if (command.kind === 'invalid-command') return command;
 
-  const account = await resolveQualifiedAccount(ports);
-  if (account.kind !== 'qualified') return account;
+  let callbackStarted = false;
+  return ports.runAtomic(async (transaction) => {
+    if (callbackStarted) throw new Error('QUALIFIED_REQUEST_TRANSACTION_REENTERED');
+    callbackStarted = true;
+    const account = await resolveQualifiedAccount({
+      expectedWechatAppId: ports.expectedWechatAppId,
+      readVerifiedWechatIdentity: () => ports.readVerifiedWechatIdentity(),
+      findWechatAccountBindings: (identity) => ports.findWechatAccountBindings(transaction, identity),
+      readAccountQualificationFacts: (accountId) => ports.readAccountQualificationForWrite(transaction, accountId),
+    });
+    if (account.kind !== 'qualified') return account;
 
-  return { kind: 'handled', result: await handle(account.accountId, command) };
+    return { kind: 'handled', result: await handle(transaction, account.accountId, command) };
+  });
 }
 
 function parseNewWorkRequestCommand(input: unknown): NewWorkRequestCommand | {
