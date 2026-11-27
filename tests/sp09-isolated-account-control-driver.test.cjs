@@ -1,0 +1,104 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
+const { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe } = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
+
+const runId = `sp09_${'a'.repeat(32)}`;
+const environmentId = 'cloud1-d2gjahlq39bf141c7';
+const collectionName = 'sp01_probe_20261028';
+
+function createDatabase(initial = []) {
+  const records = new Map(initial);
+  const removed = [];
+  function collection(name) {
+    assert.equal(name, collectionName);
+    return {
+      doc: id => ({
+        async get() { return { data: records.has(id) ? [records.get(id)] : [] }; },
+        async remove() {
+          removed.push(id);
+          return { deleted: records.delete(id) ? 1 : 0 };
+        },
+      }),
+      async add(record) {
+        if (records.has(record._id)) throw new Error('duplicate ID');
+        records.set(record._id, record);
+        return { id: record._id };
+      },
+    };
+  }
+  return {
+    records,
+    removed,
+    collection,
+    async startTransaction() {
+      const snapshot = new Map(records);
+      const staged = new Map();
+      return {
+        aborted: false,
+        commited: false,
+        collection(name) {
+          assert.equal(name, collectionName);
+          return { doc: id => ({
+            async get() { return { data: snapshot.get(id) ?? null }; },
+            async update(patch) {
+              const current = snapshot.get(id);
+              if (current?.revision !== records.get(id)?.revision) return { code: 'DATABASE_TRANSACTION_CONFLICT' };
+              if (current === undefined) return { updated: 0 };
+              staged.set(id, { ...current, ...patch });
+              return { updated: 1 };
+            },
+            async set(record) {
+              staged.set(id, { _id: id, ...record });
+              return { updated: 0, upserted: [{ _id: id }] };
+            },
+          }) };
+        },
+        async commit() {
+          for (const [id, record] of staged) records.set(id, record);
+          this.commited = true;
+          return { requestId: 'synthetic-commit' };
+        },
+        async rollback() {
+          staged.clear();
+          this.aborted = true;
+          return { requestId: 'synthetic-rollback' };
+        },
+      };
+    },
+  };
+}
+
+test('SP09 isolated driver closes wrong environment and invalid run ID before database access', async () => {
+  const openDatabase = () => assert.fail('out-of-scope environment must not open the database');
+  for (const input of [{ environmentId: 'another-environment', runId }, { environmentId, runId: 'invalid' }]) {
+    await assert.rejects(runIsolatedAccountControlProbe({ ...input, openDatabase, probeConflict: probeAccountControlConflict }), /SP09_PROBE_SCOPE_REJECTED/);
+    await assert.rejects(cleanIsolatedAccountControlProbe({ ...input, openDatabase }), /SP09_PROBE_SCOPE_REJECTED/);
+  }
+});
+
+test('SP09 isolated driver runs one reservation and two synthetic conflict cases, then cleans only owned documents', async () => {
+  const unrelated = { _id: 'unrelated', marker: 'untouched' };
+  const database = createDatabase([[unrelated._id, unrelated]]);
+  const input = { environmentId, runId, openDatabase: () => database, probeConflict: probeAccountControlConflict };
+  const result = await runIsolatedAccountControlProbe(input);
+  assert.deepEqual(result, { runId, results: ['revoke', 'rebind'].map(scenario => ({
+    scenario, outcome: 'conflict-confirmed', stage: 'write-control', witness: 'absent',
+  })), cleanupPending: true });
+  await assert.rejects(runIsolatedAccountControlProbe(input), /SP09_PROBE_RECORD_EXISTS/);
+  const cleanup = await cleanIsolatedAccountControlProbe(input);
+  assert.deepEqual(cleanup, { runId, deletedCount: 3 });
+  assert.deepEqual(database.removed, [`${runId}_revoke_control`, `${runId}_rebind_control`, `${runId}_run`]);
+  assert.deepEqual([...database.records.entries()], [[unrelated._id, unrelated]]);
+});
+
+test('SP09 isolated driver stops record cleanup before deletion if any candidate has the wrong owner', async () => {
+  const owned = { _id: `${runId}_revoke_control`, sp09ProbeRun: runId };
+  const other = { _id: `${runId}_rebind_control`, sp09ProbeRun: `sp09_${'b'.repeat(32)}` };
+  const database = createDatabase([[owned._id, owned], [other._id, other]]);
+  await assert.rejects(cleanIsolatedAccountControlProbe({ environmentId, runId, openDatabase: () => database }),
+    /SP09_PROBE_CLEANUP_OWNERSHIP_MISMATCH/);
+  assert.deepEqual(database.removed, []);
+});
