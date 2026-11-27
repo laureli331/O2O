@@ -131,6 +131,17 @@ test('SP09 can use the existing transaction runner without returning success for
           calls.push('qualification');
           return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
         },
+        readAccountControl: async (active, id) => {
+          assert.equal(active, transaction);
+          assert.equal(id, accountId);
+          calls.push('control-read');
+          return { accountId, revision: 1 };
+        },
+        updateAccountControlIfCurrent: async (...args) => {
+          assert.deepEqual(args, [transaction, accountId, 1, 2]);
+          calls.push('control-update');
+          return 1;
+        },
       };
       const attempt = runNewQualifiedRequestCommand(command, ports, async (active, id) => {
         assert.equal(active, transaction);
@@ -146,7 +157,7 @@ test('SP09 can use the existing transaction runner without returning success for
       } else {
         await assert.rejects(attempt, /authorization changed/);
       }
-      assert.deepEqual(calls, ['start', 'identity', 'binding', 'qualification', 'handle',
+      assert.deepEqual(calls, ['start', 'identity', 'binding', 'qualification', 'control-read', 'control-update', 'handle',
         scenario === 'write-conflict' ? 'rollback' : 'commit']);
     });
   }

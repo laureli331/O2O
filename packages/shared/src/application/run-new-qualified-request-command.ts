@@ -7,6 +7,7 @@ import {
   type RepairRequestPublicationPlan,
 } from '../contracts/repair-request-publication';
 import { parseRequestApplicationCommand, type ParsedRequestApplication } from '../contracts/request-application-command';
+import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import {
   resolveQualifiedAccount,
   type ResolveQualifiedAccountResult,
@@ -24,12 +25,13 @@ export type RunNewQualifiedRequestCommandResult<T> =
   | Exclude<ResolveQualifiedAccountResult, { kind: 'qualified' }>;
 
 export interface RunNewQualifiedRequestCommandPorts<TTransaction>
-  extends Pick<ResolveAccountIdentityPorts, 'expectedWechatAppId' | 'readVerifiedWechatIdentity'> {
+  extends Pick<ResolveAccountIdentityPorts, 'expectedWechatAppId' | 'readVerifiedWechatIdentity'>,
+    AccountWriteControlStore<TTransaction> {
   /** Run the callback once, returning its result only after a confirmed commit. */
   readonly runAtomic: <T>(work: (transaction: TTransaction) => Promise<T>) => Promise<T>;
-  /** A concurrent remapping or removal must invalidate a write based on the binding. */
+  /** Binding changes must update the same account control record. */
   readonly findWechatAccountBindingsForWrite: (transaction: TTransaction, identity: VerifiedWechatIdentity) => Promise<unknown>;
-  /** A concurrent eligibility revocation must invalidate a write based on these facts. */
+  /** Eligibility changes must update the same account control record. */
   readonly readAccountQualificationForWrite: (transaction: TTransaction, accountId: string) => Promise<unknown>;
 }
 
@@ -58,6 +60,7 @@ export async function runNewQualifiedRequestCommand<TTransaction, T>(
     });
     if (account.kind !== 'qualified') return account;
 
+    await claimAccountWriteControl(transaction, account.accountId, ports);
     return { kind: 'handled', result: await handle(transaction, account.accountId, command) };
   });
 }

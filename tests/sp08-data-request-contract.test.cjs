@@ -178,6 +178,15 @@ test('SP09 routes qualified repair and errand publications and applications thro
       assert.equal(id, accountId);
       return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
     },
+    readAccountControl: async (tx, id) => {
+      assert.equal(tx, transaction);
+      assert.equal(id, accountId);
+      return { accountId, revision: 7 };
+    },
+    updateAccountControlIfCurrent: async (...args) => {
+      assert.deepEqual(args, [transaction, accountId, 7, 8]);
+      return 1;
+    },
   };
   const envelope = { protocolVersion: 1, requestId: 'request', objectId: 'object', operationKey: 'key' };
   const serviceTime = { startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00' };
@@ -216,12 +225,15 @@ test('SP09 blocks spoofed and unqualified requests before the handler and does n
   let transactions = 0;
   let handled = 0;
   let phoneVerification = 'unknown';
+  let controlReads = 0;
   const ports = {
     expectedWechatAppId: principal.appId,
     readVerifiedWechatIdentity: async () => { identityReads += 1; return principal; },
     runAtomic: async (work) => { transactions += 1; return work({}); },
     findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
     readAccountQualificationForWrite: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
+    readAccountControl: async () => { controlReads += 1; return { accountId, revision: 1 }; },
+    updateAccountControlIfCurrent: async () => 1,
   };
   const handler = async () => { handled += 1; throw new Error('handler outcome unknown'); };
   for (const input of [{ ...command, accountId: 'forged' }, { ...command, payload: { ...command.payload, role: 'admin' } },
@@ -234,6 +246,7 @@ test('SP09 blocks spoofed and unqualified requests before the handler and does n
     kind: 'qualification-denied', reason: 'phone-verification-required',
   });
   assert.equal(handled, 0);
+  assert.equal(controlReads, 0);
   phoneVerification = 'verified';
   await assert.rejects(runNewQualifiedRequestCommand(command, ports, handler), /handler outcome unknown/);
   assert.equal(handled, 1);
@@ -245,37 +258,45 @@ test('SP09 keeps identity binding and qualification in one transaction and propa
     operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
   const principal = { appId: 'app', openId: 'user' };
   const accountId = 'account';
-  const versions = { qualification: 1, binding: 1 };
+  let revision = 1;
+  let boundAccountId = accountId;
+  let phoneVerification = 'verified';
   let handled = 0;
   const committed = [];
   const ports = {
     expectedWechatAppId: principal.appId,
     readVerifiedWechatIdentity: async () => principal,
-    findWechatAccountBindingsForWrite: async (transaction) => {
-      transaction.bindingVersion = versions.binding;
-      return [{ ...principal, accountId }];
-    },
-    readAccountQualificationForWrite: async (transaction) => {
-      transaction.qualificationVersion = versions.qualification;
-      return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId: boundAccountId }],
+    readAccountQualificationForWrite: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
+    readAccountControl: async () => ({ accountId, revision }),
+    updateAccountControlIfCurrent: async (transaction, id, expected, next) => {
+      assert.equal(id, accountId);
+      assert.equal(expected, revision);
+      assert.equal(next, expected + 1);
+      transaction.controlWrite = { expected, next };
+      return 1;
     },
     runAtomic: async (work) => {
       const transaction = { staged: [] };
       const result = await work(transaction);
-      if (transaction.bindingVersion !== versions.binding || transaction.qualificationVersion !== versions.qualification) {
+      if (transaction.controlWrite.expected !== revision) {
         throw new Error('authorization changed before commit');
       }
+      revision = transaction.controlWrite.next;
       committed.push(...transaction.staged);
       return result;
     },
   };
-  for (const changed of ['qualification', 'binding']) {
+  for (const change of [() => { phoneVerification = 'unverified'; }, () => { boundAccountId = 'other-account'; }]) {
     await assert.rejects(runNewQualifiedRequestCommand(command, ports, async (transaction) => {
       handled += 1;
       transaction.staged.push('application');
-      versions[changed] += 1;
+      change();
+      revision += 1;
       return 'fixture-result';
     }), /authorization changed before commit/);
+    phoneVerification = 'verified';
+    boundAccountId = accountId;
   }
   assert.deepEqual(committed, []);
   assert.equal(handled, 2);
@@ -285,6 +306,35 @@ test('SP09 keeps identity binding and qualification in one transaction and propa
     return work({ staged: [] });
   } }, async () => { handled += 1; return 'fixture-result'; }), /QUALIFIED_REQUEST_TRANSACTION_REENTERED/);
   assert.equal(handled, 3, 'the second invocation of the transaction callback must not reenter the handler');
+});
+
+test('SP09 denies a missing or wrong-account control and a stale revision before business writes', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
+    operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const ports = {
+    runAtomic: async (work) => work({}),
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+    readAccountQualificationForWrite: async () => ({ accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } }),
+  };
+  const handler = async () => assert.fail('control failure must stop the business write');
+  for (const document of [null, { accountId: 'other', revision: 1 }, { accountId, revision: -1 },
+    { accountId, revision: Number.MAX_SAFE_INTEGER }, Object.create({ accountId, revision: 1 })]) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports,
+      readAccountControl: async () => document,
+      updateAccountControlIfCurrent: async () => assert.fail('invalid control must not be changed'),
+    }, handler), /ACCOUNT_WRITE_CONTROL_UNAVAILABLE/);
+  }
+  for (const affectedRows of [0, 2, '1', undefined]) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports,
+      readAccountControl: async () => ({ accountId, revision: 1 }),
+      updateAccountControlIfCurrent: async () => affectedRows,
+    }, handler), /ACCOUNT_WRITE_CONTROL_UNCONFIRMED/);
+  }
 });
 
 test('SP09 counts completed years on the birthday using a Beijing calendar date', () => {
