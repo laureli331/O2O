@@ -168,7 +168,7 @@ test('SP09 routes qualified repair and errand publications and applications thro
     expectedWechatAppId: principal.appId,
     readVerifiedWechatIdentity: async () => principal,
     runAtomic: async (work) => work(transaction),
-    findWechatAccountBindings: async (tx, identity) => {
+    findWechatAccountBindingsForWrite: async (tx, identity) => {
       assert.equal(tx, transaction);
       assert.deepEqual(identity, principal);
       return [{ ...principal, accountId }];
@@ -220,7 +220,7 @@ test('SP09 blocks spoofed and unqualified requests before the handler and does n
     expectedWechatAppId: principal.appId,
     readVerifiedWechatIdentity: async () => { identityReads += 1; return principal; },
     runAtomic: async (work) => { transactions += 1; return work({}); },
-    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
     readAccountQualificationForWrite: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
   };
   const handler = async () => { handled += 1; throw new Error('handler outcome unknown'); };
@@ -239,45 +239,52 @@ test('SP09 blocks spoofed and unqualified requests before the handler and does n
   assert.equal(handled, 1);
 });
 
-test('SP09 keeps qualification and staged writes in one transaction and propagates a revocation conflict', async () => {
+test('SP09 keeps identity binding and qualification in one transaction and propagates either revocation conflict', async () => {
   const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
   const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
     operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
   const principal = { appId: 'app', openId: 'user' };
   const accountId = 'account';
-  let qualificationVersion = 1;
+  const versions = { qualification: 1, binding: 1 };
   let handled = 0;
   const committed = [];
   const ports = {
     expectedWechatAppId: principal.appId,
     readVerifiedWechatIdentity: async () => principal,
-    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    findWechatAccountBindingsForWrite: async (transaction) => {
+      transaction.bindingVersion = versions.binding;
+      return [{ ...principal, accountId }];
+    },
     readAccountQualificationForWrite: async (transaction) => {
-      transaction.qualificationVersion = qualificationVersion;
+      transaction.qualificationVersion = versions.qualification;
       return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
     },
     runAtomic: async (work) => {
       const transaction = { staged: [] };
       const result = await work(transaction);
-      if (transaction.qualificationVersion !== qualificationVersion) throw new Error('qualification revoked before commit');
+      if (transaction.bindingVersion !== versions.binding || transaction.qualificationVersion !== versions.qualification) {
+        throw new Error('authorization changed before commit');
+      }
       committed.push(...transaction.staged);
       return result;
     },
   };
-  await assert.rejects(runNewQualifiedRequestCommand(command, ports, async (transaction) => {
-    handled += 1;
-    transaction.staged.push('application');
-    qualificationVersion += 1;
-    return 'fixture-result';
-  }), /qualification revoked before commit/);
+  for (const changed of ['qualification', 'binding']) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, ports, async (transaction) => {
+      handled += 1;
+      transaction.staged.push('application');
+      versions[changed] += 1;
+      return 'fixture-result';
+    }), /authorization changed before commit/);
+  }
   assert.deepEqual(committed, []);
-  assert.equal(handled, 1);
+  assert.equal(handled, 2);
 
   await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports, runAtomic: async (work) => {
     await work({ staged: [] });
     return work({ staged: [] });
   } }, async () => { handled += 1; return 'fixture-result'; }), /QUALIFIED_REQUEST_TRANSACTION_REENTERED/);
-  assert.equal(handled, 2, 'the second invocation of the transaction callback must not reenter the handler');
+  assert.equal(handled, 3, 'the second invocation of the transaction callback must not reenter the handler');
 });
 
 test('SP09 counts completed years on the birthday using a Beijing calendar date', () => {

@@ -100,6 +100,58 @@ test('F09 transaction runner treats rejected commit as unknown and does not roll
   assert.equal(transaction.commited, false);
 });
 
+test('SP09 can use the existing transaction runner without returning success for an unknown commit', async (context) => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/run-new-qualified-request-command.ts',
+  );
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'demand', operationKey: 'apply-once',
+    operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+
+  for (const scenario of ['confirmed-commit', 'unknown-commit', 'write-conflict']) {
+    await context.test(scenario, async () => {
+      const calls = [];
+      const transaction = createTransaction(calls, scenario === 'unknown-commit'
+        ? { commitError: new Error('commit receipt not received') }
+        : {});
+      const ports = {
+        expectedWechatAppId: principal.appId,
+        readVerifiedWechatIdentity: async () => { calls.push('identity'); return principal; },
+        runAtomic: loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } }),
+        findWechatAccountBindingsForWrite: async (active, identity) => {
+          assert.equal(active, transaction);
+          assert.deepEqual(identity, principal);
+          calls.push('binding');
+          return [{ ...principal, accountId }];
+        },
+        readAccountQualificationForWrite: async (active, id) => {
+          assert.equal(active, transaction);
+          assert.equal(id, accountId);
+          calls.push('qualification');
+          return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+        },
+      };
+      const attempt = runNewQualifiedRequestCommand(command, ports, async (active, id) => {
+        assert.equal(active, transaction);
+        assert.equal(id, accountId);
+        calls.push('handle');
+        if (scenario === 'write-conflict') throw new Error('authorization changed');
+        return 'prepared-application';
+      });
+      if (scenario === 'confirmed-commit') {
+        assert.deepEqual(await attempt, { kind: 'handled', result: 'prepared-application' });
+      } else if (scenario === 'unknown-commit') {
+        await assert.rejects(attempt, { code: 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN' });
+      } else {
+        await assert.rejects(attempt, /authorization changed/);
+      }
+      assert.deepEqual(calls, ['start', 'identity', 'binding', 'qualification', 'handle',
+        scenario === 'write-conflict' ? 'rollback' : 'commit']);
+    });
+  }
+});
+
 test('F09 transaction runner stops after rollback outcome is unknown and does not retry or read back', async () => {
   const calls = [];
   const transaction = createTransaction(calls, { rollbackError: new Error('rollback response lost') });

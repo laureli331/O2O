@@ -27,7 +27,8 @@ export interface RunNewQualifiedRequestCommandPorts<TTransaction>
   extends Pick<ResolveAccountIdentityPorts, 'expectedWechatAppId' | 'readVerifiedWechatIdentity'> {
   /** Run the callback once, returning its result only after a confirmed commit. */
   readonly runAtomic: <T>(work: (transaction: TTransaction) => Promise<T>) => Promise<T>;
-  readonly findWechatAccountBindings: (transaction: TTransaction, identity: VerifiedWechatIdentity) => Promise<unknown>;
+  /** A concurrent remapping or removal must invalidate a write based on the binding. */
+  readonly findWechatAccountBindingsForWrite: (transaction: TTransaction, identity: VerifiedWechatIdentity) => Promise<unknown>;
   /** A concurrent eligibility revocation must invalidate a write based on these facts. */
   readonly readAccountQualificationForWrite: (transaction: TTransaction, accountId: string) => Promise<unknown>;
 }
@@ -52,7 +53,7 @@ export async function runNewQualifiedRequestCommand<TTransaction, T>(
     const account = await resolveQualifiedAccount({
       expectedWechatAppId: ports.expectedWechatAppId,
       readVerifiedWechatIdentity: () => ports.readVerifiedWechatIdentity(),
-      findWechatAccountBindings: (identity) => ports.findWechatAccountBindings(transaction, identity),
+      findWechatAccountBindings: (identity) => ports.findWechatAccountBindingsForWrite(transaction, identity),
       readAccountQualificationFacts: (accountId) => ports.readAccountQualificationForWrite(transaction, accountId),
     });
     if (account.kind !== 'qualified') return account;
