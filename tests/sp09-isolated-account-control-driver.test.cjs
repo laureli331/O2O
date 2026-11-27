@@ -1,9 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const test = require('node:test');
 const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
 const { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe } = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
+const { createProbeEntry } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
 
 const runId = `sp09_${'a'.repeat(32)}`;
 const environmentId = 'cloud1-d2gjahlq39bf141c7';
@@ -101,4 +103,23 @@ test('SP09 isolated driver stops record cleanup before deletion if any candidate
   await assert.rejects(cleanIsolatedAccountControlProbe({ environmentId, runId, openDatabase: () => database }),
     /SP09_PROBE_CLEANUP_OWNERSHIP_MISMATCH/);
   assert.deepEqual(database.removed, []);
+});
+
+test('SP09 temporary entry checks authorization and runtime before opening the database', async () => {
+  const token = 'c'.repeat(64);
+  const config = { tokenDigest: createHash('sha256').update(token).digest('hex'), expiresAt: 101, runId };
+  const runtime = { environmentId, sdkVersion: '3.18.7', nodeVersion: 'fixture-runtime' };
+  let clock = 100;
+  const options = { config, runtime, now: () => clock, probeConflict: probeAccountControlConflict,
+    openDatabase: () => assert.fail('a rejected or inspect event must not open the database') };
+  const entry = createProbeEntry(options);
+  assert.deepEqual(await entry({ mode: 'inspect', token }), { ok: true, mode: 'inspect', ...runtime });
+  for (const event of [{ mode: 'run' }, { mode: 'run', token: 'd'.repeat(64) },
+    { mode: 'run', token, runId }, { mode: 'cleanup', token }]) {
+    assert.deepEqual(await entry(event), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+  }
+  const wrongRuntime = createProbeEntry({ ...options, runtime: { ...runtime, environmentId: 'another-env' } });
+  assert.deepEqual(await wrongRuntime({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH' });
+  clock = 101;
+  assert.deepEqual(await entry({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
 });
