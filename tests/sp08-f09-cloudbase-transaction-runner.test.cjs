@@ -163,6 +163,80 @@ test('SP09 can use the existing transaction runner without returning success for
   }
 });
 
+test('SP09 keeps a committed application and denies a new application after qualification changes', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/run-new-qualified-request-command.ts',
+  );
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const first = { protocolVersion: 1, requestId: 'first-request', objectId: 'first-demand',
+    operationKey: 'first-application', operation: 'repair.apply', expectedVersion: 1,
+    payload: { acceptedTimeVersion: 1 } };
+  const second = { ...first, requestId: 'second-request', objectId: 'second-demand',
+    operationKey: 'second-application' };
+  const calls = [];
+  const committed = [];
+  const drafts = new Map();
+  let qualificationActive = true;
+  let revision = 1;
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+    readAccountQualificationForWrite: async () => ({
+      accountId,
+      phoneVerification: qualificationActive ? 'verified' : 'unverified',
+      identity: { state: 'verified', completedYears: 18 },
+    }),
+    readAccountControl: async () => ({ accountId, revision }),
+    updateAccountControlIfCurrent: async (transaction, id, expected, next) => {
+      assert.equal(id, accountId);
+      assert.equal(expected, revision);
+      drafts.get(transaction).revision = next;
+      return 1;
+    },
+    runAtomic: loadRunner()({
+      async startTransaction() {
+        const transaction = createTransaction(calls);
+        const commit = transaction.commit;
+        const draft = {};
+        drafts.set(transaction, draft);
+        transaction.commit = async () => {
+          const receipt = await commit();
+          if (draft.revision !== undefined) revision = draft.revision;
+          if (draft.application) committed.push(draft.application);
+          drafts.delete(transaction);
+          return receipt;
+        };
+        return transaction;
+      },
+    }),
+  };
+  const handle = async (transaction, id, command) => {
+    assert.equal(id, accountId);
+    assert.equal(command.kind, 'application');
+    calls.push('handle');
+    drafts.get(transaction).application = command.value.command;
+    return 'application-accepted';
+  };
+
+  assert.deepEqual(await runNewQualifiedRequestCommand(first, ports, handle),
+    { kind: 'handled', result: 'application-accepted' });
+  assert.equal(committed.length, 1);
+  assert.deepEqual(committed, [first]);
+  assert.equal(revision, 2);
+
+  // Model the committed qualification change and its update to the same control record.
+  qualificationActive = false;
+  revision += 1;
+  const rejected = await runNewQualifiedRequestCommand(second, ports, handle);
+  assert.equal(rejected.kind, 'qualification-denied');
+  assert.deepEqual(calls, ['handle', 'commit', 'commit']);
+  assert.deepEqual(committed, [first]);
+  assert.equal(revision, 3);
+  assert.equal(drafts.size, 0);
+});
+
 test('F09 transaction runner stops after rollback outcome is unknown and does not retry or read back', async () => {
   const calls = [];
   const transaction = createTransaction(calls, { rollbackError: new Error('rollback response lost') });
