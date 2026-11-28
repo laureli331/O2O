@@ -82,3 +82,17 @@ test('first-release recovery maps the four qualified request operations without 
   assert.match(section, /查无记录仍为未知，不自动重发/);
   assert.match(section, /真实查询入口、持久结果与业务写入的原子性及目标环境故障恢复都待验收/);
 });
+
+test('SP09 reuses recorded SP01 client identity evidence while retaining the live acceptance gap', () => {
+  const evidence = original.tasks.find((task) => task.id === 'SP01')
+    .executionProgress.latest20261029ClientIdentityAndStorageEvidence;
+  assert.equal(evidence.date, '2026-10-29');
+  assert.equal(evidence.identityProbe.accountAResolution.identityCallSucceeded, true);
+  assert.equal(evidence.identityProbe.accountAResolution.appIdMatched, true);
+  assert.equal(evidence.accountB.identityDifferent, true);
+
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  assert.match(document, /可复用的真机身份通路证据[\s\S]*sp01-cloud-probe-runbook-20261028\.md/);
+  assert.match(document, /SP01 的查验结果仅作为历史通路证据，当前未复测，SP09 云端事务验收仍待定/);
+  assert.equal(plan.productAcceptancePassed, false);
+});
