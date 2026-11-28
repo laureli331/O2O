@@ -216,3 +216,69 @@ test('F09 query rejects malformed stored outcomes and malformed commands before 
   assert.deepEqual(malformedCommand, { kind: 'invalid', reason: 'invalid-command' });
   assert.equal(reads, 1, 'invalid command must not issue the storage read');
 });
+
+test('SP09 account resolution keeps the existing F09 original result scoped after rebinding', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule(
+    'packages/shared/src/application/resolve-account-identity.ts',
+  );
+  const { queryPrivateAddressBookOriginalCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/private-address-book-command-query.ts',
+  );
+  const { createIdempotencyDocumentId } = loadTypeScriptModule(
+    'packages/shared/src/contracts/idempotency.ts',
+  );
+  const { createPrivateAddressBookCommandPayloadDigest } = loadTypeScriptModule(
+    'packages/shared/src/contracts/private-address-book-command-digest.ts',
+  );
+  const principal = { appId: 'test-app', openId: 'test-open-id' };
+  const command = createCommand();
+  const requestId = 'original-request';
+  const operationKey = 'original-key';
+  const firstScope = 'owner:account-1';
+  const secondScope = 'owner:account-2';
+  const originalResult = { status: 'succeeded', requestId, value: { addressId: 'original-address' } };
+  const digest = createPrivateAddressBookCommandPayloadDigest(command, sha256Utf8Hex);
+  assert.equal(digest.ok, true);
+  const claimFor = (trustedScope) => createIdempotencyDocumentId({
+    trustedScope, operation: command.operation, operationKey,
+  }, sha256Utf8Hex);
+  const originalClaim = claimFor(firstScope);
+  const secondClaim = claimFor(secondScope);
+  assert.equal(originalClaim.ok, true);
+  assert.equal(secondClaim.ok, true);
+  assert.notEqual(originalClaim.documentId, secondClaim.documentId);
+
+  let binding = { ...principal, accountId: 'account-1' };
+  const reads = [];
+  const queryCurrentAccount = async () => {
+    const account = await resolveAccountIdentity({
+      expectedWechatAppId: principal.appId,
+      readVerifiedWechatIdentity: async () => principal,
+      findWechatAccountBindings: async (identity) => {
+        assert.deepEqual(identity, principal);
+        return binding ? [binding] : [];
+      },
+    });
+    if (account.kind !== 'resolved') return account;
+    return queryPrivateAddressBookOriginalCommand({
+      trustedOwnerScope: 'owner:' + account.accountId, requestId, operationKey, command,
+    }, {
+      sha256Utf8Hex,
+      readIdempotencyOutcome: async (scope, documentId) => {
+        reads.push([scope, documentId]);
+        return scope === firstScope && documentId === originalClaim.documentId
+          ? { payloadDigest: digest.digest, originalResult } : null;
+      },
+    });
+  };
+
+  assert.deepEqual(await queryCurrentAccount(), { kind: 'found', result: originalResult });
+  binding = { ...principal, accountId: 'account-2' };
+  assert.deepEqual(await queryCurrentAccount(), { kind: 'unknown', result: { status: 'unknown', requestId } });
+  binding = null;
+  assert.deepEqual(await queryCurrentAccount(), { kind: 'binding-not-found' });
+  assert.deepEqual(reads, [
+    [firstScope, originalClaim.documentId],
+    [secondScope, secondClaim.documentId],
+  ]);
+});
