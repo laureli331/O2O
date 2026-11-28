@@ -200,6 +200,8 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 #### F04 真机传输验证顺序
 
+首选既有 cloud1 微信体验版。控制台只读检查显示，代码包创建表单提供 HTTP 云函数、Node.js 20.19 和默认监听端口 9000。函数列表仅显示既有普通云函数 sp01IdentityProbe。表单可见性尚未证明当前套餐可实际部署或运行 HTTP 云函数。第一轮拟使用独立临时函数 sp10F04HttpIdentityProbe，仅验证平台身份，完成后核对清理。本轮不启用公网网关或上传附件。
+
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
 1. 账号 B 在获得授权前请求同一附件，预期 404、空响应体且无存储读取。

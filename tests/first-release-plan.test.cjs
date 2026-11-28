@@ -129,6 +129,8 @@ test('F04 phone verification gates the same-address download and revocation chec
   const section = document.split('#### F04 真机传输验证顺序')[1]
     ?.split('## 倒排目标与外部条件')[0];
   assert.ok(section);
+  assert.match(section, /首选既有 cloud1 微信体验版[\s\S]*表单可见性尚未证明当前套餐可实际部署或运行 HTTP 云函数/);
+  assert.match(section, /sp10F04HttpIdentityProbe，仅验证平台身份/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
   assert.match(section, /同一账号和同一请求地址[\s\S]*404、空响应体且无存储读取/);
