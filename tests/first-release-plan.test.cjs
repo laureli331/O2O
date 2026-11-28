@@ -134,6 +134,8 @@ test('F04 phone verification gates the same-address download and revocation chec
   assert.match(section, /三次均返回 200 和 observed: true，A 两次摘要一致且与 B 不同/);
   assert.match(section, /可信身份边界、缺失身份拒绝以及私密存储和附件传输仍待云端验证/);
   assert.match(section, /已删除 sp10F04HttpIdentityProbe，刷新 cloud1 函数列表确认仅显示既有 sp01IdentityProbe/);
+  assert.match(section, /自定义 OPA 列表为空；现行函数级通配规则要求客户端已认证且为非匿名登录/);
+  assert.match(section, /基线成功、仅对临时函数增加具名调用拒绝后被拦截、移除该具名规则后恢复成功/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
   assert.match(section, /同一账号和同一请求地址[\s\S]*404、空响应体且无存储读取/);
