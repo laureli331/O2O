@@ -305,3 +305,48 @@ test('F04 bounded Node reader never returns partially read or nonbinary data', a
       { kind: 'unavailable' });
   }
 });
+
+test('F04 response handler disables caching and serves bytes only while access is current', async () => {
+  const { createErrandAttachmentResponseHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-response.ts',
+  );
+  const { input, ports, state } = createAttachmentReader();
+  const opened = [];
+  const handler = createErrandAttachmentResponseHandler(async (reference) => {
+    opened.push(reference);
+    return Readable.from([Buffer.from([1, 2, 3])]);
+  });
+  assert.deepEqual(await handler(input, ports), {
+    statusCode: 200,
+    headers: {
+      'Cache-Control': 'no-store, private', 'Content-Type': 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
+    },
+    body: Buffer.from([1, 2, 3]),
+  });
+
+  const headers = { 'Cache-Control': 'no-store, private' };
+  state.grant = { ...state.grant, isTaskEnded: true };
+  assert.deepEqual(await handler(input, ports), { statusCode: 404, headers, body: null });
+  state.grant = null;
+  assert.deepEqual(await handler(input, ports), { statusCode: 404, headers, body: null });
+  assert.deepEqual(await handler({ ...input, accountId: 'client-value' }, ports),
+    { statusCode: 400, headers, body: null });
+  assert.deepEqual(await handler(input, { ...ports, maxFileBytes: 0 }),
+    { statusCode: 503, headers, body: null });
+  assert.deepEqual(opened, ['internal-object-version-1']);
+});
+
+test('F04 failure response excludes storage error details and partial bytes', async () => {
+  const { createErrandAttachmentResponseHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-response.ts',
+  );
+  const { input, ports } = createAttachmentReader();
+  const handler = createErrandAttachmentResponseHandler(async () => Readable.from((async function* () {
+    yield Buffer.from([1]);
+    throw new Error('internal storage diagnostics');
+  })()));
+  assert.deepEqual(await handler(input, ports), {
+    statusCode: 503, headers: { 'Cache-Control': 'no-store, private' }, body: null,
+  });
+});
