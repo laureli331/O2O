@@ -25,8 +25,8 @@ export function parseRequestSelectionCommand(input: unknown): ParseRequestSelect
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, reason: 'invalid-payload' };
   const fields = payload as Record<string, unknown>;
   if (Object.keys(fields).some((field) => !['applicationId', 'acceptedTimeVersion'].includes(field))) return { ok: false, reason: 'unexpected-payload-field' };
-  if (typeof fields.applicationId !== 'string' || fields.applicationId.trim().length === 0) return { ok: false, reason: 'invalid-application-id' };
-  if (typeof fields.acceptedTimeVersion !== 'number' || !Number.isSafeInteger(fields.acceptedTimeVersion) || fields.acceptedTimeVersion < 1) {
+  if (!Object.hasOwn(fields, 'applicationId') || typeof fields.applicationId !== 'string' || fields.applicationId.trim().length === 0) return { ok: false, reason: 'invalid-application-id' };
+  if (!Object.hasOwn(fields, 'acceptedTimeVersion') || typeof fields.acceptedTimeVersion !== 'number' || !Number.isSafeInteger(fields.acceptedTimeVersion) || fields.acceptedTimeVersion < 1) {
     return { ok: false, reason: 'invalid-time-version' };
   }
   return { ok: true, value: { ...envelope, operation: 'request.select', payload: { applicationId: fields.applicationId, acceptedTimeVersion: fields.acceptedTimeVersion } } };

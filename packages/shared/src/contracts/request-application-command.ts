@@ -58,7 +58,7 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
   if (payload.explanation !== undefined && !validExplanation(payload.explanation)) return { ok: false, reason: 'invalid-explanation' };
   if (envelope.operation === 'repair.apply') {
     if (Object.keys(payload).some((key) => !['explanation', 'estimatedServiceFeeYuan', 'acceptedTimeVersion'].includes(key))) return { ok: false, reason: 'unexpected-payload-field' };
-    if (!validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
+    if (!Object.hasOwn(payload, 'acceptedTimeVersion') || !validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
     let estimatedServiceFeeFen: CnyFen | undefined;
     if (payload.estimatedServiceFeeYuan !== undefined) {
       const fee = parseCnyFen(payload.estimatedServiceFeeYuan);
@@ -74,10 +74,10 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
   }
   if (envelope.operation === 'errand.apply') {
     if (Object.keys(payload).some((key) => !['explanation', 'acceptedServiceFeeYuan', 'advanceTerms', 'acceptedTimeVersion'].includes(key))) return { ok: false, reason: 'unexpected-payload-field' };
-    if (!validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
-    const fee = parseErrandServiceFee(payload.acceptedServiceFeeYuan);
+    if (!Object.hasOwn(payload, 'acceptedTimeVersion') || !validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
+    const fee = parseErrandServiceFee(Object.hasOwn(payload, 'acceptedServiceFeeYuan') ? payload.acceptedServiceFeeYuan : undefined);
     if (!fee.ok) return { ok: false, reason: 'invalid-accepted-service-fee' };
-    if (!isRecord(payload.advanceTerms)) return { ok: false, reason: 'invalid-advance-terms' };
+    if (!Object.hasOwn(payload, 'advanceTerms') || !isRecord(payload.advanceTerms)) return { ok: false, reason: 'invalid-advance-terms' };
     const terms = parseErrandAdvanceTerms(payload.advanceTerms);
     if (!terms.ok) return { ok: false, reason: 'invalid-advance-terms' };
     const command: ErrandApplicationCommand = { ...envelope, operation: 'errand.apply', payload: {

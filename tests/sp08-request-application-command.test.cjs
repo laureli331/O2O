@@ -95,6 +95,32 @@ test('selection command accepts only chosen application and time version as clie
   assert.equal(parseRequestSelectionCommand({ ...input, expectedVersion: undefined }).ok, false);
 });
 
+test('application and selection require their own acceptance fields', () => {
+  const errand = {
+    acceptedTimeVersion: 2,
+    acceptedServiceFeeYuan: '12.30',
+    advanceTerms: { willingToAdvance: false },
+  };
+  for (const [operation, payload, fields, parse] of [
+    ['repair.apply', { acceptedTimeVersion: 2 }, { acceptedTimeVersion: 'invalid-time-version' }, parseRequestApplicationCommand],
+    ['errand.apply', errand, {
+      acceptedTimeVersion: 'invalid-time-version',
+      acceptedServiceFeeYuan: 'invalid-accepted-service-fee',
+      advanceTerms: 'invalid-advance-terms',
+    }, parseRequestApplicationCommand],
+    ['request.select', { applicationId: 'a1', acceptedTimeVersion: 2 }, {
+      applicationId: 'invalid-application-id', acceptedTimeVersion: 'invalid-time-version',
+    }, parseRequestSelectionCommand],
+  ]) {
+    assert.equal(parse(command(operation, payload)).ok, true);
+    for (const [field, reason] of Object.entries(fields)) {
+      const inherited = Object.assign(Object.create({ [field]: payload[field] }), payload);
+      delete inherited[field];
+      assert.deepEqual(parse(command(operation, inherited)), { ok: false, reason }, operation + '.' + field);
+    }
+  }
+});
+
 test('selection matcher requires active current application, future service window within 720h and exact errand fee', () => {
   const parsed = parseRequestSelectionCommand({ protocolVersion: 1, requestId: 's', objectId: 'd', operation: 'request.select', operationKey: 'k', expectedVersion: 5, payload: { applicationId: 'a', acceptedTimeVersion: 3 } });
   assert.equal(parsed.ok, true);
