@@ -105,6 +105,24 @@ test('publication parser retains valid client data but rejects invalid business,
   assert.equal(parseRepairRequestPublicationCommand(command({ privateDetailAddress: 12 })).ok, false);
 });
 
+test('repair publication requires an explicit category, asset list, and service times', () => {
+  const input = command({ imageAssetIds: [] });
+  assert.equal(parseRepairRequestPublicationCommand(input).ok, true);
+
+  for (const [field, reason] of Object.entries({
+    repairCategory: 'invalid-repair-category',
+    imageAssetIds: 'invalid-image-assets',
+    startDateTime: 'invalid-service-time-invalid-start-date-time',
+    endDateTime: 'invalid-service-time-invalid-end-date-time',
+  })) {
+    const payload = { ...input.payload };
+    delete payload[field];
+    assert.deepEqual(parseRepairRequestPublicationCommand({ ...input, payload }), { ok: false, reason }, field);
+    const inherited = Object.assign(Object.create({ [field]: input.payload[field] }), payload);
+    assert.deepEqual(parseRepairRequestPublicationCommand({ ...input, payload: inherited }), { ok: false, reason }, field);
+  }
+});
+
 test('published repair command contract keeps rules in shared and names the SP08 transaction mapping', () => {
   const sharedIndex = fs.readFileSync(path.join(sharedRoot, 'contracts', 'index.ts'), 'utf8');
   assert.match(sharedIndex, /repair-request-publication/);

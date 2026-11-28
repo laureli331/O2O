@@ -64,11 +64,11 @@ export function parseRepairRequestPublicationCommand(input: unknown): ParseRepai
     if (!validation.ok) return { ok: false, reason: `invalid-${field}` };
   }
   if (publicTextResult.value.business !== 'repair') return { ok: false, reason: 'invalid-business' };
-  if (typeof payload.repairCategory !== 'string' || payload.repairCategory.trim().length === 0) {
+  if (!Object.hasOwn(payload, 'repairCategory') || typeof payload.repairCategory !== 'string' || payload.repairCategory.trim().length === 0) {
     return { ok: false, reason: 'invalid-repair-category' };
   }
 
-  if (!Array.isArray(payload.imageAssetIds) || !validatePublicImageCount(payload.imageAssetIds.length).ok) {
+  if (!Object.hasOwn(payload, 'imageAssetIds') || !Array.isArray(payload.imageAssetIds) || !validatePublicImageCount(payload.imageAssetIds.length).ok) {
     return { ok: false, reason: 'invalid-image-assets' };
   }
   const imageAssetIds: string[] = [];
@@ -80,8 +80,8 @@ export function parseRepairRequestPublicationCommand(input: unknown): ParseRepai
   }
 
   const serviceTimeResult = validateBeijingServiceTimeRange({
-    startDateTime: payload.startDateTime,
-    endDateTime: payload.endDateTime,
+    startDateTime: Object.hasOwn(payload, 'startDateTime') ? payload.startDateTime : undefined,
+    endDateTime: Object.hasOwn(payload, 'endDateTime') ? payload.endDateTime : undefined,
   });
   if (!serviceTimeResult.ok) return { ok: false, reason: `invalid-service-time-${serviceTimeResult.reason}` };
 
