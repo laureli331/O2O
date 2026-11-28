@@ -1,5 +1,6 @@
 'use strict';
 
+const { readQuickStart } = require('./helpers/quickstart-project.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -123,7 +124,7 @@ test('authored starter TS has no any or platform globals and cloud workspace has
     }
     assert.doesNotMatch(source, /\bany\b/, path.relative(root, file));
   }
-  assert.equal(fs.existsSync(path.join(root, 'miniprogram/project.config.json')), true);
+  assert.equal(typeof JSON.parse(readQuickStart('project.config.json')).appid, 'string');
   assert.equal(fs.existsSync(path.join(root, 'apps/mini-program/config/index.ts')), true);
   assert.equal(fs.existsSync(path.join(root, 'apps/admin-web/vite.config.ts')), true);
   assert.equal(fs.existsSync(path.join(root, 'apps/cloud-functions/README.md')), true);

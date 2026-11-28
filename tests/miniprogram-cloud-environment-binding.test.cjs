@@ -1,5 +1,6 @@
 'use strict';
 
+const { readQuickStart } = require('./helpers/quickstart-project.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,8 +11,8 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 test('target QuickStart binding is backed by screenshot and read-only environment-list evidence without claiming runtime verification', () => {
   const plan = JSON.parse(read('docs/v1-executable-development-plan-20261027.json'));
-  const project = JSON.parse(read('miniprogram/project.config.json'));
-  const app = read('miniprogram/miniprogram/app.js');
+  const project = JSON.parse(readQuickStart('project.config.json'));
+  const app = readQuickStart('miniprogram/app.js');
   const observation = plan.accountEvidence.latestUserCreatedProjectAndCloudConsoleObservation;
   const screenshot = observation.latestEnvironmentDetailsScreenshot;
   const env = app.match(/^\s*env:\s*(['"])(.*?)\1\s*,?$/m);
