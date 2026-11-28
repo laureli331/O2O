@@ -130,6 +130,8 @@ CLI 已复核临时函数超时为 30 秒。随后收到的是带 `tcbContext` �
 
 恢复后重新部署临时探针，首次云端只读测试返回 SP09_PROBE_RUNTIME_MISMATCH，尚未进行合成事务测试。入口改用锁定 Node SDK 的运行环境上下文选择逻辑（TCB_ENV 优先，其次 SCF_NAMESPACE），校验失败时仅返回两项匹配状态，保留环境和 SDK 版本门禁。
 
+2026-11-28 修正版云端 inspect 成功，目标环境为 cloud1-d2gjahlq39bf141c7，SDK 为 3.18.7，Node.js 为 v16.13.1。唯一一次合成执行（runId: sp09_aff65d5547564ea882aecf6fe4776066）在 revoke 的 write-control 阶段返回 inconclusive，witness 为 absent，rebind 未执行。只读回查确认本轮仅留预留文档和 revoke 控制文档，后者已提交为 revision 2。未采集到可判定写冲突或回滚状态的证据，SP09 验收仍未通过。先删除临时函数关闭调用路径，再按固定 ID 和归属逐条清理并回查。
+
 ## 倒排目标与外部条件
 
 | 日期（Asia/Shanghai） | 目标结果 |
