@@ -120,5 +120,6 @@ test('F04 transport candidates preserve the client compatibility and live trust 
   assert.match(section, /不能用原始文件大小充当编码后包大小/);
   assert.match(section, /当前未选定正式路由/);
   assert.match(section, /模拟的 wx 对象验证它直接透传 wx\.cloud/);
-  assert.match(section, /目标真机的基础库版本、API 可用性，以及真实调用中的响应与可信身份仍待验证/);
+  assert.match(section, /隔离设备探针的真机调试中，OPPO PLJ110 的微信基础库为 3\.18\.1，用户确认 callHTTPFunction 存在性检查返回 true/);
+  assert.match(section, /真实调用中的可信身份、存储权限、二进制和缓存头仍待验证/);
 });
