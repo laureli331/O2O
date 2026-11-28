@@ -6,6 +6,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { once } = require('node:events');
 const { createServer } = require('node:http');
+const { runInNewContext } = require('node:vm');
 const test = require('node:test');
 const ts = require('typescript');
 
@@ -351,6 +352,39 @@ test('F04 failure response excludes storage error details and partial bytes', as
   assert.deepEqual(await handler(input, ports), {
     statusCode: 503, headers: { 'Cache-Control': 'no-store, private' }, body: null,
   });
+});
+
+test('F04 installed Taro WeChat runtime exposes the native cloud object without adding APIs', () => {
+  const { version } = require('@tarojs/plugin-platform-weapp/package.json');
+  assert.equal(version, '4.3.2');
+  const runtimePath = require.resolve('@tarojs/plugin-platform-weapp/dist/runtime.js');
+  const javascript = ts.transpileModule(fs.readFileSync(runtimePath, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: runtimePath,
+  }).outputText;
+  const cloud = {};
+  const wx = { cloud };
+  let hostConfig;
+  runInNewContext(javascript, {
+    exports: {},
+    wx,
+    require: (name) => {
+      assert.equal(name, '@tarojs/shared');
+      return {
+        processApis() {},
+        mergeReconciler(config) { hostConfig = config; },
+        mergeInternalComponents() {},
+      };
+    },
+  });
+  assert.ok(hostConfig);
+  const taro = {};
+  hostConfig.initNativeApi(taro);
+  assert.equal(taro.cloud, cloud);
+  assert.equal(typeof taro.cloud.callHTTPFunction, 'undefined');
+
+  cloud.callHTTPFunction = async () => {};
+  assert.equal(taro.cloud.callHTTPFunction, cloud.callHTTPFunction);
 });
 
 test('F04 loopback HTTP preserves binary bytes and sends no content after revocation', async (context) => {

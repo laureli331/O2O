@@ -119,4 +119,6 @@ test('F04 transport candidates preserve the client compatibility and live trust 
   assert.match(section, /2\.20\.1，该值不代表正式 Taro 小程序或目标真机/);
   assert.match(section, /不能用原始文件大小充当编码后包大小/);
   assert.match(section, /当前未选定正式路由/);
+  assert.match(section, /模拟的 wx 对象验证它直接透传 wx\.cloud/);
+  assert.match(section, /目标真机的基础库版本、API 可用性，以及真实调用中的响应与可信身份仍待验证/);
 });

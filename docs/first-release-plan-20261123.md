@@ -194,6 +194,8 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 优先保留 HTTP 云函数作为待验证方案，适用于目标真机满足版本门槛且能证明身份与存储授权的情形。当前未选定正式路由，未提升基础库、增加 SDK、修改环境或部署。
 
+本地加载现有 Taro 4.3.2 微信适配器（MIT），用模拟的 wx 对象验证它直接透传 wx.cloud，平台缺少 callHTTPFunction 时适配器不会补齐。当前锁定版本的 Taro 类型声明也未包含该方法，无需为本次验证引入依赖。HTTP 回环另已验证二进制和禁止缓存响应头。目标真机的基础库版本、API 可用性，以及真实调用中的响应与可信身份仍待验证。 [Taro 微信适配器源码](https://github.com/NervJS/taro/blob/v4.3.2/packages/taro-platform-weapp/src/apis.ts)
+
 ## 倒排目标与外部条件
 
 | 日期（Asia/Shanghai） | 目标结果 |
