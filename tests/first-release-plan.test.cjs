@@ -140,6 +140,8 @@ test('F04 phone verification gates the same-address download and revocation chec
   assert.match(section, /未添加微信身份字段的请求，探针返回 404 空体/);
   assert.match(section, /流式回调检查返回 200，但未取得字节或缓存头/);
   assert.match(section, /非流式 responseType: arraybuffer 后返回 200，ArrayBuffer 的六个字节逐个一致，并收到 Cache-Control: no-store, private/);
+  assert.match(section, /存储桶选择「仅创建者及管理员可读写」[\s\S]*两个小程序账号用官方存储接口均无法直接下载或获取可用链接/);
+  assert.match(section, /错误 If-Match 后曾返回 206[\s\S]*HTTP 云函数的实际读取身份及限制仍待验证/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
   assert.match(section, /同一账号和同一请求地址[\s\S]*404、空响应体且无存储读取/);

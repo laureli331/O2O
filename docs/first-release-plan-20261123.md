@@ -214,6 +214,14 @@ cloud1 控制台只读核对显示，自定义 OPA 列表为空；现行函数�
 
 合成二进制传输已实测。复用同一隔离探针、Node.js 内置模块和固定的六个字节，无数据库或存储访问。CloudBase 控制台对同方法同路径发送未添加微信身份字段的请求，探针返回 404 空体和 Cache-Control: no-store, private；该证据覆盖处理器的拒绝行为。OPPO 真机的流式回调检查返回 200，但未取得字节或缓存头。改用非流式 responseType: arraybuffer 后返回 200，ArrayBuffer 的六个字节逐个一致，并收到 Cache-Control: no-store, private。测试后已删除临时函数，刷新 cloud1 列表仅显示既有 sp01IdentityProbe。业务接入仍需核对可信入口边界、私密存储权限以及真实授权和撤权。 [HTTP 云函数调用方式](https://docs.cloudbase.net/cloud-function/function-calls/) · [云函数测试](https://docs.cloudbase.net/cloud-function/develop/how-test)
 
+#### F04 私密存储预检
+
+cloud1 控制台只读核对显示，存储桶选择「仅创建者及管理员可读写」，默认域名的全部文件临时链接有效时间为 10 分钟。目前不宜把测试对象交给两个测试账号之一创建。下一轮先用管理员侧新建一份独立合成对象，验证两个小程序账号用官方存储接口均无法直接下载或获取可用链接，再按确切对象路径清理。控制台配置与历史探针均不足以代替这次拒绝验证。未写入云存储或修改权限。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [文件管理接口](https://docs.cloudbase.net/storage/sdk)
+
+优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
+
+HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)
+
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
 1. 账号 B 在获得授权前请求同一附件，预期 404、空响应体且无存储读取。
