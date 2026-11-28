@@ -109,3 +109,14 @@ test('F04 attachment acceptance verifies revocation of both new reads and prior 
   assert.match(section, /附件属于本任务及当前授权轮次/);
   assert.match(section, /未调用文件 API 或调整存储权限/);
 });
+
+test('F04 transport candidates preserve the client compatibility and live trust gates', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### F04 私密附件的小程序传输候选')[1]
+    ?.split('## 倒排目标与外部条件')[0];
+  assert.ok(section);
+  assert.match(section, /callHTTPFunction[\s\S]*最低小程序基础库为 3\.15\.1/);
+  assert.match(section, /2\.20\.1，该值不代表正式 Taro 小程序或目标真机/);
+  assert.match(section, /不能用原始文件大小充当编码后包大小/);
+  assert.match(section, /当前未选定正式路由/);
+});

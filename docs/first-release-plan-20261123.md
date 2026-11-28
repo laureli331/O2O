@@ -187,6 +187,13 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 本地响应层已连接每次请求的账号及授权核对与 Node 限量读取。成功与失败响应均设置 Cache-Control: no-store, private，失败只返回状态和空响应体，权限拒绝与查无记录使用同一状态。合成回归覆盖已成功读取后撤权、缺失记录、无效参数及流中断。本机 HTTP 回环保持二进制字节与禁止缓存响应头，撤权后的重复请求返回空体且不再读取存储。目标平台的二进制传输与网关、客户端缓存行为仍待验证，未注册云端路由或部署。 [HTTP 缓存规范](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5)
 
+#### F04 私密附件的小程序传输候选
+
+- HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
+- 普通事件云函数：历史 SP01 可复用的是微信身份通路。普通 wx.cloud.callFunction 的业务结果通过 JSON 返回，需要另定文件编码与小程序落地方式。云函数响应包上限文档列为 6 MB，不能用原始文件大小充当编码后包大小。此路径还须验证每次重新鉴权和客户端行为，不能沿用本机 HTTP 响应头的验证结论。 [普通云函数调用](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [响应包体上限](https://docs.cloudbase.net/error-code/EXCEED_MAX_RESPONSE_SIZE)
+
+优先保留 HTTP 云函数作为待验证方案，适用于目标真机满足版本门槛且能证明身份与存储授权的情形。当前未选定正式路由，未提升基础库、增加 SDK、修改环境或部署。
+
 ## 倒排目标与外部条件
 
 | 日期（Asia/Shanghai） | 目标结果 |
