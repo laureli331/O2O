@@ -1,2 +1,8 @@
 # Reproducible generated UI resources on Windows with core.autocrlf enabled.
 assets/ui/development-handoff-20261009/** text eol=lf
+# Keep the recorded SP01 maintenance lock digest identical across checkouts.
+tools/sp01-shared-core-probe/maintenance.workspace.package-lock.json text eol=lf
+# The recorded Huawei status-series digest covers the original CRLF bytes.
+docs/evidence/sp01-network-huawei-pakomo-counter-correlated-status-series-20261102.json text eol=crlf
+# Preserve the exact GitHub source bytes for the pricing discussion.
+docs/pricing-strategy-discussion-20261123.md text eol=lf

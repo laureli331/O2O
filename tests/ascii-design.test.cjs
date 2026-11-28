@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const read = file => new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(root, file)));
+const read = file => new TextDecoder('utf-8', { fatal: true })
+  .decode(fs.readFileSync(path.join(root, file)))
+  .replace(/\r\n/g, '\n');
 const file = 'docs/ascii-design-prd-2.1.md';
 const document = read(file);
 const prd = read('docs/prd.md');
