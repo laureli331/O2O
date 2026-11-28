@@ -206,6 +206,8 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 cloud1 临时 HTTP 云函数部署成功。真机按 A、B、A 同一随机值调用，三次均返回 200 和 observed: true，A 两次摘要一致且与 B 不同。证据确认该小程序调用可区分这两个测试账号。通用 HTTP 入口的可信身份边界、缺失身份拒绝以及私密存储和附件传输仍待云端验证。身份检查结束后已删除 sp10F04HttpIdentityProbe，刷新 cloud1 函数列表确认仅显示既有 sp01IdentityProbe。
 
+本地复用已有请求级账号解析、附件读取和响应层。可信身份缺失、不完整、来自其他小程序或读取失败时，均返回 404 空体及禁止缓存响应头，账号绑定、授权记录和私密存储均未读取。云端候选需先核实 CloudBase 访问控制对当前 callHTTPFunction 入口的适用范围，并验证缺少可信身份的调用确实被拒绝。私密存储凭据另行验证，HTTP 云函数不会自动获得普通事件云函数的默认 SDK 凭据。 [CloudBase 访问控制](https://docs.cloudbase.net/cloud-function/security-rules) · [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase)
+
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
 1. 账号 B 在获得授权前请求同一附件，预期 404、空响应体且无存储读取。

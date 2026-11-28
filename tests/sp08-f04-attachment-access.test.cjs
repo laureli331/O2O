@@ -340,6 +340,32 @@ test('F04 response handler disables caching and serves bytes only while access i
   assert.deepEqual(opened, ['internal-object-version-1']);
 });
 
+test('F04 response rejects missing or unavailable verified identity before any data access', async () => {
+  const { createErrandAttachmentResponseHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-response.ts',
+  );
+  const { input, ports } = createAttachmentReader();
+  let dataReads = 0;
+  const handle = createErrandAttachmentResponseHandler(async () => {
+    dataReads += 1;
+    return null;
+  });
+  for (const readVerifiedWechatIdentity of [
+    async () => null,
+    async () => ({ appId: ports.expectedWechatAppId }),
+    async () => ({ appId: 'different-app', openId: 'viewer-1' }),
+    async () => { throw new Error('fixture identity provider unavailable'); },
+  ]) {
+    assert.deepEqual(await handle(input, {
+      ...ports,
+      readVerifiedWechatIdentity,
+      async findWechatAccountBindings() { dataReads += 1; return []; },
+      async readCurrentGrant() { dataReads += 1; return null; },
+    }), { statusCode: 404, headers: { 'Cache-Control': 'no-store, private' }, body: null });
+  }
+  assert.equal(dataReads, 0);
+});
+
 test('F04 failure response excludes storage error details and partial bytes', async () => {
   const { createErrandAttachmentResponseHandler } = loadTypeScriptModule(
     'apps/cloud-functions/src/entrypoints/errand-attachment-response.ts',
