@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const test = require('node:test');
 const ts = require('typescript');
 
@@ -19,6 +20,7 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   const module = { exports: {} };
   cache.set(filePath, module);
   const localRequire = (specifier) => {
+    if (specifier === 'node:buffer') return require(specifier);
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
     return loadTypeScriptModule(path.relative(root, target), cache);
@@ -256,4 +258,50 @@ test('F04 file reads enforce the configured byte budget at the storage boundary'
   };
   assert.deepEqual(await readErrandAttachment(input, oversized), { kind: 'unavailable' });
   assert.deepEqual(calls, ['identity', 'grant', 'storage']);
+});
+
+test('F04 bounded Node reader returns complete bytes and closes a stream on overflow', async () => {
+  const { createBoundedPrivateFileReader } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/bounded-private-file-reader.ts',
+  );
+  const { readErrandAttachment, input, ports } = createAttachmentReader();
+  const valid = createBoundedPrivateFileReader(async (reference) => {
+    assert.equal(reference, 'internal-object-version-1');
+    return Readable.from([Buffer.from([1]), Buffer.from([2, 3])]);
+  });
+  assert.deepEqual(await readErrandAttachment(input, { ...ports, readPrivateFile: valid }), {
+    kind: 'read', bytes: Buffer.from([1, 2, 3]),
+  });
+
+  let produced = 0;
+  const oversizedStream = Readable.from((async function* () {
+    for (let index = 0; index < 10; index += 1) {
+      produced += 1;
+      yield Buffer.alloc(2, index);
+    }
+  })(), { highWaterMark: 1 });
+  const oversized = createBoundedPrivateFileReader(async () => oversizedStream);
+  assert.deepEqual(await readErrandAttachment(input, { ...ports, readPrivateFile: oversized }),
+    { kind: 'unavailable' });
+  assert.equal(oversizedStream.destroyed, true);
+  assert.ok(produced < 10);
+});
+
+test('F04 bounded Node reader never returns partially read or nonbinary data', async () => {
+  const { createBoundedPrivateFileReader } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/bounded-private-file-reader.ts',
+  );
+  const { readErrandAttachment, input, ports } = createAttachmentReader();
+  for (const source of [
+    () => Readable.from(['string supplied by an invalid adapter']),
+    () => Readable.from((async function* () {
+      yield Buffer.from([1]);
+      throw new Error('fixture stream interrupted');
+    })()),
+    () => null,
+  ]) {
+    const readPrivateFile = createBoundedPrivateFileReader(async () => source());
+    assert.deepEqual(await readErrandAttachment(input, { ...ports, readPrivateFile }),
+      { kind: 'unavailable' });
+  }
 });
