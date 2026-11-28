@@ -204,7 +204,7 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 临时函数沿用 SP01 的单次随机值加账号摘要方式，启动和监听采用 CloudBase 官方 Node.js HTTP 示例及内置模块。函数只返回是否观测到身份字段及本轮摘要，不访问数据库或存储。同一随机值按账号 A、B、A 调用，期望 A 两次摘要相同且与 B 不同。小程序端不传身份字段。只有确认平台可信来源和入口边界后才进入附件验证，单纯在请求里出现身份字段不足以建立信任。 [SP01 身份验证记录](sp01-cloud-probe-runbook-20261028.md) · [CloudBase Node.js 快速开始](https://docs.cloudbase.net/cloud-function/quickstart/httpfunc/nodejs)
 
-cloud1 临时 HTTP 云函数部署成功。真机按 A、B、A 同一随机值调用，三次均返回 200 和 observed: true，A 两次摘要一致且与 B 不同。证据确认该小程序调用可区分这两个测试账号。通用 HTTP 入口的可信身份边界、缺失身份拒绝以及私密存储和附件传输仍待云端验证。临时函数待清理确认。
+cloud1 临时 HTTP 云函数部署成功。真机按 A、B、A 同一随机值调用，三次均返回 200 和 observed: true，A 两次摘要一致且与 B 不同。证据确认该小程序调用可区分这两个测试账号。通用 HTTP 入口的可信身份边界、缺失身份拒绝以及私密存储和附件传输仍待云端验证。身份检查结束后已删除 sp10F04HttpIdentityProbe，刷新 cloud1 函数列表确认仅显示既有 sp01IdentityProbe。
 
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
