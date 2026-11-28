@@ -98,3 +98,14 @@ test('SP09 reuses recorded SP01 client identity evidence while retaining the liv
   assert.match(document, /非 PG 环境原生 wx\.cloud\.callFunction 不经过 OPA/);
   assert.equal(plan.productAcceptancePassed, false);
 });
+
+test('F04 attachment acceptance verifies revocation of both new reads and prior links', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### F04 / SP10 私密附件读取与撤权验收')[1]
+    ?.split('## 倒排目标与外部条件')[0];
+  assert.ok(section);
+  assert.match(section, /任务结束且没有未结争议时立即撤销双方附件访问/);
+  assert.match(section, /此前取得的链接在撤权后无法继续获取内容/);
+  assert.match(section, /附件属于本任务及当前授权轮次/);
+  assert.match(section, /未调用文件 API 或调整存储权限/);
+});
