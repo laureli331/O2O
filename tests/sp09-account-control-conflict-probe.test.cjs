@@ -5,7 +5,7 @@ const test = require('node:test');
 const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
 
 function createSyntheticAdapter({ conflictAt, commitUnknown, persistWitness, changeUnconfirmed,
-  initialWitness = 'absent', finalWitnessUnknown, rollbackUnknown } = {}) {
+  writeCount = 1, writeError, initialWitness = 'absent', finalWitnessUnknown, rollbackUnknown } = {}) {
   const calls = [];
   let revision = 7;
   let witness = initialWitness;
@@ -19,7 +19,8 @@ function createSyntheticAdapter({ conflictAt, commitUnknown, persistWitness, cha
       assert.equal(revision, 8, 'the new transaction must already have updated the control');
       assert.equal(nextRevision, 8, 'the old writer must use the snapshot it originally read');
       if (conflictAt === 'write-control') throw conflict();
-      return 1;
+      if (writeError) throw writeError;
+      return writeCount;
     },
     async writeBusinessWitness() { calls.push('stage-business'); },
     async commit() {
@@ -101,7 +102,22 @@ test('SP09 probe requires an isolated witness and a confirmed competing transact
   const rollbackUnknown = createSyntheticAdapter({ conflictAt: 'write-control', rollbackUnknown: true });
   assert.deepEqual(await probeAccountControlConflict(rollbackUnknown), {
     outcome: 'inconclusive', stage: 'write-control', witness: 'absent',
+    writeResult: 'conflict', rollbackConfirmed: false,
   });
+});
+
+test('SP09 distinguishes write receipts from errors without returning raw SDK data', async () => {
+  for (const [options, writeResult] of [
+    [{ writeCount: 0 }, 'zero-updates'],
+    [{ writeCount: undefined, writeError: { code: 'UNRECOGNIZED', message: 'fixture details' } },
+      'unrecognized-error'],
+    [{ writeCount: null }, 'unconfirmed-count'],
+  ]) {
+    assert.deepEqual(await probeAccountControlConflict(createSyntheticAdapter(options)), {
+      outcome: 'inconclusive', stage: 'write-control', witness: 'absent',
+      writeResult, rollbackConfirmed: true,
+    });
+  }
 });
 
 test('SP09 probe preserves two SDK transaction IDs and reads the witness outside both transactions', async (context) => {

@@ -23,6 +23,8 @@ async function probeAccountControlConflict({ openWriter, commitAccountChange, re
   let stage = 'read-control';
   let changeConfirmed = false;
   let conflict = false;
+  let writeResult;
+  let rollbackConfirmed = false;
 
   try {
     const revision = await writer.readControlRevision();
@@ -35,7 +37,11 @@ async function probeAccountControlConflict({ openWriter, commitAccountChange, re
     if (!changeConfirmed) throw new Error('Synthetic account change unconfirmed');
 
     stage = 'write-control';
-    if (await writer.writeControl(revision + 1) !== 1) throw new Error('Synthetic control update unconfirmed');
+    const updated = await writer.writeControl(revision + 1);
+    if (updated !== 1) {
+      writeResult = updated === 0 ? 'zero-updates' : 'unconfirmed-count';
+      throw new Error('Synthetic control update unconfirmed');
+    }
     stage = 'write-witness';
     await writer.writeBusinessWitness();
     observeTransactionCommit(writer, { wrapperOrdinal: 1, callbackOrdinal: 1 }, observations);
@@ -45,14 +51,15 @@ async function probeAccountControlConflict({ openWriter, commitAccountChange, re
     if (stage === 'commit') {
       conflict = observations[0]?.errorCode === WRITE_CONFLICT;
     } else {
-      conflict = stage === 'write-control' && error?.code === WRITE_CONFLICT;
+      if (stage === 'write-control') {
+        writeResult ??= error?.code === WRITE_CONFLICT ? 'conflict' : 'unrecognized-error';
+      }
       try {
         const receipt = await writer.rollback();
-        if (writer.aborted !== true || receipt === null || typeof receipt !== 'object'
-          || Array.isArray(receipt) || receipt.code) conflict = false;
-      } catch {
-        conflict = false;
-      }
+        rollbackConfirmed = writer.aborted === true && receipt !== null && typeof receipt === 'object'
+          && !Array.isArray(receipt) && !receipt.code;
+      } catch { /* Rollback remains unconfirmed. */ }
+      conflict = writeResult === 'conflict' && rollbackConfirmed;
     }
   }
 
@@ -60,6 +67,9 @@ async function probeAccountControlConflict({ openWriter, commitAccountChange, re
   if (changeConfirmed && witness === 'present') return { outcome: 'stale-write-observed', stage, witness };
   if (changeConfirmed && conflict && witness === 'absent') {
     return { outcome: 'conflict-confirmed', stage, witness };
+  }
+  if (stage === 'write-control') {
+    return { outcome: 'inconclusive', stage, witness, writeResult, rollbackConfirmed };
   }
   return { outcome: 'inconclusive', stage, witness };
 }
