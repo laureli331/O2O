@@ -78,8 +78,7 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
     const fee = parseErrandServiceFee(payload.acceptedServiceFeeYuan);
     if (!fee.ok) return { ok: false, reason: 'invalid-accepted-service-fee' };
     if (!isRecord(payload.advanceTerms)) return { ok: false, reason: 'invalid-advance-terms' };
-    const advanceInput = { ...payload.advanceTerms, advanceLimitYuan: payload.advanceTerms.advanceLimitYuan };
-    const terms = parseErrandAdvanceTerms(advanceInput);
+    const terms = parseErrandAdvanceTerms(payload.advanceTerms);
     if (!terms.ok) return { ok: false, reason: 'invalid-advance-terms' };
     const command: ErrandApplicationCommand = { ...envelope, operation: 'errand.apply', payload: {
       ...(payload.explanation === undefined ? {} : { explanation: payload.explanation }),

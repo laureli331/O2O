@@ -47,6 +47,21 @@ test('errand application repeats publisher fee and accepted time version, with c
   assert.equal(parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12', acceptedTimeVersion: 0, advanceTerms: { willingToAdvance: false } })).ok, false);
 });
 
+test('errand advance terms require an explicitly supplied cap when the applicant is willing', () => {
+  const inheritedCap = Object.assign(Object.create({ advanceLimitYuan: '80' }), { willingToAdvance: true });
+  const payload = { acceptedServiceFeeYuan: '12.30', acceptedTimeVersion: 7 };
+  assert.deepEqual(parseRequestApplicationCommand(command('errand.apply', {
+    ...payload, advanceTerms: inheritedCap,
+  })), { ok: false, reason: 'invalid-advance-terms' });
+
+  const unwilling = parseRequestApplicationCommand(command('errand.apply', {
+    ...payload, advanceTerms: { willingToAdvance: false, advanceLimitYuan: '80' },
+  }));
+  assert.equal(unwilling.ok, true);
+  assert.deepEqual(unwilling.value.advanceTerms, { willingToAdvance: false, advanceLimitFen: null });
+  assert.deepEqual(unwilling.value.command.payload.advanceTerms, { willingToAdvance: false });
+});
+
 test('global demand version rejects stale fee acceptance after an amount change and ABA restoration', () => {
   const parsed = parseRequestApplicationCommand(command('errand.apply', { acceptedServiceFeeYuan: '12.30', acceptedTimeVersion: 7, advanceTerms: { willingToAdvance: false } }, 10));
   assert.equal(parsed.ok, true);
