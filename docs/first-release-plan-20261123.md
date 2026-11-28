@@ -208,9 +208,9 @@ cloud1 临时 HTTP 云函数部署成功。真机按 A、B、A 同一随机值�
 
 本地复用已有请求级账号解析、附件读取和响应层。可信身份缺失、不完整、来自其他小程序或读取失败时，均返回 404 空体及禁止缓存响应头，账号绑定、授权记录和私密存储均未读取。云端候选需先核实 CloudBase 访问控制对当前 callHTTPFunction 入口的适用范围，并验证缺少可信身份的调用确实被拒绝。私密存储凭据另行验证，HTTP 云函数不会自动获得普通事件云函数的默认 SDK 凭据。 [CloudBase 访问控制](https://docs.cloudbase.net/cloud-function/security-rules) · [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase)
 
-cloud1 控制台只读核对显示，自定义 OPA 列表为空；现行函数级通配规则要求客户端已认证且为非匿名登录。OPA 官方说明指出，非 PG 环境的原生微信内置调用链路不经 OPA，文档未逐项列明 callHTTPFunction 的适用性。现行规则及两账号成功调用均不足以证明该入口会执行函数级规则。 [OPA 生效范围](https://docs.cloudbase.net/envconfig/authz-opa/intro) · [函数级访问控制](https://docs.cloudbase.net/cloud-function/security-rules)
+cloud1 控制台只读核对显示，自定义 OPA 列表为空；现行函数级通配规则要求客户端已认证且为非匿名登录。OPA 官方说明指出，非 PG 环境的原生微信内置调用链路不经 OPA，文档未逐项列明 callHTTPFunction 的适用性。 [OPA 生效范围](https://docs.cloudbase.net/envconfig/authz-opa/intro) · [函数级访问控制](https://docs.cloudbase.net/cloud-function/security-rules)
 
-下一轮拟复用同一隔离身份探针，按同一账号、同一原生入口验证基线成功、仅对临时函数增加具名调用拒绝后被拦截、移除该具名规则后恢复成功。保存前核对变更只包含这一项并保留通配规则，若返回结果不明确，先查规则生效状态与调用记录。完成后复核原配置及临时资源清理。该实验仅验证入口是否执行函数级规则。缺少可信身份的拒绝和附件验证仍单独取证。
+函数级规则对照已完成。复用隔离身份探针，由 OPPO 上同一微信账号经原生 callHTTPFunction 发起三次调用。基线返回 200，仅对临时函数增加具名调用拒绝后返回 403，移除该具名规则后恢复 200，且账号摘要与基线一致。通配规则全程保留，回查确认临时规则已移除；随后删除本轮临时函数，刷新列表仅显示既有 sp01IdentityProbe。实测证明 cloud1 的此原生入口会执行具名函数级拒绝。缺少可信身份的拒绝和附件验证仍单独取证。
 
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
