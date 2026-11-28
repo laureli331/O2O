@@ -154,3 +154,95 @@ test('selection matcher requires active current application, future service wind
   assert.match(REQUEST_SELECTION_BOUNDARY.evidence, /physical indexes/);
   assert.match(REQUEST_SELECTION_BOUNDARY.commissionLock, /30 CNY per-service cap/);
 });
+
+test('publication, application and selection share the same demand terms locally', async (context) => {
+  const { parseRepairRequestPublicationCommand } = load('contracts/repair-request-publication.ts');
+  const { parseErrandRequestPublicationCommand, ERRAND_TASK_TYPES } = load('contracts/errand-request-publication.ts');
+  const serviceTime = { startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00' };
+  const publications = [
+    ['repair', parseRepairRequestPublicationCommand, {
+      ...serviceTime, title: '修理水龙头', description: '水龙头漏水', business: 'repair',
+      community: '幸福社区', repairCategory: '家电维修', imageAssetIds: [],
+    }],
+    ['errand', parseErrandRequestPublicationCommand, {
+      ...serviceTime, title: '代取包裹', description: '帮忙取送包裹', taskType: ERRAND_TASK_TYPES[0],
+      community: '幸福社区', serviceFeeYuan: '12.30', attachmentAssetIds: [],
+      pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门',
+    }],
+  ];
+
+  for (const [kind, parsePublication, payload] of publications) {
+    await context.test(kind, () => {
+      const publicationInput = command(kind + '.publish', payload);
+      delete publicationInput.expectedVersion;
+      const publication = parsePublication(publicationInput);
+      assert.equal(publication.ok, true);
+      assert.equal(publication.value.initialStatus, 'open');
+      const published = publication.value.command;
+      const initialTerms = { demandVersion: publication.value.initialVersion, timeVersion: 1 };
+      const applicationBody = kind === 'errand'
+        ? { acceptedServiceFeeYuan: '12.3', advanceTerms: { willingToAdvance: false } } : {};
+      const applicationFor = ({ demandVersion, timeVersion }) => {
+        const parsed = parseRequestApplicationCommand(command(kind + '.apply', {
+          ...applicationBody, acceptedTimeVersion: timeVersion,
+        }, demandVersion));
+        assert.equal(parsed.ok, true);
+        assert.equal(parsed.value.command.objectId, published.objectId);
+        return parsed.value.command;
+      };
+      const selectionFor = ({ demandVersion, timeVersion }) => {
+        const parsed = parseRequestSelectionCommand(command('request.select', {
+          applicationId: 'application-1', acceptedTimeVersion: timeVersion,
+        }, demandVersion));
+        assert.equal(parsed.ok, true);
+        return parsed.value;
+      };
+      const factsFor = (current, application) => ({
+        ...current,
+        demandId: published.objectId,
+        applicationDemandId: application.objectId,
+        applicationAcceptedDemandVersion: application.expectedVersion,
+        applicationAcceptedTimeVersion: application.payload.acceptedTimeVersion,
+        serviceStartsAtEpochMs: Date.parse(published.payload.startDateTime + ':00+08:00'),
+        serviceExpiresAtEpochMs: Date.parse(published.payload.endDateTime + ':00+08:00'),
+        trustedNowEpochMs: Date.parse('2026-11-28T12:00:00+08:00'),
+        applicationId: 'application-1',
+        applicationIsActive: true,
+        applicationActorId: 'provider',
+        demandKind: kind,
+        errandFeeYuan: published.payload.serviceFeeYuan,
+        acceptedErrandFeeYuan: application.payload.acceptedServiceFeeYuan,
+      });
+
+      const originalApplication = applicationFor(initialTerms);
+      if (kind === 'errand') {
+        assert.equal(matchesCurrentErrandApplicationTerms(originalApplication, {
+          ...initialTerms, serviceFeeYuan: published.payload.serviceFeeYuan,
+        }), true);
+      }
+      assert.equal(matchesCurrentSelectionFacts(
+        selectionFor(initialTerms), factsFor(initialTerms, originalApplication),
+      ), true);
+
+      // The errand fee returned to the original amount, while the repair time changed.
+      const changedTerms = {
+        demandVersion: initialTerms.demandVersion + (kind === 'errand' ? 2 : 1),
+        timeVersion: initialTerms.timeVersion + (kind === 'repair' ? 1 : 0),
+      };
+      const changedFacts = factsFor(changedTerms, originalApplication);
+      if (kind === 'repair') changedFacts.serviceStartsAtEpochMs += 60 * 60 * 1000;
+      assert.equal(matchesCurrentSelectionFacts(selectionFor(changedTerms), changedFacts), false);
+      const refreshed = applicationFor(changedTerms);
+      if (kind === 'errand') {
+        const current = { ...changedTerms, serviceFeeYuan: published.payload.serviceFeeYuan };
+        assert.equal(matchesCurrentErrandApplicationTerms(originalApplication, current), false);
+        assert.equal(matchesCurrentErrandApplicationTerms(refreshed, current), true);
+      }
+      assert.equal(matchesCurrentSelectionFacts(selectionFor(changedTerms), {
+        ...changedFacts,
+        applicationAcceptedDemandVersion: refreshed.expectedVersion,
+        applicationAcceptedTimeVersion: refreshed.payload.acceptedTimeVersion,
+      }), true);
+    });
+  }
+});
