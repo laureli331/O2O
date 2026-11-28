@@ -18,6 +18,7 @@ export type ErrandAttachmentAccessDecision =
   | {
       readonly allowed: false;
       readonly reason:
+        | 'invalid-facts'
         | 'not-participant'
         | 'not-selected-provider'
         | 'task-ended'
@@ -30,6 +31,14 @@ export function evaluateErrandAttachmentAccess(
 ): ErrandAttachmentAccessDecision {
   if (facts.actorRole !== 'publisher' && facts.actorRole !== 'selected-provider') {
     return { allowed: false, reason: 'not-participant' };
+  }
+
+  if (typeof facts.isPublished !== 'boolean' || typeof facts.isTaskEnded !== 'boolean'
+    || typeof facts.hasUnresolvedDispute !== 'boolean'
+    || typeof facts.attachmentId !== 'string' || facts.attachmentId.trim().length === 0
+    || !Array.isArray(facts.disputeAttachmentIds)
+    || facts.disputeAttachmentIds.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
+    return { allowed: false, reason: 'invalid-facts' };
   }
 
   if (facts.actorRole === 'selected-provider' && !facts.isPublished) {

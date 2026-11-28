@@ -121,6 +121,31 @@ test('F04 former and unknown participants cannot read attachments in a new round
   }
 });
 
+test('F04 attachment reads reject incomplete lifecycle and dispute facts', () => {
+  const { evaluateErrandAttachmentAccess } = loadTypeScriptModule(
+    'packages/shared/src/contracts/errand-attachment-access.ts',
+  );
+  const valid = {
+    ...base, actorRole: 'selected-provider', isPublished: true,
+    hasUnresolvedDispute: true, disputeAttachmentIds: ['att-1'],
+  };
+  assert.deepEqual(evaluateErrandAttachmentAccess(valid), { allowed: true, scope: 'dispute-handling' });
+
+  for (const invalid of [
+    { isPublished: 'true' },
+    { isTaskEnded: undefined },
+    { hasUnresolvedDispute: 'false' },
+    { attachmentId: '' },
+    { disputeAttachmentIds: 'att-1' },
+    { disputeAttachmentIds: undefined },
+    { disputeAttachmentIds: [42, 'att-1'] },
+  ]) {
+    assert.deepEqual(evaluateErrandAttachmentAccess({ ...valid, ...invalid }), {
+      allowed: false, reason: 'invalid-facts',
+    });
+  }
+});
+
 test('F04 attachment access requires server-resolved roles and dispute links', () => {
   const source = fs.readFileSync(
     path.join(root, 'packages', 'shared', 'src', 'contracts', 'errand-attachment-access.ts'),
