@@ -94,5 +94,7 @@ test('SP09 reuses recorded SP01 client identity evidence while retaining the liv
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   assert.match(document, /可复用的真机身份通路证据[\s\S]*sp01-cloud-probe-runbook-20261028\.md/);
   assert.match(document, /SP01 的查验结果仅作为历史通路证据，当前未复测，SP09 云端事务验收仍待定/);
+  assert.match(document, /管理端 API、定时触发器和数据库触发器不经过这套权限控制/);
+  assert.match(document, /非 PG 环境原生 wx\.cloud\.callFunction 不经过 OPA/);
   assert.equal(plan.productAcceptancePassed, false);
 });

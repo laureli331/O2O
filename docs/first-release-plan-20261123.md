@@ -154,6 +154,10 @@ SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其�
 
 后续接入验证须证明服务端只使用当前调用的可信身份，并在两账号交替调用、空上下文、来源不符合及请求体伪造身份时拒绝错误的权限映射。先确认正式入口及信任来源，再接通 SP09 已有账号解析。此轮无新增 SDK、部署、配置修改或云端验收结论。 [CloudBase 实例复用说明](https://docs.cloudbase.net/cloud-function/instance)
 
+**调用入口核对（2026-11-28）**。CloudBase 的函数级安全规则管理客户端 SDK 的调用权限，管理端 API、定时触发器和数据库触发器不经过这套权限控制。非 PG 环境原生 wx.cloud.callFunction 不经过 OPA。因此，客户端规则或 OPA 的存在不能作为正式函数仅接受小程序调用的证据。既有腾讯云客服答复另指出 cloud1 无法提供指定 runner 的来源证明，该 A3-03 门槛继续单独保留。 [云函数访问控制](https://docs.cloudbase.net/cloud-function/security-rules) · [OPA 适用范围](https://docs.cloudbase.net/envconfig/authz-opa/intro) · [目标环境来源调查](sp08-a3-03-invocation-source-progress-20261110.md)
+
+只读复核 sp01IdentityProbe 为 Active、Node.js 16.13、超时 3 秒。开发者工具 CLI 返回的函数详情未包含调用来源、触发器、HTTP 路由或权限规则。后续正式验收需核对目标函数的客户端规则、HTTP 暴露和管理端/触发器入口，并验证非小程序来源无法进入有权限的业务读写。此次未调用函数或修改任何配置。
+
 #### TX01 / BI01 维修与跑腿原请求结果查询
 
 复用 [TX01 和 BI01 合同](sp08-tx-bi-source-mapping-20261111.md)、[共享幂等键派生](../packages/shared/src/contracts/idempotency.ts)及[现有 F09 查询](../packages/shared/src/application/private-address-book-command-query.ts)。F09 可作为服务端按可信范围读取原结果的参考。其载荷校验只适用于地址簿，各业务沿用自身的解析器，并由所属模块确定同键载荷等价与查询授权。
