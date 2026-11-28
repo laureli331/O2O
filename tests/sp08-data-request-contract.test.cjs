@@ -35,6 +35,387 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   return module.exports;
 }
 
+test('SP09 resolves the internal account from the verified WeChat pair', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('index.ts');
+  const appId = 'approved-wechat-app';
+  const first = { appId, openId: 'first-user' };
+  const second = { appId, openId: 'second-user' };
+  const resolve = (identity, accountId) => resolveAccountIdentity({
+    expectedWechatAppId: appId,
+    readVerifiedWechatIdentity: async () => ({ ...identity, accountId: 'ignored-account', role: 'admin' }),
+    findWechatAccountBindings: async (lookup) => {
+      assert.deepEqual(lookup, identity);
+      return [{ ...lookup, accountId }];
+    },
+  });
+
+  assert.deepEqual(await Promise.all([resolve(first, 'internal-1'), resolve(second, 'internal-2')]), [
+    { kind: 'resolved', accountId: 'internal-1' },
+    { kind: 'resolved', accountId: 'internal-2' },
+  ]);
+});
+
+test('SP09 rejects missing or wrong-app identity before consulting the account binding store', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('application/resolve-account-identity.ts');
+  const resolve = (readVerifiedWechatIdentity) => resolveAccountIdentity({
+    expectedWechatAppId: 'expected-app',
+    readVerifiedWechatIdentity,
+    findWechatAccountBindings: async () => assert.fail('identity failure must not reach storage'),
+  });
+  for (const identity of [null, { accountId: 'forged' }, { appId: 'other-app', openId: 'user' },
+    { appId: 'expected-app', openId: ' user ' }, Object.create({ appId: 'expected-app', openId: 'user' })]) {
+    assert.deepEqual(await resolve(async () => identity), { kind: 'unverified-identity' });
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('context unavailable'); }), { kind: 'identity-unavailable' });
+});
+
+test('SP09 rejects missing, ambiguous, mismatched or unavailable account bindings', async () => {
+  const { resolveAccountIdentity } = loadTypeScriptModule('application/resolve-account-identity.ts');
+  const identity = { appId: 'app', openId: 'user' };
+  const row = { ...identity, accountId: 'internal-account' };
+  const resolve = (findWechatAccountBindings) => resolveAccountIdentity({
+    expectedWechatAppId: identity.appId,
+    readVerifiedWechatIdentity: async () => identity,
+    findWechatAccountBindings,
+  });
+  assert.deepEqual(await resolve(async () => []), { kind: 'binding-not-found' });
+  assert.deepEqual(await resolve(async () => [row, row]), { kind: 'binding-conflict' });
+  assert.deepEqual(await resolve(async () => [row, { ...row, accountId: 'another' }]), { kind: 'binding-conflict' });
+  for (const response of [undefined, row, [{ ...row, accountId: ' ' }], [{ ...row, appId: 'other' }],
+    [{ ...row, openId: 'other' }], [Object.create(row)]]) {
+    assert.deepEqual(await resolve(async () => response), { kind: 'binding-unavailable' });
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('store unavailable'); }), { kind: 'binding-unavailable' });
+});
+
+test('SP09 resolves verified identity before reading the current qualification for that account', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('index.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'local-account';
+  const calls = [];
+  let state = 'verified';
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => { calls.push('identity'); return principal; },
+    findWechatAccountBindings: async (identity) => { calls.push(['binding', identity]); return [{ ...principal, accountId }]; },
+    readAccountQualificationFacts: async (id) => {
+      calls.push(['qualification', id]);
+      return { accountId, phoneVerification: 'verified', identity: { state, completedYears: 18 } };
+    },
+  };
+
+  assert.deepEqual(await resolveQualifiedAccount(ports), { kind: 'qualified', accountId });
+  assert.deepEqual(calls, ['identity', ['binding', principal], ['qualification', accountId]]);
+  state = 'expired';
+  assert.deepEqual(await resolveQualifiedAccount(ports), { kind: 'qualification-denied', reason: 'identity-verification-required' });
+  assert.equal(calls.filter(value => Array.isArray(value) && value[0] === 'qualification').length, 2);
+});
+
+test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const binding = { ...principal, accountId: 'account' };
+  for (const [identity, bindings, reason] of [[null, [], 'unverified-identity'],
+    [principal, [], 'binding-not-found'], [principal, [binding, binding], 'binding-conflict']]) {
+    let reads = 0;
+    const result = await resolveQualifiedAccount({
+      expectedWechatAppId: principal.appId,
+      readVerifiedWechatIdentity: async () => identity,
+      findWechatAccountBindings: async () => bindings,
+      readAccountQualificationFacts: async () => { reads += 1; return null; },
+    });
+    assert.deepEqual(result, { kind: 'identity-denied', reason });
+    assert.equal(reads, 0);
+  }
+});
+
+test('SP09 denies malformed, mis-scoped or unavailable qualification facts', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const facts = { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+  const resolve = (readAccountQualificationFacts) => resolveQualifiedAccount({
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindings: async () => [{ ...principal, accountId }],
+    readAccountQualificationFacts,
+  });
+  const denied = { kind: 'qualification-denied', reason: 'qualification-unavailable' };
+  for (const response of [undefined, [], { ...facts, accountId: 'another-account' },
+    { ...facts, identity: null }, { ...facts, identity: Object.create(facts.identity) }, Object.create(facts)]) {
+    assert.deepEqual(await resolve(async () => response), denied);
+  }
+  assert.deepEqual(await resolve(async () => { throw new Error('read failed'); }), denied);
+});
+
+test('the command envelope rejects client-supplied identity fields', () => {
+  const { parseCommandEnvelope } = loadTypeScriptModule('contracts/command.ts');
+  const request = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'update',
+    operationKey: 'unique-key', payload: {} };
+  for (const field of ['accountId', 'appId', 'openId', 'role']) {
+    assert.deepEqual(parseCommandEnvelope({ ...request, [field]: 'client-supplied' }), {
+      ok: false, reason: { code: 'unexpected-field', field },
+    });
+  }
+});
+
+test('SP09 routes qualified repair and errand publications and applications through their existing parsers', async () => {
+  const { ERRAND_TASK_TYPES, runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'internal-account';
+  const transaction = { id: 'request-transaction' };
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    runAtomic: async (work) => work(transaction),
+    findWechatAccountBindingsForWrite: async (tx, identity) => {
+      assert.equal(tx, transaction);
+      assert.deepEqual(identity, principal);
+      return [{ ...principal, accountId }];
+    },
+    readAccountQualificationForWrite: async (tx, id) => {
+      assert.equal(tx, transaction);
+      assert.equal(id, accountId);
+      return { accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+    },
+    readAccountControl: async (tx, id) => {
+      assert.equal(tx, transaction);
+      assert.equal(id, accountId);
+      return { accountId, revision: 7 };
+    },
+    updateAccountControlIfCurrent: async (...args) => {
+      assert.deepEqual(args, [transaction, accountId, 7, 8]);
+      return 1;
+    },
+  };
+  const envelope = { protocolVersion: 1, requestId: 'request', objectId: 'object', operationKey: 'key' };
+  const serviceTime = { startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00' };
+  const cases = [
+    ['repair-publication', { ...envelope, operation: 'repair.publish', payload: { ...serviceTime,
+      title: '修理水龙头', description: '水龙头漏水', business: 'repair', community: '幸福社区', repairCategory: '家电维修', imageAssetIds: [] } }],
+    ['errand-publication', { ...envelope, operation: 'errand.publish', payload: { ...serviceTime,
+      title: '代取包裹', description: '帮忙取送包裹', taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
+      attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门' } }],
+    ['application', { ...envelope, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } }],
+    ['application', { ...envelope, operation: 'errand.apply', expectedVersion: 1,
+      payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30', advanceTerms: { willingToAdvance: false } } }],
+  ];
+  for (const [kind, input] of cases) {
+    let handled = 0;
+    const result = await runNewQualifiedRequestCommand(input, ports, async (tx, actor, command) => {
+      handled += 1;
+      assert.equal(tx, transaction);
+      assert.equal(actor, accountId);
+      assert.equal(command.kind, kind);
+      assert.equal(command.value.command.operation, input.operation);
+      return 'fixture-result';
+    });
+    assert.deepEqual(result, { kind: 'handled', result: 'fixture-result' });
+    assert.equal(handled, 1);
+  }
+});
+
+test('SP09 blocks spoofed and unqualified requests before the handler and does not retry a failing handler', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
+    operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'internal-account';
+  let identityReads = 0;
+  let transactions = 0;
+  let handled = 0;
+  let phoneVerification = 'unknown';
+  let controlReads = 0;
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => { identityReads += 1; return principal; },
+    runAtomic: async (work) => { transactions += 1; return work({}); },
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+    readAccountQualificationForWrite: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
+    readAccountControl: async () => { controlReads += 1; return { accountId, revision: 1 }; },
+    updateAccountControlIfCurrent: async () => 1,
+  };
+  const handler = async () => { handled += 1; throw new Error('handler outcome unknown'); };
+  for (const input of [{ ...command, accountId: 'forged' }, { ...command, payload: { ...command.payload, role: 'admin' } },
+    { ...command, operation: 'repair.close' }]) {
+    assert.equal((await runNewQualifiedRequestCommand(input, ports, handler)).kind, 'invalid-command');
+  }
+  assert.equal(identityReads, 0);
+  assert.equal(transactions, 0);
+  assert.deepEqual(await runNewQualifiedRequestCommand(command, ports, handler), {
+    kind: 'qualification-denied', reason: 'phone-verification-required',
+  });
+  assert.equal(handled, 0);
+  assert.equal(controlReads, 0);
+  phoneVerification = 'verified';
+  await assert.rejects(runNewQualifiedRequestCommand(command, ports, handler), /handler outcome unknown/);
+  assert.equal(handled, 1);
+});
+
+test('SP09 keeps identity binding and qualification in one transaction and propagates either revocation conflict', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
+    operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  let revision = 1;
+  let boundAccountId = accountId;
+  let phoneVerification = 'verified';
+  let handled = 0;
+  const committed = [];
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId: boundAccountId }],
+    readAccountQualificationForWrite: async () => ({ accountId, phoneVerification, identity: { state: 'verified', completedYears: 18 } }),
+    readAccountControl: async () => ({ accountId, revision }),
+    updateAccountControlIfCurrent: async (transaction, id, expected, next) => {
+      assert.equal(id, accountId);
+      assert.equal(expected, revision);
+      assert.equal(next, expected + 1);
+      transaction.controlWrite = { expected, next };
+      return 1;
+    },
+    runAtomic: async (work) => {
+      const transaction = { staged: [] };
+      const result = await work(transaction);
+      if (transaction.controlWrite.expected !== revision) {
+        throw new Error('authorization changed before commit');
+      }
+      revision = transaction.controlWrite.next;
+      committed.push(...transaction.staged);
+      return result;
+    },
+  };
+  for (const change of [() => { phoneVerification = 'unverified'; }, () => { boundAccountId = 'other-account'; }]) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, ports, async (transaction) => {
+      handled += 1;
+      transaction.staged.push('application');
+      change();
+      revision += 1;
+      return 'fixture-result';
+    }), /authorization changed before commit/);
+    phoneVerification = 'verified';
+    boundAccountId = accountId;
+  }
+  assert.deepEqual(committed, []);
+  assert.equal(handled, 2);
+
+  await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports, runAtomic: async (work) => {
+    await work({ staged: [] });
+    return work({ staged: [] });
+  } }, async () => { handled += 1; return 'fixture-result'; }), /QUALIFIED_REQUEST_TRANSACTION_REENTERED/);
+  assert.equal(handled, 3, 'the second invocation of the transaction callback must not reenter the handler');
+});
+
+test('SP09 denies a missing or wrong-account control and a stale revision before business writes', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',
+    operationKey: 'key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const ports = {
+    runAtomic: async (work) => work({}),
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+    readAccountQualificationForWrite: async () => ({ accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } }),
+  };
+  const handler = async () => assert.fail('control failure must stop the business write');
+  for (const document of [null, { accountId: 'other', revision: 1 }, { accountId, revision: -1 },
+    { accountId, revision: Number.MAX_SAFE_INTEGER }, Object.create({ accountId, revision: 1 })]) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports,
+      readAccountControl: async () => document,
+      updateAccountControlIfCurrent: async () => assert.fail('invalid control must not be changed'),
+    }, handler), /ACCOUNT_WRITE_CONTROL_UNAVAILABLE/);
+  }
+  for (const affectedRows of [0, 2, '1', undefined]) {
+    await assert.rejects(runNewQualifiedRequestCommand(command, { ...ports,
+      readAccountControl: async () => ({ accountId, revision: 1 }),
+      updateAccountControlIfCurrent: async () => affectedRows,
+    }, handler), /ACCOUNT_WRITE_CONTROL_UNCONFIRMED/);
+  }
+});
+
+test('SP09 counts completed years on the birthday using a Beijing calendar date', () => {
+  const { calculateCompletedYears } = loadTypeScriptModule('index.ts');
+  const birthDate = '2010-11-27';
+  for (const [date, years] of [['2026-11-26', 15], ['2026-11-27', 16], ['2026-11-28', 16],
+    ['2027-11-26', 16], ['2027-11-27', 17], ['2027-11-28', 17], [birthDate, 0]]) {
+    assert.equal(calculateCompletedYears(birthDate, date), years);
+  }
+  for (const [birth, today] of [[null, '2026-11-27'], [birthDate, null], ['2010-02-29', '2026-11-27'],
+    [birthDate, '2026-02-29'], ['2026-11-28', '2026-11-27'], [birthDate, '2026-11-27T00:00:00+08:00'],
+    ['2010-11-27 ', '2026-11-27']]) {
+    assert.equal(calculateCompletedYears(birth, today), null);
+  }
+});
+
+test('SP09 counts a leap-day anniversary on March 1 in a non-leap year', () => {
+  const { calculateCompletedYears } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const birth = '2008-02-29';
+  for (const [date, years] of [['2024-02-28', 15], ['2024-02-29', 16], ['2024-03-01', 16],
+    ['2025-02-28', 16], ['2025-03-01', 17], ['2026-02-28', 17], ['2026-03-01', 18]]) {
+    assert.equal(calculateCompletedYears(birth, date), years);
+  }
+});
+
+test('SP09 passes calculated age into the existing qualification decision', () => {
+  const { calculateCompletedYears, evaluateAccountQualification } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const accountId = 'account-1';
+  const check = (birthDate, date, minorEligibility) => evaluateAccountQualification(accountId, {
+    accountId,
+    phoneVerification: 'verified',
+    identity: { state: 'verified', completedYears: calculateCompletedYears(birthDate, date), minorEligibility },
+  });
+  assert.deepEqual(check('2010-11-27', '2026-11-26', 'confirmed'), { qualified: false, reason: 'under-minimum-age' });
+  assert.deepEqual(check('2010-11-27', '2026-11-27', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+  assert.deepEqual(check('2010-11-27', '2026-11-27', 'confirmed'), { qualified: true });
+  assert.deepEqual(check('2008-02-29', '2026-02-28', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+  assert.deepEqual(check('2008-02-29', '2026-03-01', 'unknown'), { qualified: true });
+  assert.deepEqual(check(null, '2026-11-27', 'confirmed'), { qualified: false, reason: 'age-unverified' });
+});
+
+test('SP09 applies the confirmed minimum age and requires E02 evidence for 16 and 17', () => {
+  const { evaluateAccountQualification } = loadTypeScriptModule('index.ts');
+  const facts = { accountId: 'account-1', phoneVerification: 'verified' };
+  const evaluateAge = (completedYears, minorEligibility) => evaluateAccountQualification(facts.accountId, {
+    ...facts, identity: { state: 'verified', completedYears, minorEligibility },
+  });
+  assert.deepEqual(evaluateAge(15, 'confirmed'), { qualified: false, reason: 'under-minimum-age' });
+  for (const age of [16, 17]) {
+    assert.deepEqual(evaluateAge(age, 'confirmed'), { qualified: true });
+    for (const eligibility of [undefined, 'unknown', 'restricted']) {
+      assert.deepEqual(evaluateAge(age, eligibility), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+    }
+  }
+  assert.deepEqual(evaluateAge(18), { qualified: true });
+  for (const age of [null, NaN, Infinity, -1, 16.5, '18']) {
+    assert.deepEqual(evaluateAge(age, 'confirmed'), { qualified: false, reason: 'age-unverified' });
+  }
+});
+
+test('SP09 requires current verified facts belonging to the authenticated account', () => {
+  const { evaluateAccountQualification } = loadTypeScriptModule('contracts/account-qualification.ts');
+  const facts = { accountId: 'account-1', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+  assert.deepEqual(evaluateAccountQualification(null, facts), { qualified: false, reason: 'authentication-required' });
+  assert.deepEqual(evaluateAccountQualification(facts.accountId, null), { qualified: false, reason: 'qualification-unavailable' });
+  assert.deepEqual(evaluateAccountQualification('another-account', facts), { qualified: false, reason: 'qualification-unavailable' });
+  for (const state of ['pending', 'failed', 'unknown', 'expired']) {
+    assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, identity: { state } }), {
+      qualified: false, reason: 'identity-verification-required',
+    });
+  }
+  assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, identity: { state: 'change-pending' } }), {
+    qualified: false, reason: 'identity-change-pending',
+  });
+  for (const phoneVerification of ['unverified', 'failed', 'unknown']) {
+    assert.deepEqual(evaluateAccountQualification(facts.accountId, { ...facts, phoneVerification }), {
+      qualified: false, reason: 'phone-verification-required',
+    });
+  }
+});
+
 test('shared public entry exports the SP08 request and money contracts', () => {
   const shared = loadTypeScriptModule('index.ts');
 
@@ -2513,7 +2894,20 @@ test('F18 dashboard date-range validator stays pure and does not choose report d
 
   assert.match(contractsIndex, /export \* from '\.\/dashboard-date-range';/);
   assert.equal(typeof shared.validateDashboardDateRange, 'function');
-  assert.doesNotMatch(source, /\bimport\b|\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction|aggregate\s*\(/);
+  assert.deepEqual(source.match(/^import .*;$/gm), ["import { isValidCalendarDate } from './civil-calendar-date';"]);
+  assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction|aggregate\s*\(/);
+});
+
+test('shared calendar validation rejects impossible birth-date shapes without choosing an age cutoff', () => {
+  const { isValidCalendarDate } = loadTypeScriptModule('contracts/civil-calendar-date.ts');
+  assert.equal(isValidCalendarDate('2000-02-29'), true);
+  assert.equal(isValidCalendarDate('2024-02-29'), true);
+  for (const value of ['1900-02-29', '2100-02-29', '2024-04-31', '0000-01-01', '2024-2-29',
+    '2024-02-29T00:00', '2024-02-29Z', undefined, null]) {
+    assert.equal(isValidCalendarDate(value), false);
+  }
+  const source = fs.readFileSync(path.join(sharedRoot, 'contracts', 'civil-calendar-date.ts'), 'utf8');
+  assert.doesNotMatch(source, /\bimport\b|\bwindow\b|\bdocument\b|\bwx\b|Date\.|Intl\./);
 });
 
 test('F19 service start and expiry fields validate Beijing civil date-times only', () => {
@@ -2598,7 +2992,8 @@ test('F19 Beijing service time validator stays pure and does not implement trans
 
   assert.match(contractsIndex, /export \* from '\.\/beijing-service-time-range';/);
   assert.equal(typeof shared.validateBeijingServiceTimeRange, 'function');
-  assert.doesNotMatch(source, /\bimport\b|\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Date\.parse|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction/);
+  assert.deepEqual(source.match(/^import .*;$/gm), ["import { isValidCalendarDate } from './civil-calendar-date';"]);
+  assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|Date\.parse|Intl\.|fetch\s*\(|collection\s*\(|cloud\.callFunction/);
   assert.match(source, /local wall-clock string/);
 });
 

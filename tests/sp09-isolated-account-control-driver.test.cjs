@@ -1,0 +1,146 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const test = require('node:test');
+const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
+const { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe } = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
+const { createProbeEntry, readProbeRuntime } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
+
+const runId = `sp09_${'a'.repeat(32)}`;
+const environmentId = 'cloud1-d2gjahlq39bf141c7';
+const collectionName = 'sp01_probe_20261028';
+
+function createDatabase(initial = []) {
+  const records = new Map(initial);
+  const removed = [];
+  function collection(name) {
+    assert.equal(name, collectionName);
+    return {
+      doc: id => ({
+        async get() { return { data: records.has(id) ? [records.get(id)] : [] }; },
+        async remove() {
+          removed.push(id);
+          return { deleted: records.delete(id) ? 1 : 0 };
+        },
+      }),
+      async add(record) {
+        if (records.has(record._id)) throw new Error('duplicate ID');
+        records.set(record._id, record);
+        return { id: record._id };
+      },
+    };
+  }
+  return {
+    records,
+    removed,
+    collection,
+    async startTransaction() {
+      const snapshot = new Map(records);
+      const staged = new Map();
+      return {
+        aborted: false,
+        commited: false,
+        collection(name) {
+          assert.equal(name, collectionName);
+          return { doc: id => ({
+            async get() { return { data: snapshot.get(id) ?? null }; },
+            async update(patch) {
+              const current = snapshot.get(id);
+              if (current?.revision !== records.get(id)?.revision) return { code: 'DATABASE_TRANSACTION_CONFLICT' };
+              if (current === undefined) return { updated: 0 };
+              staged.set(id, { ...current, ...patch });
+              return { updated: 1 };
+            },
+            async set(record) {
+              staged.set(id, { _id: id, ...record });
+              return { updated: 0, upserted: [{ _id: id }] };
+            },
+          }) };
+        },
+        async commit() {
+          for (const [id, record] of staged) records.set(id, record);
+          this.commited = true;
+          return { requestId: 'synthetic-commit' };
+        },
+        async rollback() {
+          staged.clear();
+          this.aborted = true;
+          return { requestId: 'synthetic-rollback' };
+        },
+      };
+    },
+  };
+}
+
+test('SP09 isolated driver closes wrong environment and invalid run ID before database access', async () => {
+  const openDatabase = () => assert.fail('out-of-scope environment must not open the database');
+  for (const input of [{ environmentId: 'another-environment', runId }, { environmentId, runId: 'invalid' }]) {
+    await assert.rejects(runIsolatedAccountControlProbe({ ...input, openDatabase, probeConflict: probeAccountControlConflict }), /SP09_PROBE_SCOPE_REJECTED/);
+    await assert.rejects(cleanIsolatedAccountControlProbe({ ...input, openDatabase }), /SP09_PROBE_SCOPE_REJECTED/);
+  }
+});
+
+test('SP09 isolated driver runs one reservation and two synthetic conflict cases, then cleans only owned documents', async () => {
+  const unrelated = { _id: 'unrelated', marker: 'untouched' };
+  const database = createDatabase([[unrelated._id, unrelated]]);
+  const input = { environmentId, runId, openDatabase: () => database, probeConflict: probeAccountControlConflict };
+  const result = await runIsolatedAccountControlProbe(input);
+  assert.deepEqual(result, { runId, results: ['revoke', 'rebind'].map(scenario => ({
+    scenario, outcome: 'conflict-confirmed', stage: 'write-control', witness: 'absent',
+  })), cleanupPending: true });
+  await assert.rejects(runIsolatedAccountControlProbe(input), /SP09_PROBE_RECORD_EXISTS/);
+  const cleanup = await cleanIsolatedAccountControlProbe(input);
+  assert.deepEqual(cleanup, { runId, deletedCount: 3 });
+  assert.deepEqual(database.removed, [`${runId}_revoke_control`, `${runId}_rebind_control`, `${runId}_run`]);
+  assert.deepEqual([...database.records.entries()], [[unrelated._id, unrelated]]);
+});
+
+test('SP09 isolated driver stops record cleanup before deletion if any candidate has the wrong owner', async () => {
+  const owned = { _id: `${runId}_revoke_control`, sp09ProbeRun: runId };
+  const other = { _id: `${runId}_rebind_control`, sp09ProbeRun: `sp09_${'b'.repeat(32)}` };
+  const database = createDatabase([[owned._id, owned], [other._id, other]]);
+  await assert.rejects(cleanIsolatedAccountControlProbe({ environmentId, runId, openDatabase: () => database }),
+    /SP09_PROBE_CLEANUP_OWNERSHIP_MISMATCH/);
+  assert.deepEqual(database.removed, []);
+});
+
+test('SP09 temporary entry checks authorization and runtime before opening the database', async () => {
+  const token = 'c'.repeat(64);
+  const config = { tokenDigest: createHash('sha256').update(token).digest('hex'), expiresAt: 101, runId };
+  const runtime = { environmentId, sdkVersion: '3.18.7', nodeVersion: 'fixture-runtime' };
+  let clock = 100;
+  const options = { config, runtime, now: () => clock, probeConflict: probeAccountControlConflict,
+    openDatabase: () => assert.fail('a rejected or inspect event must not open the database') };
+  const entry = createProbeEntry(options);
+  assert.deepEqual(await entry({ mode: 'inspect', token }), { ok: true, mode: 'inspect', ...runtime });
+  assert.deepEqual(await entry({ mode: 'inspect', token, tcbContext: { accessToken: 'synthetic' } }), {
+    ok: true, mode: 'inspect', ...runtime,
+  });
+  for (const event of [{ mode: 'run' }, { mode: 'run', token: 'd'.repeat(64) },
+    { mode: 'run', token: 'd'.repeat(64), tcbContext: { accessToken: 'synthetic' } },
+    { mode: 'run', token, runId }, { mode: 'cleanup', token }]) {
+    assert.deepEqual(await entry(event), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+  }
+  const wrongRuntime = createProbeEntry({ ...options, runtime: { ...runtime, environmentId: 'another-env' } });
+  assert.deepEqual(await wrongRuntime({ mode: 'run', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: false, sdkVersionMatches: true,
+  });
+  const wrongSdk = createProbeEntry({ ...options, runtime: { ...runtime, sdkVersion: '4.0.0' } });
+  assert.deepEqual(await wrongSdk({ mode: 'inspect', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: true, sdkVersionMatches: false,
+  });
+  clock = 101;
+  assert.deepEqual(await entry({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+});
+
+test('SP09 runtime uses the locked SDK context environment selection', () => {
+  const resolve = context => readProbeRuntime({
+    getCloudbaseContext: () => context, version: '3.18.7',
+  }, 'fixture-runtime');
+  assert.deepEqual(resolve({ TCB_ENV: environmentId, SCF_NAMESPACE: 'another-env' }), {
+    environmentId, sdkVersion: '3.18.7', nodeVersion: 'fixture-runtime',
+  });
+  assert.equal(resolve({ SCF_NAMESPACE: environmentId }).environmentId, environmentId);
+  assert.equal(resolve({}).environmentId, undefined);
+});

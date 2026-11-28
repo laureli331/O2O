@@ -69,3 +69,16 @@ test('FR00 maps first-release contracts to code, remaining evidence, and a gated
   assert.ok(document.includes('维修15%同次封顶30元、跑腿15%不封顶'));
   assert.ok(document.includes('D03–D08候选不作全局前置'));
 });
+
+test('first-release recovery maps the four qualified request operations without claiming live acceptance', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### TX01 / BI01 维修与跑腿原请求结果查询')[1]
+    ?.split('## 倒排目标与外部条件')[0];
+  assert.ok(section);
+  const operationRows = [...section.matchAll(/^\| `((?:repair|errand)\.(?:publish|apply))` \|/gm)];
+  assert.deepEqual(operationRows.map((row) => row[1]).sort(), [
+    'errand.apply', 'errand.publish', 'repair.apply', 'repair.publish',
+  ]);
+  assert.match(section, /查无记录仍为未知，不自动重发/);
+  assert.match(section, /真实查询入口、持久结果与业务写入的原子性及目标环境故障恢复都待验收/);
+});

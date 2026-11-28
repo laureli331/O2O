@@ -1,20 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { createRequire } = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 
 const root = path.resolve(__dirname, '..');
-const sdkPath = path.join(
-  root,
-  'tools',
-  'sp01-storage-probe',
-  'cloudfunctions',
-  'sp01IdentityProbe',
-  'node_modules',
-  '@cloudbase',
-  'database',
-);
 const sdkLockPath = path.join(
   root,
   'tools',
@@ -23,12 +14,15 @@ const sdkLockPath = path.join(
   'sp01IdentityProbe',
   'package-lock.json',
 );
-const { Db } = require(sdkPath);
+const requireProbeDependency = createRequire(sdkLockPath);
+const { Db } = requireProbeDependency('@cloudbase/database');
 const { observeTransactionCommit } = require('./helpers/transaction-commit-observer.cjs');
 
 test('observing a commit records the original conflict before the locked SDK retries', async (context) => {
   const lock = require(sdkLockPath);
-  assert.equal(lock.packages['node_modules/@cloudbase/database'].version, '1.4.3');
+  const lockedVersion = lock.packages['node_modules/@cloudbase/database'].version;
+  assert.equal(lockedVersion, '1.4.3');
+  assert.equal(requireProbeDependency('@cloudbase/database/package.json').version, lockedVersion);
 
   const originalRequestClass = Db.reqClass;
   const calls = [];

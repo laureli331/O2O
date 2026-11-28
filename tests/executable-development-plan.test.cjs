@@ -1,5 +1,6 @@
 'use strict';
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
+const { readQuickStart } = require('./helpers/quickstart-project.cjs');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8'),load=()=>JSON.parse(read('docs/v1-executable-development-plan-20261027.json'));
 const scope=JSON.parse(read('docs/v1-scope-confirmed-20261026.json')),tech=JSON.parse(read('docs/development-decisions.json'));
 function validate(p){
@@ -999,8 +1000,8 @@ test('SP04 records the user-confirmed CloudBase project association separately f
 });
 test('SP01 distinguishes cloudfunctions deployment target from the mini-program runtime environment', () => {
   const doc = read('docs/sp01-technical-environment-20261027.md');
-  const app = read('miniprogram/miniprogram/app.js');
-  const environmentList = read('miniprogram/miniprogram/envList.js');
+  const app = readQuickStart('miniprogram/app.js');
+  const environmentList = readQuickStart('miniprogram/envList.js');
   a(doc.includes('`cloudfunctions`根目录的“当前环境”菜单决定云函数上传部署目标'));
   a(doc.includes('`app.js`中的`wx.cloud.init({ env })`指定小程序运行时调用的环境'));
   a(doc.includes('当前模板业务代码没有引用该文件'));

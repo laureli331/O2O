@@ -1,3 +1,5 @@
+import { isValidCalendarDate } from './civil-calendar-date';
+
 export type BeijingServiceTimeRangeError =
   | 'not-object'
   | 'unexpected-field'
@@ -14,23 +16,13 @@ function isValidBeijingCivilDateTime(value: unknown): value is string {
     return false;
   }
 
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match) {
     return false;
   }
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  if (year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59) {
-    return false;
-  }
-
-  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day >= 1 && day <= daysInMonth[month - 1];
+  const [, date, hour, minute] = match;
+  return isValidCalendarDate(date) && Number(hour) <= 23 && Number(minute) <= 59;
 }
 
 /**
