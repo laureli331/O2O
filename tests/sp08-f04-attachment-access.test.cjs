@@ -100,6 +100,27 @@ test('F04 attachment access follows the confirmed participant and lifecycle rule
   }), { allowed: false, reason: 'attachment-not-linked-to-dispute' });
 });
 
+test('F04 former and unknown participants cannot read attachments in a new round', () => {
+  const { evaluateErrandAttachmentAccess } = loadTypeScriptModule(
+    'packages/shared/src/contracts/errand-attachment-access.ts',
+  );
+  const selected = { ...base, actorRole: 'selected-provider', isPublished: true };
+  assert.deepEqual(evaluateErrandAttachmentAccess(selected), { allowed: true, scope: 'task-fulfillment' });
+
+  const ended = { ...selected, isTaskEnded: true };
+  assert.deepEqual(evaluateErrandAttachmentAccess(ended), { allowed: false, reason: 'task-ended' });
+  const disputed = { ...ended, hasUnresolvedDispute: true, disputeAttachmentIds: ['att-1'] };
+  assert.deepEqual(evaluateErrandAttachmentAccess(disputed), { allowed: true, scope: 'dispute-handling' });
+
+  // The server resolves the former provider as a non-participant for the reopened round.
+  const reopened = { ...disputed, isTaskEnded: false };
+  for (const actorRole of ['other', 'former-provider', undefined]) {
+    assert.deepEqual(evaluateErrandAttachmentAccess({ ...reopened, actorRole }), {
+      allowed: false, reason: 'not-participant',
+    });
+  }
+});
+
 test('F04 attachment access requires server-resolved roles and dispute links', () => {
   const source = fs.readFileSync(
     path.join(root, 'packages', 'shared', 'src', 'contracts', 'errand-attachment-access.ts'),

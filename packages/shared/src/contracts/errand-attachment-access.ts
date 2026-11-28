@@ -28,7 +28,7 @@ export type ErrandAttachmentAccessDecision =
 export function evaluateErrandAttachmentAccess(
   facts: ErrandAttachmentAccessFacts,
 ): ErrandAttachmentAccessDecision {
-  if (facts.actorRole === 'other') {
+  if (facts.actorRole !== 'publisher' && facts.actorRole !== 'selected-provider') {
     return { allowed: false, reason: 'not-participant' };
   }
 
