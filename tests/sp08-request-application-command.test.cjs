@@ -87,6 +87,12 @@ test('selection matcher requires active current application, future service wind
   const facts = { demandId: 'd', applicationDemandId: 'd', demandVersion: 5, timeVersion: 3, applicationAcceptedDemandVersion: 5, applicationAcceptedTimeVersion: 3, serviceStartsAtEpochMs: 2_000_000, serviceExpiresAtEpochMs: 2_100_000, trustedNowEpochMs: 1_000_000, applicationId: 'a', applicationIsActive: true, applicationActorId: 'provider', demandKind: 'repair' };
   assert.equal(matchesCurrentSelectionFacts(parsed.value, facts), true);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationIsActive: false }), false);
+  for (const applicationIsActive of ['false', 1, null, undefined]) {
+    assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationIsActive }), false);
+  }
+  for (const applicationActorId of ['', '   ', null, undefined, 123]) {
+    assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationActorId }), false);
+  }
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationAcceptedTimeVersion: 2 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandVersion: 7, applicationAcceptedDemandVersion: 5 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationDemandId: 'another-demand' }), false);

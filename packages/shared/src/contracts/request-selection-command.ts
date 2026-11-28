@@ -74,8 +74,9 @@ export function matchesCurrentSelectionFacts(command: RequestSelectionCommand, f
     && facts.applicationAcceptedDemandVersion === facts.demandVersion
     && facts.applicationAcceptedTimeVersion === facts.timeVersion
     && command.payload.applicationId === facts.applicationId
-    && facts.applicationIsActive
-    && facts.applicationActorId.length > 0
+    && facts.applicationIsActive === true
+    && typeof facts.applicationActorId === 'string'
+    && facts.applicationActorId.trim().length > 0
     && validTimes
     && errandFeeMatches;
 }
