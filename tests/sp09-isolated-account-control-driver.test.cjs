@@ -114,7 +114,11 @@ test('SP09 temporary entry checks authorization and runtime before opening the d
     openDatabase: () => assert.fail('a rejected or inspect event must not open the database') };
   const entry = createProbeEntry(options);
   assert.deepEqual(await entry({ mode: 'inspect', token }), { ok: true, mode: 'inspect', ...runtime });
+  assert.deepEqual(await entry({ mode: 'inspect', token, tcbContext: { accessToken: 'synthetic' } }), {
+    ok: true, mode: 'inspect', ...runtime,
+  });
   for (const event of [{ mode: 'run' }, { mode: 'run', token: 'd'.repeat(64) },
+    { mode: 'run', token: 'd'.repeat(64), tcbContext: { accessToken: 'synthetic' } },
     { mode: 'run', token, runId }, { mode: 'cleanup', token }]) {
     assert.deepEqual(await entry(event), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
   }

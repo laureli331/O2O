@@ -8,13 +8,15 @@ const SDK_VERSION = '3.18.7';
 
 function createProbeEntry({ config, runtime, openDatabase, probeConflict, now = Date.now }) {
   return async function main(event) {
-    if (!event || typeof event !== 'object' || Array.isArray(event) || Object.keys(event).length !== 2
+    if (!event || typeof event !== 'object' || Array.isArray(event)
+      || Object.keys(event).some(key => key !== 'token' && key !== 'mode' && key !== 'tcbContext')
       || !Object.hasOwn(event, 'token') || !Object.hasOwn(event, 'mode')
       || (event.mode !== 'inspect' && event.mode !== 'run')
       || !matchesToken(event.token, config.tokenDigest) || !Number.isSafeInteger(config.expiresAt)
       || now() >= config.expiresAt) {
       return { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' };
     }
+    // The console can attach context to the event. Authorization never reads it.
     if (runtime.environmentId !== TARGET_ENVIRONMENT || runtime.sdkVersion !== SDK_VERSION) {
       return { ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH' };
     }
