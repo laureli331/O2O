@@ -123,3 +123,14 @@ test('F04 transport candidates preserve the client compatibility and live trust 
   assert.match(section, /隔离设备探针的真机调试中，OPPO PLJ110 的微信基础库为 3\.18\.1，用户确认 callHTTPFunction 存在性检查返回 true/);
   assert.match(section, /真实调用中的可信身份、存储权限、二进制和缓存头仍待验证/);
 });
+
+test('F04 phone verification gates the same-address download and revocation check', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### F04 真机传输验证顺序')[1]
+    ?.split('## 倒排目标与外部条件')[0];
+  assert.ok(section);
+  assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
+  assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
+  assert.match(section, /同一账号和同一请求地址[\s\S]*404、空响应体且无存储读取/);
+  assert.match(section, /核对清理结果/);
+});
