@@ -42,3 +42,30 @@ test('identity probe returns only a per-run fingerprint for a matching app and o
     assert.deepEqual(await response.json(), { observed: false });
   }
 });
+
+test('binary probe returns exact synthetic bytes and refuses requests missing identity fields', async (t) => {
+  const server = createServer(handleIdentityProbe);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/binary?nonce=' + firstNonce;
+  const identityHeaders = { 'x-wx-openid': 'fixtureA', 'x-wx-appid': appid };
+  const accepted = await fetch(url, { headers: identityHeaders });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(accepted.headers.get('cache-control'), 'no-store, private');
+  assert.equal(accepted.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(accepted.headers.get('location'), null);
+  assert.deepEqual([...new Uint8Array(await accepted.arrayBuffer())], [0, 1, 127, 128, 254, 255]);
+
+  for (const response of [
+    await fetch(url),
+    await fetch(url, { headers: { 'x-wx-appid': appid } }),
+    await fetch(url, { headers: { ...identityHeaders, 'x-wx-appid': 'different-app' } }),
+    await fetch(url, { method: 'POST', headers: identityHeaders }),
+  ]) {
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('cache-control'), 'no-store, private');
+    assert.equal((await response.arrayBuffer()).byteLength, 0);
+  }
+});

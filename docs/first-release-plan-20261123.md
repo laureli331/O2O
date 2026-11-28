@@ -212,6 +212,8 @@ cloud1 控制台只读核对显示，自定义 OPA 列表为空；现行函数�
 
 函数级规则对照已完成。复用隔离身份探针，由 OPPO 上同一微信账号经原生 callHTTPFunction 发起三次调用。基线返回 200，仅对临时函数增加具名调用拒绝后返回 403，移除该具名规则后恢复 200，且账号摘要与基线一致。通配规则全程保留，回查确认临时规则已移除；随后删除本轮临时函数，刷新列表仅显示既有 sp01IdentityProbe。实测证明 cloud1 的此原生入口会执行具名函数级拒绝。缺少可信身份的拒绝和附件验证仍单独取证。
 
+下一次部署可复用已验证运行的隔离探针和 CloudBase 官方流式回调，不增加依赖。探针只使用 Node.js 内置模块和固定的六个测试字节，不访问数据库或存储。真机核对响应状态、响应头及所有 ArrayBuffer 分块合并后的字节。仅当云端测试工具支持发起同方法同路径且不附微信身份字段的请求时，才以该工具验证函数自身返回 404 空体；工具若默认注入身份或无法建立同等 HTTP 调用，记录未能验证。两项均通过仍需确立可信入口和私密存储后再测业务撤权。本版探针目前仅在本地验证。 [HTTP 云函数调用方式](https://docs.cloudbase.net/cloud-function/function-calls/) · [云函数测试](https://docs.cloudbase.net/cloud-function/develop/how-test)
+
 开测前确认隔离环境 ID、小程序 AppID 的关联、两个独立测试账号、本轮资源清单和回退方法。复用现有 F04 响应层及测试样例中的固定二进制字节，云端只使用本轮创建的合成任务与私密测试附件。普通事件云函数的 getWXContext 证据仅适用于原入口。先验证 HTTP 入口能从平台可信上下文区分两个账号，身份缺失时拒绝，再接入私密附件读取。 [普通云函数身份文档](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [HTTP 云函数文档](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
 
 1. 账号 B 在获得授权前请求同一附件，预期 404、空响应体且无存储读取。
