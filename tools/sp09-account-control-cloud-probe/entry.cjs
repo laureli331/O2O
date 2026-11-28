@@ -6,6 +6,11 @@ const { runIsolatedAccountControlProbe } = require('./driver.cjs');
 const TARGET_ENVIRONMENT = 'cloud1-d2gjahlq39bf141c7';
 const SDK_VERSION = '3.18.7';
 
+function readProbeRuntime(cloudbase, nodeVersion) {
+  const { TCB_ENV, SCF_NAMESPACE } = cloudbase.getCloudbaseContext();
+  return { environmentId: TCB_ENV || SCF_NAMESPACE, sdkVersion: cloudbase.version, nodeVersion };
+}
+
 function createProbeEntry({ config, runtime, openDatabase, probeConflict, now = Date.now }) {
   return async function main(event) {
     if (!event || typeof event !== 'object' || Array.isArray(event)
@@ -17,8 +22,10 @@ function createProbeEntry({ config, runtime, openDatabase, probeConflict, now = 
       return { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' };
     }
     // The console can attach context to the event. Authorization never reads it.
-    if (runtime.environmentId !== TARGET_ENVIRONMENT || runtime.sdkVersion !== SDK_VERSION) {
-      return { ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH' };
+    const environmentMatches = runtime.environmentId === TARGET_ENVIRONMENT;
+    const sdkVersionMatches = runtime.sdkVersion === SDK_VERSION;
+    if (!environmentMatches || !sdkVersionMatches) {
+      return { ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches, sdkVersionMatches };
     }
     if (event.mode === 'inspect') return { ok: true, mode: 'inspect', ...runtime };
 
@@ -44,4 +51,4 @@ function matchesToken(token, expectedDigest) {
   return timingSafeEqual(digest, Buffer.from(expectedDigest, 'hex'));
 }
 
-module.exports = { createProbeEntry };
+module.exports = { createProbeEntry, readProbeRuntime };

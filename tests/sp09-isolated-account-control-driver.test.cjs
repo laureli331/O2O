@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const test = require('node:test');
 const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
 const { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe } = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
-const { createProbeEntry } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
+const { createProbeEntry, readProbeRuntime } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
 
 const runId = `sp09_${'a'.repeat(32)}`;
 const environmentId = 'cloud1-d2gjahlq39bf141c7';
@@ -123,7 +123,24 @@ test('SP09 temporary entry checks authorization and runtime before opening the d
     assert.deepEqual(await entry(event), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
   }
   const wrongRuntime = createProbeEntry({ ...options, runtime: { ...runtime, environmentId: 'another-env' } });
-  assert.deepEqual(await wrongRuntime({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH' });
+  assert.deepEqual(await wrongRuntime({ mode: 'run', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: false, sdkVersionMatches: true,
+  });
+  const wrongSdk = createProbeEntry({ ...options, runtime: { ...runtime, sdkVersion: '4.0.0' } });
+  assert.deepEqual(await wrongSdk({ mode: 'inspect', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: true, sdkVersionMatches: false,
+  });
   clock = 101;
   assert.deepEqual(await entry({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+});
+
+test('SP09 runtime uses the locked SDK context environment selection', () => {
+  const resolve = context => readProbeRuntime({
+    getCloudbaseContext: () => context, version: '3.18.7',
+  }, 'fixture-runtime');
+  assert.deepEqual(resolve({ TCB_ENV: environmentId, SCF_NAMESPACE: 'another-env' }), {
+    environmentId, sdkVersion: '3.18.7', nodeVersion: 'fixture-runtime',
+  });
+  assert.equal(resolve({ SCF_NAMESPACE: environmentId }).environmentId, environmentId);
+  assert.equal(resolve({}).environmentId, undefined);
 });
