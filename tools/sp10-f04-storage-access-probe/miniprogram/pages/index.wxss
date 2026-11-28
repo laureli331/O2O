@@ -1,0 +1,21 @@
+.page {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.description {
+  margin-bottom: 20px;
+  line-height: 1.6;
+}
+
+.result {
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.result button {
+  margin-top: 16px;
+}

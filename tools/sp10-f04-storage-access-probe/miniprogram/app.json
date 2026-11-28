@@ -1,0 +1,7 @@
+{
+  "pages": ["pages/index"],
+  "window": {
+    "navigationBarTitleText": "测试文件访问检查"
+  },
+  "style": "v2"
+}

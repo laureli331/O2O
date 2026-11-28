@@ -1,0 +1,8 @@
+<view class="page">
+  <view class="description">检查当前微信账号能否下载这轮的测试文件，或获得临时链接。</view>
+  <button type="primary" bindtap="runCheck" loading="{{running}}" disabled="{{running}}">检查权限</button>
+  <view wx:if="{{report}}" class="result">
+    <text selectable="{{true}}">{{report}}</text>
+    <button bindtap="copyResult">复制结果</button>
+  </view>
+</view>

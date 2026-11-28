@@ -1,0 +1,36 @@
+{
+  "appid": "wx2414399d423dfb65",
+  "compileType": "miniprogram",
+  "libVersion": "3.17.4",
+  "miniprogramRoot": "miniprogram/",
+  "projectname": "sp10-f04-storage-access-probe",
+  "setting": {
+    "es6": true,
+    "urlCheck": true,
+    "postcss": false,
+    "compileWorklet": false,
+    "minified": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "enhance": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "simulatorPluginLibVersion": {},
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "editorSetting": {}
+}

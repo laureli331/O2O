@@ -1,0 +1,90 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { runInNewContext } = require('node:vm');
+const { fileID, runStorageAccessProbe } = require('../tools/sp10-f04-storage-access-probe/miniprogram/probe.js');
+
+test('the registered mini program route includes the files required by WeChat DevTools', () => {
+  const root = path.join(__dirname, '../tools/sp10-f04-storage-access-probe/miniprogram');
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
+  assert.deepEqual(config.pages, ['pages/index']);
+  for (const extension of ['json', 'js', 'wxml', 'wxss']) {
+    assert.equal(fs.statSync(path.join(root, `pages/index.${extension}`)).isFile(), true);
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'pages/index.json'), 'utf8')), {});
+});
+
+test('storage access probe reports both successful requests without showing the link or local path', async () => {
+  const calls = [];
+  const report = await runStorageAccessProbe({
+    init: (options) => calls.push(options),
+    downloadFile: (options) => {
+      calls.push(options);
+      return { statusCode: 200, tempFilePath: 'wxfile://private-path' };
+    },
+    getTempFileURL: (options) => {
+      calls.push(options);
+      return { fileList: [{ fileID, status: 0, tempFileURL: 'https://example.test/private-link' }] };
+    },
+  });
+  assert.deepEqual(calls, [
+    { env: 'cloud1-d2gjahlq39bf141c7', traceUser: false },
+    { fileID },
+    { fileList: [fileID] },
+  ]);
+  assert.deepEqual(report, { downloaded: true, downloadCode: 200, linkIssued: true, linkCode: 0 });
+});
+
+test('storage access probe reports denial, unknown errors and initialization failure without raw messages', async () => {
+  const cloud = {
+    init() {},
+    downloadFile: async () => { throw { errCode: -403003, errMsg: 'private diagnostic' }; },
+    getTempFileURL: () => ({ fileList: [{ fileID, status: -403003 }] }),
+  };
+  assert.deepEqual(await runStorageAccessProbe(cloud), {
+    downloaded: false, downloadCode: -403003, linkIssued: false, linkCode: -403003,
+  });
+  assert.deepEqual(await runStorageAccessProbe({
+    ...cloud,
+    getTempFileURL() { throw { code: 'https://example.test/private-link' }; },
+  }), { downloaded: false, downloadCode: -403003, linkIssued: false, linkCode: null });
+  assert.deepEqual(await runStorageAccessProbe({
+    ...cloud,
+    getTempFileURL() { return { fileList: { status: 0 } }; },
+  }), { downloaded: false, downloadCode: -403003, linkIssued: false, linkCode: null });
+  assert.deepEqual(await runStorageAccessProbe({
+    init: async () => { throw { code: 'INIT_FAILED' }; },
+    downloadFile: () => assert.fail('must not call storage after initialization fails'),
+    getTempFileURL: () => assert.fail('must not call storage after initialization fails'),
+  }), { stage: 'init', code: 'INIT_FAILED' });
+});
+
+test('storage access page waits for a tap, ignores a second tap during the test and copies only the report', async () => {
+  const pagePath = path.join(__dirname, '../tools/sp10-f04-storage-access-probe/miniprogram/pages/index.js');
+  let page;
+  let finish;
+  let checks = 0;
+  const copied = [];
+  runInNewContext(fs.readFileSync(pagePath, 'utf8'), {
+    Page: (definition) => { page = definition; },
+    wx: { cloud: {}, setClipboardData: ({ data }) => copied.push(data) },
+    require: () => ({ runStorageAccessProbe: () => {
+      checks += 1;
+      return new Promise((resolve) => { finish = resolve; });
+    } }),
+  });
+  page.setData = (changes) => Object.assign(page.data, changes);
+  assert.equal(checks, 0);
+  page.copyResult();
+  const pending = page.runCheck();
+  await page.runCheck();
+  assert.equal(checks, 1);
+  finish({ downloaded: false, linkIssued: false });
+  await pending;
+  assert.equal(page.data.running, false);
+  page.copyResult();
+  assert.deepEqual(copied.map(JSON.parse), [{ downloaded: false, linkIssued: false }]);
+});
