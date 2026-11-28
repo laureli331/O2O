@@ -185,7 +185,7 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 本地存储适配器沿用 Node 20 标准 Readable：逐块核对二进制内容及累计字节数，达到上限仍可返回完整文件，超限即终止读取并关闭流。合成测试覆盖超限关闭、非二进制数据、缺失文件及半途读失败，均不向调用方返回部分内容。Node SDK 3.18.7 的 downloadFile 不提供此处需要的可中止读取流，真实存储流、上游预读量和传输缓存仍待验证。无新增依赖或部署。 [Node.js Readable 文档](https://nodejs.org/download/release/latest-v20.x/docs/api/stream.html#readablesymbolasynciterator)
 
-本地响应层已连接每次请求的账号及授权核对与 Node 限量读取。成功与失败响应均设置 Cache-Control: no-store, private，失败只返回状态和空响应体，权限拒绝与查无记录使用同一状态。合成回归覆盖已成功读取后撤权、缺失记录、无效参数及流中断。真实传输对二进制响应的支持、网关和客户端缓存行为仍待验证，未注册路由或部署。 [HTTP 缓存规范](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5)
+本地响应层已连接每次请求的账号及授权核对与 Node 限量读取。成功与失败响应均设置 Cache-Control: no-store, private，失败只返回状态和空响应体，权限拒绝与查无记录使用同一状态。合成回归覆盖已成功读取后撤权、缺失记录、无效参数及流中断。本机 HTTP 回环保持二进制字节与禁止缓存响应头，撤权后的重复请求返回空体且不再读取存储。目标平台的二进制传输与网关、客户端缓存行为仍待验证，未注册云端路由或部署。 [HTTP 缓存规范](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2.5)
 
 ## 倒排目标与外部条件
 

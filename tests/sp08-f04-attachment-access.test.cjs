@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
+const { once } = require('node:events');
+const { createServer } = require('node:http');
 const test = require('node:test');
 const ts = require('typescript');
 
@@ -349,4 +351,48 @@ test('F04 failure response excludes storage error details and partial bytes', as
   assert.deepEqual(await handler(input, ports), {
     statusCode: 503, headers: { 'Cache-Control': 'no-store, private' }, body: null,
   });
+});
+
+test('F04 loopback HTTP preserves binary bytes and sends no content after revocation', async (context) => {
+  const { createErrandAttachmentResponseHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-response.ts',
+  );
+  const { input, ports, state } = createAttachmentReader();
+  const bytes = Buffer.from([0x00, 0x80, 0xff]);
+  let storageReads = 0;
+  const handle = createErrandAttachmentResponseHandler(async () => {
+    storageReads += 1;
+    return Readable.from([bytes.subarray(0, 1), bytes.subarray(1)]);
+  });
+  const server = createServer((request, response) => {
+    void handle(input, ports).then((result) => {
+      response.writeHead(result.statusCode, result.headers);
+      response.end(result.body ?? undefined);
+    }).catch((error) => response.destroy(error));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+
+  const url = 'http://127.0.0.1:' + server.address().port + '/attachment';
+  const fetchAttachment = () => fetch(url, {
+    headers: { Connection: 'close' },
+    signal: AbortSignal.timeout(5000),
+  });
+  const first = await fetchAttachment();
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(first.headers.get('cache-control'), 'no-store, private');
+  assert.equal(first.headers.get('location'), null);
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), bytes);
+  assert.equal(storageReads, 1);
+
+  state.grant = { ...state.grant, isTaskEnded: true };
+  const afterRevocation = await fetchAttachment();
+  assert.equal(afterRevocation.status, 404);
+  assert.equal(afterRevocation.headers.get('cache-control'), 'no-store, private');
+  assert.equal((await afterRevocation.arrayBuffer()).byteLength, 0);
+  assert.equal(storageReads, 1);
 });
