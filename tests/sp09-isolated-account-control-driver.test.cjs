@@ -144,3 +144,30 @@ test('SP09 runtime uses the locked SDK context environment selection', () => {
   assert.equal(resolve({ SCF_NAMESPACE: environmentId }).environmentId, environmentId);
   assert.equal(resolve({}).environmentId, undefined);
 });
+
+test('SP09 checks the locked Node SDK context result and its process-wide state separately', () => {
+  const sdk = require('@cloudbase/node-sdk');
+  assert.equal(sdk.version, '3.18.7');
+  const { CloudBase } = require('@cloudbase/node-sdk/dist/cloudbase');
+  const previousContext = Object.getOwnPropertyDescriptor(CloudBase, 'scfContext');
+
+  try {
+    const first = sdk.parseContext({
+      request_id: 'first-fixture-request',
+      environment: JSON.stringify({ WX_OPENID: 'fixture-open-id', WX_APPID: 'fixture-app-id' }),
+    });
+    const second = sdk.parseContext({
+      request_id: 'second-fixture-request',
+      environment: '{}',
+    });
+
+    assert.equal(first.requestId, 'first-fixture-request');
+    assert.deepEqual(first.environment, { WX_OPENID: 'fixture-open-id', WX_APPID: 'fixture-app-id' });
+    assert.equal(second.requestId, 'second-fixture-request');
+    assert.deepEqual(second.environment, {});
+    assert.equal(CloudBase.scfContext, second);
+  } finally {
+    if (previousContext) Object.defineProperty(CloudBase, 'scfContext', previousContext);
+    else delete CloudBase.scfContext;
+  }
+});

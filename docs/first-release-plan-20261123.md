@@ -148,6 +148,12 @@ CLI 已复核临时函数超时为 30 秒。随后收到的是带 `tcbContext` �
 
 本地验证补充：按 BI01 复用项目内 SP09 的微信账号解析、F09 原请求查询与幂等键派生。合成身份重绑前读取到原账号结果，重绑后同键派生到新账号范围，无法读取旧账号结果。绑定缺失时不访问结果存储。测试只验证现有 F09 查询的组合边界，不确定维修或跑腿的查询授权与载荷契约，也不证明真实身份接入。无新依赖或部署。
 
+#### SP09 微信请求身份来源的本地核对
+
+SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其可信使用限定为只接受小程序调用的函数。当前正式入口的调用来源隔离仍缺环境证据。锁定的 @cloudbase/node-sdk 3.18.7 的公开 parseContext 返回本次上下文，同时会更新 CloudBase.scfContext。两次合成请求验证了返回值没有带入上一请求的字段，并复核了 SDK 进程级字段会被下一次调用替换。此结论仅适用于实测的 Node SDK 版本，官方文档所提 JS SDK 不能据此视为同一个实现。
+
+后续接入验证须证明服务端只使用当前调用的可信身份，并在两账号交替调用、空上下文、来源不符合及请求体伪造身份时拒绝错误的权限映射。先确认正式入口及信任来源，再接通 SP09 已有账号解析。此轮无新增 SDK、部署、配置修改或云端验收结论。 [CloudBase 实例复用说明](https://docs.cloudbase.net/cloud-function/instance)
+
 #### TX01 / BI01 维修与跑腿原请求结果查询
 
 复用 [TX01 和 BI01 合同](sp08-tx-bi-source-mapping-20261111.md)、[共享幂等键派生](../packages/shared/src/contracts/idempotency.ts)及[现有 F09 查询](../packages/shared/src/application/private-address-book-command-query.ts)。F09 可作为服务端按可信范围读取原结果的参考。其载荷校验只适用于地址簿，各业务沿用自身的解析器，并由所属模块确定同键载荷等价与查询授权。
