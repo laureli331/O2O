@@ -154,3 +154,84 @@ test('F04 attachment access requires server-resolved roles and dispute links', (
   assert.match(source, /server-resolved/i);
   assert.match(source, /client-supplied.*must not be used/i);
 });
+
+function createAttachmentReader() {
+  const { readErrandAttachment } = loadTypeScriptModule(
+    'packages/shared/src/application/read-errand-attachment.ts',
+  );
+  const input = { taskId: 'task-1', attachmentId: 'att-1' };
+  const identity = { appId: 'app-1', openId: 'viewer-1' };
+  const bytes = Uint8Array.of(1, 2, 3);
+  const state = {
+    accountId: 'provider-1',
+    grant: {
+      ...base, ...input, accountId: 'provider-1', actorRole: 'selected-provider',
+      isPublished: true, currentRoundId: 'round-1', authorizedRoundId: 'round-1',
+      storageReference: 'internal-object-version-1',
+    },
+    duringRead: () => {},
+  };
+  const calls = [];
+  const ports = {
+    expectedWechatAppId: identity.appId,
+    readVerifiedWechatIdentity: async () => { calls.push('identity'); return identity; },
+    findWechatAccountBindings: async () => [{ ...identity, accountId: state.accountId }],
+    async readCurrentGrant(request, accountId) {
+      assert.deepEqual(request, input);
+      assert.equal(accountId, 'provider-1');
+      calls.push('grant');
+      return state.grant;
+    },
+    async readPrivateFile(reference) {
+      assert.equal(reference, 'internal-object-version-1');
+      calls.push('storage');
+      state.duringRead();
+      return bytes;
+    },
+  };
+  return { readErrandAttachment, input, ports, state, calls, bytes };
+}
+
+test('F04 file read rechecks the current account and grant without exposing the storage reference', async () => {
+  const { readErrandAttachment, input, ports, state, calls, bytes } = createAttachmentReader();
+  assert.deepEqual(await readErrandAttachment(input, ports), { kind: 'read', bytes });
+  assert.deepEqual(calls, ['identity', 'grant', 'storage', 'identity', 'grant']);
+
+  state.grant = { ...state.grant, isTaskEnded: true };
+  calls.length = 0;
+  assert.deepEqual(await readErrandAttachment(input, ports), { kind: 'denied' });
+  assert.deepEqual(calls, ['identity', 'grant']);
+});
+
+test('F04 file read keeps invalid requests and mismatched task, account, or round away from storage', async () => {
+  const { readErrandAttachment, input, ports, state, calls } = createAttachmentReader();
+  assert.deepEqual(await readErrandAttachment({ ...input, storageReference: 'client-value' }, ports),
+    { kind: 'invalid-request' });
+  assert.deepEqual(calls, []);
+
+  const correct = state.grant;
+  for (const changes of [
+    { taskId: 'task-2' }, { attachmentId: 'att-2' }, { accountId: 'provider-2' },
+    { authorizedRoundId: 'old-round' }, { actorRole: 'other' },
+    { hasUnresolvedDispute: true, disputeAttachmentIds: ['att-2'] },
+  ]) {
+    state.grant = { ...correct, ...changes };
+    calls.length = 0;
+    assert.deepEqual(await readErrandAttachment(input, ports), { kind: 'denied' });
+    assert.deepEqual(calls, ['identity', 'grant']);
+  }
+});
+
+test('F04 file read withholds bytes if authorization changes while reading storage', async () => {
+  for (const change of [
+    (state) => { state.grant = { ...state.grant, isTaskEnded: true }; },
+    (state) => { state.grant = { ...state.grant, currentRoundId: 'round-2', authorizedRoundId: 'round-2' }; },
+    (state) => { state.grant = { ...state.grant, storageReference: 'internal-object-version-2' }; },
+    (state) => { state.accountId = 'provider-2'; },
+  ]) {
+    const { readErrandAttachment, input, ports, state, calls } = createAttachmentReader();
+    state.duringRead = () => change(state);
+    assert.deepEqual(await readErrandAttachment(input, ports), { kind: 'denied' });
+    assert.equal(calls.filter((call) => call === 'storage').length, 1);
+  }
+});
