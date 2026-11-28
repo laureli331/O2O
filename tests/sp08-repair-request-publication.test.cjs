@@ -71,6 +71,20 @@ test('publication parser projects an open version-one repair request and keeps p
   assert.equal(Object.hasOwn(result.value.publicText, 'privateDetailAddress'), false);
 });
 
+test('repair publication does not carry forward an inherited private address', () => {
+  const input = command({});
+  const payload = Object.assign(Object.create({
+    privateDetailAddress: '未提交的详细地址',
+    landmark: 123,
+  }), input.payload);
+  const result = parseRepairRequestPublicationCommand({ ...input, payload });
+  assert.equal(result.ok, true);
+  assert.equal(Object.hasOwn(result.value, 'privateDetailAddress'), false);
+  assert.equal(Object.hasOwn(result.value.command.payload, 'privateDetailAddress'), false);
+  assert.equal(Object.hasOwn(result.value.publicText, 'landmark'), false);
+  assert.equal(Object.hasOwn(result.value.publicText, 'privateDetailAddress'), false);
+});
+
 test('publication parser rejects wrong operation and unsupported client claims', () => {
   assert.equal(parseRepairRequestPublicationCommand(command({}, { operation: 'repair.close' })).ok, false);
   for (const forgedField of ['ownerId', 'actorId', 'receivedAtEpochMs', 'status', 'version']) {

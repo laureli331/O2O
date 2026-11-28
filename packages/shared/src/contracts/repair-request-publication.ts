@@ -60,7 +60,7 @@ export function parseRepairRequestPublicationCommand(input: unknown): ParseRepai
   const publicTextResult = parseRepairOtherPublicTextProjection(payload);
   if (!publicTextResult.ok) return { ok: false, reason: 'invalid-public-text' };
   for (const field of ['title', 'description', 'landmark'] as const) {
-    const validation = validateRepairOtherPublicText(field, payload[field]);
+    const validation = validateRepairOtherPublicText(field, publicTextResult.value[field]);
     if (!validation.ok) return { ok: false, reason: `invalid-${field}` };
   }
   if (publicTextResult.value.business !== 'repair') return { ok: false, reason: 'invalid-business' };
@@ -86,7 +86,7 @@ export function parseRepairRequestPublicationCommand(input: unknown): ParseRepai
   if (!serviceTimeResult.ok) return { ok: false, reason: `invalid-service-time-${serviceTimeResult.reason}` };
 
   let privateDetailAddress: string | undefined;
-  if (payload.privateDetailAddress !== undefined) {
+  if (Object.hasOwn(payload, 'privateDetailAddress') && payload.privateDetailAddress !== undefined) {
     if (typeof payload.privateDetailAddress !== 'string') return { ok: false, reason: 'invalid-private-address' };
     privateDetailAddress = payload.privateDetailAddress.trim();
   }

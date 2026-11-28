@@ -143,7 +143,8 @@ export function parseErrandRequestPublicationCommand(input: unknown): ParseErran
     return { ok: false, reason: 'unexpected-purchase-details' };
   }
 
-  const landmark = source.landmark === undefined ? undefined : typeof source.landmark === 'string' ? source.landmark.trim() : null;
+  const rawLandmark = Object.hasOwn(source, 'landmark') ? source.landmark : undefined;
+  const landmark = rawLandmark === undefined ? undefined : typeof rawLandmark === 'string' ? rawLandmark.trim() : null;
   if (landmark === null || (landmark !== undefined && Array.from(landmark).length > 50)) return { ok: false, reason: 'invalid-landmark' };
   const hasContactName = Object.prototype.hasOwnProperty.call(source, 'contactName');
   const contactName = hasContactName ? trimmedRequiredText(source.contactName) : undefined;

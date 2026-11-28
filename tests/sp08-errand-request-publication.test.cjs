@@ -49,6 +49,18 @@ test('projects a valid errand request into public and private views with initial
   assert.equal(result.value.initialVersion, 1);
 });
 
+test('errand public projection excludes inherited landmark and submitted private contact fields', () => {
+  const input = command({ contactName: '测试联系人', recipientPhone: '13800138000', pickupCode: 'TEST-CODE' });
+  const payload = Object.assign(Object.create({ landmark: '未提交的地标' }), input.payload);
+  const result = parseErrandRequestPublicationCommand({ ...input, payload });
+  assert.equal(result.ok, true);
+  for (const field of ['landmark', 'pickupAddress', 'deliveryAddress', 'contactName', 'recipientPhone', 'pickupCode']) {
+    assert.equal(Object.hasOwn(result.value.publicProjection, field), false, field);
+  }
+  assert.equal(result.value.privateProjection.recipientPhone, '13800138000');
+  assert.equal(result.value.privateProjection.pickupCode, 'TEST-CODE');
+});
+
 test('accepts only the confirmed task type set and requires type-specific fields', () => {
   for (const taskType of ERRAND_TASK_TYPES) {
     const payload = taskType === '代买日用品/菜/饭'
