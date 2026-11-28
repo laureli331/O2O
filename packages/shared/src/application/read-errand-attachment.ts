@@ -21,7 +21,9 @@ export interface ErrandAttachmentReadPorts extends ResolveAccountIdentityPorts {
     request: ErrandAttachmentReadInput,
     accountId: string,
   ) => Promise<ErrandAttachmentReadGrant | null>;
-  readonly readPrivateFile: (storageReference: string) => Promise<Uint8Array | null>;
+  readonly maxFileBytes: number;
+  /** Bound the storage read itself. Return null if the object is missing or exceeds the budget. */
+  readonly readPrivateFile: (storageReference: string, maxBytes: number) => Promise<Uint8Array | null>;
 }
 
 export type ErrandAttachmentReadResult =
@@ -34,6 +36,8 @@ export async function readErrandAttachment(
   ports: ErrandAttachmentReadPorts,
 ): Promise<ErrandAttachmentReadResult> {
   if (!isReadInput(input)) return { kind: 'invalid-request' };
+  const { maxFileBytes } = ports;
+  if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1) return { kind: 'unavailable' };
 
   const request = { taskId: input.taskId, attachmentId: input.attachmentId };
   const account = await resolveAccountIdentity(ports);
@@ -43,8 +47,8 @@ export async function readErrandAttachment(
     const grant = await readAuthorizedGrant(request, account.accountId, ports);
     if (!grant) return { kind: 'denied' };
 
-    const bytes = await ports.readPrivateFile(grant.storageReference);
-    if (!(bytes instanceof Uint8Array)) return { kind: 'unavailable' };
+    const bytes = await ports.readPrivateFile(grant.storageReference, maxFileBytes);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > maxFileBytes) return { kind: 'unavailable' };
 
     // The binding or the authorization may have changed while storage was being read.
     const currentAccount = await resolveAccountIdentity(ports);

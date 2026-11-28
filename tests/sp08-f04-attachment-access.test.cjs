@@ -174,6 +174,7 @@ function createAttachmentReader() {
   const calls = [];
   const ports = {
     expectedWechatAppId: identity.appId,
+    maxFileBytes: 3,
     readVerifiedWechatIdentity: async () => { calls.push('identity'); return identity; },
     findWechatAccountBindings: async () => [{ ...identity, accountId: state.accountId }],
     async readCurrentGrant(request, accountId) {
@@ -182,7 +183,8 @@ function createAttachmentReader() {
       calls.push('grant');
       return state.grant;
     },
-    async readPrivateFile(reference) {
+    async readPrivateFile(reference, maxBytes) {
+      assert.equal(maxBytes, 3);
       assert.equal(reference, 'internal-object-version-1');
       calls.push('storage');
       state.duringRead();
@@ -234,4 +236,24 @@ test('F04 file read withholds bytes if authorization changes while reading stora
     assert.deepEqual(await readErrandAttachment(input, ports), { kind: 'denied' });
     assert.equal(calls.filter((call) => call === 'storage').length, 1);
   }
+});
+
+test('F04 file reads enforce the configured byte budget at the storage boundary', async () => {
+  const { readErrandAttachment, input, ports, calls } = createAttachmentReader();
+  for (const maxFileBytes of [undefined, 0, 1.5, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(await readErrandAttachment(input, { ...ports, maxFileBytes }), { kind: 'unavailable' });
+    assert.deepEqual(calls, []);
+  }
+
+  const oversized = {
+    ...ports,
+    async readPrivateFile(reference, maxBytes) {
+      assert.equal(reference, 'internal-object-version-1');
+      assert.equal(maxBytes, ports.maxFileBytes);
+      calls.push('storage');
+      return new Uint8Array(maxBytes + 1);
+    },
+  };
+  assert.deepEqual(await readErrandAttachment(input, oversized), { kind: 'unavailable' });
+  assert.deepEqual(calls, ['identity', 'grant', 'storage']);
 });
