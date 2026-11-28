@@ -120,7 +120,26 @@ test('SP09 distinguishes write receipts from errors without returning raw SDK da
   }
 });
 
-test('SP09 probe preserves two SDK transaction IDs and reads the witness outside both transactions', async (context) => {
+test('SP09 SDK probe confirms a conflict at commit', async (context) => {
+  await checkSdkConflict(context, 'commit', {
+    outcome: 'conflict-confirmed', stage: 'commit', witness: 'absent',
+  });
+});
+
+test('SP09 SDK probe confirms a write conflict when rollback succeeds', async (context) => {
+  await checkSdkConflict(context, 'write-confirmed', {
+    outcome: 'conflict-confirmed', stage: 'write-control', witness: 'absent',
+  });
+});
+
+test('SP09 SDK probe leaves a write conflict inconclusive when rollback receipt is lost', async (context) => {
+  await checkSdkConflict(context, 'write-unknown', {
+    outcome: 'inconclusive', stage: 'write-control', witness: 'absent',
+    writeResult: 'conflict', rollbackConfirmed: false,
+  });
+});
+
+async function checkSdkConflict(context, scenario, expectedOutcome) {
   const sdk = require('@cloudbase/node-sdk');
   assert.equal(sdk.version, '3.18.7');
   const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
@@ -156,6 +175,9 @@ test('SP09 probe preserves two SDK transaction IDs and reads the witness outside
       assert.deepEqual(JSON.parse(params.data), { $set: { revision: { $numberInt: '8' } } });
       assert.equal(params.upsert, false);
       assert.equal(changeCommitted, transactionId === oldId);
+      if (transactionId === oldId && scenario !== 'commit') {
+        return { code: 'DATABASE_TRANSACTION_CONFLICT', requestId: 'synthetic-write-conflict' };
+      }
       return { data: { updated: 1 }, requestId: 'synthetic-control-write' };
     }
     if (action === 'database.modifyDocument' && collectionName === witnessCollection) {
@@ -166,6 +188,11 @@ test('SP09 probe preserves two SDK transaction IDs and reads the witness outside
     if (action === 'database.commitTransaction' && transactionId === changeId) {
       changeCommitted = true;
       return { requestId: 'synthetic-change-commit' };
+    }
+    if (action === 'database.abortTransaction' && transactionId === oldId) {
+      assert.notEqual(scenario, 'commit');
+      if (scenario === 'write-unknown') throw new Error('synthetic rollback response lost');
+      return { requestId: 'synthetic-writer-rollback' };
     }
     if (action === 'database.commitTransaction' && transactionId === oldId) {
       assert.equal(changeCommitted, true);
@@ -182,7 +209,11 @@ test('SP09 probe preserves two SDK transaction IDs and reads the witness outside
       const transaction = await database.startTransaction();
       return {
         async readControlRevision() { return (await readControl(transaction)).data?.revision; },
-        async writeControl(revision) { return (await writeControl(transaction, revision)).updated; },
+        async writeControl(revision) {
+          const receipt = await writeControl(transaction, revision);
+          if (receipt.code) throw receipt;
+          return receipt.updated;
+        },
         async writeBusinessWitness() {
           const receipt = await transaction.collection(witnessCollection).doc(witnessId).set({ synthetic: true });
           assert.deepEqual(receipt.upserted, [{ _id: witnessId }]);
@@ -207,7 +238,7 @@ test('SP09 probe preserves two SDK transaction IDs and reads the witness outside
       return receipt.data[0]?._id === witnessId ? 'present' : 'unknown';
     },
   });
-  assert.deepEqual(outcome, { outcome: 'conflict-confirmed', stage: 'commit', witness: 'absent' });
+  assert.deepEqual(outcome, expectedOutcome);
   assert.deepEqual(calls, [
     ['database.getDocument', undefined, witnessId],
     ['database.startTransaction', undefined, undefined],
@@ -217,8 +248,10 @@ test('SP09 probe preserves two SDK transaction IDs and reads the witness outside
     ['database.modifyDocument', changeId, controlId],
     ['database.commitTransaction', changeId, undefined],
     ['database.modifyDocument', oldId, controlId],
-    ['database.modifyDocument', oldId, witnessId],
-    ['database.commitTransaction', oldId, undefined],
+    ...(scenario === 'commit' ? [
+      ['database.modifyDocument', oldId, witnessId],
+      ['database.commitTransaction', oldId, undefined],
+    ] : [['database.abortTransaction', oldId, undefined]]),
     ['database.getDocument', undefined, witnessId],
   ]);
-});
+}
