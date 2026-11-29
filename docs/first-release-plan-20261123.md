@@ -234,6 +234,8 @@ cloud1 控制台只读核对显示，存储桶选择「仅创建者及管理员�
 
 CloudBase 的 HTTP 云函数创建表单经用户查看没有运行角色选项。用户确认先以普通事件云函数验证小文件撤权。第一步只部署隔离身份探针，检查控制台无小程序身份的调用返回 `IDENTITY_CONTEXT_MISSING`，两台真机用同一随机值 A/B/A 调用时同一账号摘要稳定、不同账号摘要有别。探针复用 SP01 摘要与随机值校验，只从本次函数调用的 `context` 提取 SDK 源码中已核对的微信身份字段，无新增运行依赖，未接入存储。SDK 的全局环境变量回退会混入共享进程状态，因此未用于此身份取证。另在本地复用原有附件读取编排，验证事件 JSON 能在未授权时返回无正文的业务码 404，授权后返回匹配字节，撤权后再次拒绝且未读取存储。真实调用上下文、合成授权记录及云端撤权结果待验证。 [CloudBase 实例复用](https://docs.cloudbase.net/cloud-function/instance) · [普通云函数调用](https://docs.cloudbase.net/cloud-function/how-use)
 
+普通事件云函数身份检查通过。控制台用同一随机值调用返回 `IDENTITY_CONTEXT_MISSING`。真机按 OPPO、华为、OPPO 顺序调用，三次均返回 `ok: true`，两次 OPPO 摘要一致且与华为不同。本轮仅验证该普通事件入口的调用身份，未读取存储或改变桶规则；临时身份函数 `sp10F04EventIdentityProbe` 待清理。拟以同一账号、同一附件输入复用事件读取编排，由控制台切换一条仅服务端可访问的合成授权记录，检查无授权时无存储读取、授权时字节匹配、撤权后无存储读取。真实云端撤权仍待验证。
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)
