@@ -7,6 +7,28 @@ const test = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { fileID, runStorageAccessProbe } = require('../tools/sp10-f04-storage-access-probe/miniprogram/probe.js');
 const { createHandler } = require('../tools/sp10-f04-storage-access-probe/server-check.js');
+const { main: inspectEventIdentity } = require('../tools/sp10-f04-storage-access-probe/event-identity-check.js');
+
+test('F04 event identity is request-scoped and does not use caller-supplied identity', async () => {
+  const appId = 'wx2414399d423dfb65';
+  const nonce = 'sp10-f04-event-nonce';
+  const invocation = (openId) => ({ environment: JSON.stringify({ WX_APPID: appId, WX_OPENID: openId }) });
+  const input = { nonce, WX_APPID: appId, WX_OPENID: 'spoof' };
+  const first = await inspectEventIdentity(input, invocation('first-account'));
+  assert.match(first.fingerprint, /^[a-f0-9]{24}$/);
+  assert.deepEqual(await inspectEventIdentity(input, {}), { ok: false, code: 'IDENTITY_CONTEXT_MISSING' });
+  assert.deepEqual(await inspectEventIdentity({ ...input, context: invocation('spoof') }),
+    { ok: false, code: 'IDENTITY_CONTEXT_MISSING' });
+  assert.notEqual((await inspectEventIdentity(input, invocation('second-account'))).fingerprint, first.fingerprint);
+  assert.deepEqual(await inspectEventIdentity(input, invocation('first-account')), first);
+  assert.deepEqual(await inspectEventIdentity(input, { environ: `WX_APPID=${appId};WX_OPENID=first-account` }), first);
+  assert.deepEqual(await inspectEventIdentity(input, { environ: `WX_APPID=${appId};WX_OPENID=a;WX_OPENID=b` }),
+    { ok: false, code: 'IDENTITY_CONTEXT_MISSING' });
+  assert.deepEqual(await inspectEventIdentity(input, { environment: 'broken' }),
+    { ok: false, code: 'IDENTITY_CONTEXT_MISSING' });
+  assert.deepEqual(await inspectEventIdentity(input, { environment: '{"WX_APPID":"other","WX_OPENID":"a"}' }),
+    { ok: false, code: 'APP_ID_MISMATCH' });
+});
 
 test('the server probe only reads the fixed test file and returns a byte comparison', async () => {
   const reads = [];

@@ -210,6 +210,30 @@ test('F04 file read rechecks the current account and grant without exposing the 
   assert.deepEqual(calls, ['identity', 'grant']);
 });
 
+test('F04 event transport returns bytes only while the same request identity has a grant', async () => {
+  const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',
+  );
+  const { input, ports, state, bytes } = createAttachmentReader();
+  const grant = state.grant;
+  let reads = 0;
+  const read = createErrandAttachmentEventHandler(async () => {
+    reads += 1;
+    return Readable.from([bytes]);
+  });
+  assert.deepEqual(await read(input, { ...ports, readVerifiedWechatIdentity: async () => null }), { status: 404 });
+  state.grant = null;
+  assert.deepEqual(await read(input, ports), { status: 404 });
+  assert.equal(reads, 0);
+
+  state.grant = grant;
+  const allowed = await read(input, ports);
+  assert.deepEqual(allowed, { status: 200, dataBase64: Buffer.from(bytes).toString('base64') });
+  state.grant = { ...grant, isTaskEnded: true };
+  assert.deepEqual(await read(input, ports), { status: 404 });
+  assert.equal(reads, 1);
+});
+
 test('F04 file read keeps invalid requests and mismatched task, account, or round away from storage', async () => {
   const { readErrandAttachment, input, ports, state, calls } = createAttachmentReader();
   assert.deepEqual(await readErrandAttachment({ ...input, storageReference: 'client-value' }, ports),
