@@ -240,7 +240,9 @@ CloudBase 的 HTTP 云函数创建表单经用户查看没有运行角色选项�
 
 撤权探针已在 `cloud1` 启动，控制台空请求返回业务码 404 且 `storageReads: 0`。OPPO 用指定两个标识请求时返回业务码 400 且 `storageReads: 0`；旧版要求整个事件恰好两个字段，平台实际附带的字段尚未取证。新版先核对固定标识，再向共享读取逻辑传入两个受控字段，忽略事件里的其他键。回归用例覆盖附带 `userInfo` 和客户端自填 `phase`，授权仍须来自数据库。修正版尚未完成真机复测。
 
-修正版已通过 OPPO 真机合成撤权对照。同一账号请求同一附件，`ungranted` 返回业务码 404、`storageReads: 0`、无字节；`granted` 返回业务码 200、`storageReads: 1`、收到的 6 字节与样本一致；`revoked` 再次返回业务码 404、`storageReads: 0`、无字节。OPPO 处于授权状态时，华为请求同一附件返回业务码 404、`storageReads: 0`、无字节。跨账号对照完成后再次核实测试记录为 `revoked`。本轮云端资源清理和桶权限恢复待完成。结论限于合成任务、已核对的调用身份和同一对象的后续请求，正式业务数据与在途请求仍待验收。
+修正版已通过 OPPO 真机合成撤权对照。同一账号请求同一附件，`ungranted` 返回业务码 404、`storageReads: 0`、无字节；`granted` 返回业务码 200、`storageReads: 1`、收到的 6 字节与样本一致；`revoked` 再次返回业务码 404、`storageReads: 0`、无字节。OPPO 处于授权状态时，华为请求同一附件返回业务码 404、`storageReads: 0`、无字节。跨账号对照完成后再次核实测试记录为 `revoked`。结论限于合成任务、已核对的调用身份和同一对象的后续请求，正式业务数据与在途请求仍待验收。
+
+撤权实验收尾已回查。仅删除了根目录合成文件、临时集合 `sp10_f04_revocation_probe` 和临时函数 `sp10F04EventRevocationProbe`、`sp10F04EventIdentityProbe`。函数列表仍有原 `sp01IdentityProbe`，数据库保留原 `sp01_probe_20261028`。用户恢复 `cloud1` 的「仅创建者及管理员可读写」，控制台回查实际选项已生效且根目录为空。业务附件上传继续关闭。
 
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
