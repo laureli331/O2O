@@ -228,7 +228,9 @@ cloud1 控制台只读核对显示，存储桶选择「仅创建者及管理员�
 
 用户同意在确认文件列表为空且无其他客户端直读依赖后，临时验证「仅管理员可读写」，并随后确认两项前置条件。先用普通事件云函数 `sp10F04StorageServerProbe` 核对运行环境，再用同一个 6 字节合成对象分别检查客户端下载、链接签发和服务端逐字节匹配。服务端检查只读固定文件，复用 SP01 安装过的 MIT 版 CloudBase Node SDK 3.18.7 和现有体验版的文件标识，不需要额外密钥。预期客户端明确拒绝下载和链接签发，服务端返回 `ok: true`、`bytes: 6`、`matches: true`。网络错误、文件不存在或身份未核实均不能算通过。验证后恢复「仅创建者及管理员可读写」，清理本轮合成对象和临时函数。该步骤仅验证存储访问边界，HTTP 云函数的正式运行凭据及业务撤权仍需验证。 [服务端读取检查](../tools/sp10-f04-storage-access-probe/server-check.js) · [云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase)
 
-「仅管理员可读写」对照通过。普通事件云函数启动于 Node.js v20.19.3，读取返回 `ok: true`、`bytes: 6`、`matches: true`。OPPO 管理员和仅有体验权限的华为在 `0.0.1` 小程序体验版都返回 `downloaded: false`、`downloadCode: -403003`、`linkIssued: false`、`linkCode: 1`。结论限于本轮对象、客户端和事件函数。首次验证使用的「仅创建者及管理员可读写」仍未通过隔离。HTTP 云函数凭据、真实任务授权及撤权待验证，业务附件上传继续关闭。本轮删除测试对象及函数、恢复桶设置和华为角色的结果待确认。
+「仅管理员可读写」对照通过。普通事件云函数启动于 Node.js v20.19.3，读取返回 `ok: true`、`bytes: 6`、`matches: true`。OPPO 管理员和仅有体验权限的华为在 `0.0.1` 小程序体验版都返回 `downloaded: false`、`downloadCode: -403003`、`linkIssued: false`、`linkCode: 1`。结论限于本轮对象、客户端和事件函数。首次验证使用的「仅创建者及管理员可读写」仍未通过隔离。HTTP 云函数凭据、真实任务授权及撤权待验证，业务附件上传继续关闭。
+
+用户确认本轮收尾完成。已删除合成对象与临时函数 `sp10F04StorageServerProbe`，桶权限恢复为「仅创建者及管理员可读写」，华为恢复原有三个项目角色并清理临时体验成员身份。
 
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
