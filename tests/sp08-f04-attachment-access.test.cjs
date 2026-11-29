@@ -271,6 +271,49 @@ test('F04 event transport withholds a buffered partial stream when permission is
   assert.deepEqual(calls, ['identity', 'grant', 'identity', 'grant', 'identity', 'grant']);
 });
 
+test('F04 event candidate can return bytes when revocation commits after the final grant snapshot', { timeout: 3000 }, async () => {
+  const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',
+  );
+  const { input, ports, state, bytes } = createAttachmentReader();
+  let notifySnapshot;
+  let returnSnapshot;
+  const snapshotTaken = new Promise((resolve) => { notifySnapshot = resolve; });
+  const snapshotResponse = new Promise((resolve) => { returnSnapshot = resolve; });
+  let grantReads = 0;
+  let storageReads = 0;
+  const requestPorts = {
+    ...ports,
+    async readCurrentGrant(request, accountId) {
+      const snapshot = await ports.readCurrentGrant(request, accountId);
+      grantReads += 1;
+      if (grantReads === 2) {
+        notifySnapshot();
+        await snapshotResponse;
+      }
+      return snapshot;
+    },
+  };
+  const read = createErrandAttachmentEventHandler(async () => {
+    storageReads += 1;
+    return Readable.from([bytes]);
+  });
+
+  const inFlight = read(input, requestPorts);
+  try {
+    await snapshotTaken;
+    assert.equal(storageReads, 1);
+    state.grant = { ...state.grant, isTaskEnded: true };
+    assert.deepEqual(await read(input, requestPorts), { status: 404 });
+    assert.equal(storageReads, 1);
+  } finally {
+    returnSnapshot();
+  }
+
+  // Characterize the candidate's current gap. A production gate must replace this assertion.
+  assert.deepEqual(await inFlight, { status: 200, dataBase64: Buffer.from(bytes).toString('base64') });
+});
+
 test('F04 cloud probe gates the test account and follows the server-side phase', async () => {
   const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
     'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',
