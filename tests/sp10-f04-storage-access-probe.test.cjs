@@ -8,6 +8,34 @@ const { runInNewContext } = require('node:vm');
 const { fileID, runStorageAccessProbe } = require('../tools/sp10-f04-storage-access-probe/miniprogram/probe.js');
 const { createHandler } = require('../tools/sp10-f04-storage-access-probe/server-check.js');
 const { main: inspectEventIdentity } = require('../tools/sp10-f04-storage-access-probe/event-identity-check.js');
+const { createStorage } = require('../tools/sp10-f04-storage-access-probe/event-revocation-runtime.js');
+
+test('F04 cloud runtime reads only the fixed phase document and opens a stream for the fixed file', async () => {
+  const url = 'https://example.test/signed-file';
+  const calls = [];
+  const sdk = {
+    init: () => ({
+      database: () => ({ collection: (name) => ({ doc: (id) => ({ get: async () => {
+        calls.push([name, id]);
+        return { data: [{ _id: 'phase', phase: 'granted' }] };
+      } }) }) }),
+      getTempFileURL: async (options) => {
+        calls.push(options);
+        return { fileList: [{ tempFileURL: url }] };
+      },
+    }),
+  };
+  const storage = createStorage(sdk, async (requestUrl, options) => {
+    assert.equal(requestUrl, url);
+    assert.equal(options.redirect, 'error');
+    return new Response(new Uint8Array([1, 2]));
+  });
+  assert.equal(await storage.readPhase(), 'granted');
+  const chunks = [];
+  for await (const chunk of await storage.openFixedFile()) chunks.push(chunk);
+  assert.deepEqual(Buffer.concat(chunks), Buffer.from([1, 2]));
+  assert.deepEqual(calls, [['sp10_f04_revocation_probe', 'phase'], { fileList: [{ fileID, maxAge: 60 }] }]);
+});
 
 test('F04 event identity is request-scoped and does not use caller-supplied identity', async () => {
   const appId = 'wx2414399d423dfb65';

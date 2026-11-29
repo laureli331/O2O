@@ -234,6 +234,43 @@ test('F04 event transport returns bytes only while the same request identity has
   assert.equal(reads, 1);
 });
 
+test('F04 cloud probe gates the test account and follows the server-side phase', async () => {
+  const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',
+  );
+  const { createProbe } = require('../tools/sp10-f04-storage-access-probe/event-revocation-check.js');
+  const { main: fingerprint } = require('../tools/sp10-f04-storage-access-probe/event-identity-check.js');
+  const context = (openId) => ({ environment: JSON.stringify({ WX_APPID: 'wx2414399d423dfb65', WX_OPENID: openId }) });
+  const { fingerprint: allowed } = await fingerprint({ nonce: 'be89fa3e41d0479cbf13707580db4be4' }, context('reader'));
+  const input = { taskId: 'f04-probe-task', attachmentId: 'f04-probe-file' };
+  const bytes = Buffer.from([0, 1, 127, 128, 254, 255]);
+  let phase = 'ungranted';
+  let phaseReads = 0;
+  let revokeDuringRead = false;
+  const handler = createProbe(createErrandAttachmentEventHandler, () => ({
+    async readPhase() { phaseReads += 1; return phase; },
+    async openFixedFile() {
+      if (revokeDuringRead) phase = 'revoked';
+      return Readable.from([bytes]);
+    },
+  }), allowed);
+
+  assert.deepEqual(await handler(input, context('other')), { status: 404, storageReads: 0 });
+  assert.deepEqual(await handler({ ...input, phase: 'granted' }, context('reader')), { status: 400, storageReads: 0 });
+  assert.equal(phaseReads, 0);
+  assert.deepEqual(await handler(input, context('reader')), { status: 404, storageReads: 0 });
+  phase = 'granted';
+  assert.deepEqual(await handler(input, context('reader')),
+    { status: 200, storageReads: 1, dataBase64: bytes.toString('base64') });
+  phase = 'revoked';
+  assert.deepEqual(await handler(input, context('reader')), { status: 404, storageReads: 0 });
+  phase = 'granted';
+  revokeDuringRead = true;
+  assert.deepEqual(await handler(input, context('reader')), { status: 404, storageReads: 1 });
+  phase = null;
+  assert.deepEqual(await handler(input, context('reader')), { status: 503, storageReads: 0 });
+});
+
 test('F04 file read keeps invalid requests and mismatched task, account, or round away from storage', async () => {
   const { readErrandAttachment, input, ports, state, calls } = createAttachmentReader();
   assert.deepEqual(await readErrandAttachment({ ...input, storageReference: 'client-value' }, ports),

@@ -25,6 +25,7 @@ function readIdentity(context) {
   return { APPID: values.get('WX_APPID'), OPENID: values.get('WX_OPENID') };
 }
 
+exports.readIdentity = readIdentity;
 exports.main = async (event, context) => {
   if (!validateNonce(event?.nonce)) return { ok: false, code: 'INVALID_NONCE' };
   const identity = readIdentity(context);
