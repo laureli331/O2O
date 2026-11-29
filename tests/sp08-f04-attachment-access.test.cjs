@@ -256,11 +256,12 @@ test('F04 cloud probe gates the test account and follows the server-side phase',
   }), allowed);
 
   assert.deepEqual(await handler(input, context('other')), { status: 404, storageReads: 0 });
-  assert.deepEqual(await handler({ ...input, phase: 'granted' }, context('reader')), { status: 400, storageReads: 0 });
+  assert.deepEqual(await handler({ ...input, attachmentId: 'other' }, context('reader')), { status: 400, storageReads: 0 });
   assert.equal(phaseReads, 0);
-  assert.deepEqual(await handler(input, context('reader')), { status: 404, storageReads: 0 });
+  const platformEvent = { ...input, userInfo: { openId: 'not-a-trusted-input' }, phase: 'granted' };
+  assert.deepEqual(await handler(platformEvent, context('reader')), { status: 404, storageReads: 0 });
   phase = 'granted';
-  assert.deepEqual(await handler(input, context('reader')),
+  assert.deepEqual(await handler(platformEvent, context('reader')),
     { status: 200, storageReads: 1, dataBase64: bytes.toString('base64') });
   phase = 'revoked';
   assert.deepEqual(await handler(input, context('reader')), { status: 404, storageReads: 0 });

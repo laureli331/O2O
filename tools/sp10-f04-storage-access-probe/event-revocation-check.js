@@ -15,7 +15,7 @@ function createProbe(createEventHandler, loadStorage, expectedFingerprint = 'f6c
   return async (event, context) => {
     const check = await checkIdentity({ nonce }, context);
     if (!check.ok || check.fingerprint !== expectedFingerprint) return { status: 404, storageReads: 0 };
-    if (event?.taskId !== taskId || event?.attachmentId !== attachmentId || Object.keys(event).length !== 2) {
+    if (event?.taskId !== taskId || event?.attachmentId !== attachmentId) {
       return { status: 400, storageReads: 0 };
     }
     const { APPID: appId, OPENID: openId } = readIdentity(context);
@@ -29,7 +29,7 @@ function createProbe(createEventHandler, loadStorage, expectedFingerprint = 'f6c
         storageReads += 1;
         return storage.openFixedFile();
       });
-      const result = await read(event, {
+      const result = await read({ taskId, attachmentId }, {
         expectedWechatAppId: TARGET_APP_ID,
         maxFileBytes: expectedBytes.length,
         readVerifiedWechatIdentity: async () => ({ appId, openId }),
