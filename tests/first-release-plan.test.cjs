@@ -144,6 +144,8 @@ test('F04 phone verification gates the same-address download and revocation chec
   assert.match(section, /账号 A 直接下载返回 200，并取得临时链接[\s\S]*用户随后确认账号 A 是该小程序管理员[\s\S]*普通账号隔离仍未验收/);
   assert.match(section, /平台记录的对象归属和账号 A 在存储校验中的具体角色仍未直接核实[\s\S]*刷新后存储列表为空/);
   assert.match(section, /华为账号同时拥有运营者、开发者及基础数据分析者权限[\s\S]*只有体验权限且没有云开发管理或存储管理权限/);
+  assert.match(section, /OPPO 管理员与华为仅体验成员各自报告 `downloaded: true`、`downloadCode: 200`、`linkIssued: true`、`linkCode: 0`。F04 私密存储隔离未通过，业务附件上传继续关闭/);
+  assert.match(section, /本轮收尾待确认。仅删除 `cloud1` 根目录的 `sp10-f04-synthetic-3c590c740a5a4a24b13906aec67356f2\.bin`/);
   assert.match(section, /错误 If-Match 后曾返回 206[\s\S]*HTTP 云函数的实际读取身份及限制仍待验证/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
