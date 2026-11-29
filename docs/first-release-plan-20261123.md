@@ -224,7 +224,7 @@ cloud1 控制台只读核对显示，存储桶选择「仅创建者及管理员�
 
 用户确认华为仅用于测试。华为微信账号已移出项目成员、重新加入体验成员，并重新打开 `0.0.1` 体验版。同一个 6 字节合成对象上传至 `cloud1` 根目录后，OPPO 管理员与华为仅体验成员各自报告 `downloaded: true`、`downloadCode: 200`、`linkIssued: true`、`linkCode: 0`。F04 私密存储隔离未通过，业务附件上传继续关闭。结果证明两次客户端调用均成功，放行原因仍待核对，包括平台识别的存储身份与对象归属。检查页没有访问签发出的临时链接，因此没有单独验证链接的可用性。 [独立检查页](../tools/sp10-f04-storage-access-probe/miniprogram/pages/index.js) [CloudBase 云存储权限](https://docs.cloudbase.net/storage/data-permission)
 
-用户确认已删除 `cloud1` 根目录的 `sp10-f04-synthetic-3c590c740a5a4a24b13906aec67356f2.bin`，并恢复华为原有的运营者、开发者、数据分析者（基础分析）权限。华为仍同时出现在项目成员与体验成员列表中。本轮新增的体验成员身份待移除，原有三个项目角色须保留。
+用户确认已删除 `cloud1` 根目录的 `sp10-f04-synthetic-3c590c740a5a4a24b13906aec67356f2.bin`，并恢复华为原有的运营者、开发者、数据分析者（基础分析）权限。用户随后确认已移除本轮新增的体验成员身份，原有三个项目角色保留。
 
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
