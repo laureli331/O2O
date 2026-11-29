@@ -226,6 +226,8 @@ cloud1 控制台只读核对显示，存储桶选择「仅创建者及管理员�
 
 用户确认已删除 `cloud1` 根目录的 `sp10-f04-synthetic-3c590c740a5a4a24b13906aec67356f2.bin`，并恢复华为原有的运营者、开发者、数据分析者（基础分析）权限。用户随后确认已移除本轮新增的体验成员身份，原有三个项目角色保留。
 
+用户同意在确认文件列表为空且无其他客户端直读依赖后，临时验证「仅管理员可读写」，并随后确认两项前置条件。先用普通事件云函数 `sp10F04StorageServerProbe` 核对运行环境，再用同一个 6 字节合成对象分别检查客户端下载、链接签发和服务端逐字节匹配。服务端检查只读固定文件，复用 SP01 安装过的 MIT 版 CloudBase Node SDK 3.18.7 和现有体验版的文件标识，不需要额外密钥。预期客户端明确拒绝下载和链接签发，服务端返回 `ok: true`、`bytes: 6`、`matches: true`。网络错误、文件不存在或身份未核实均不能算通过。验证后恢复「仅创建者及管理员可读写」，清理本轮合成对象和临时函数。该步骤仅验证存储访问边界，HTTP 云函数的正式运行凭据及业务撤权仍需验证。 [服务端读取检查](../tools/sp10-f04-storage-access-probe/server-check.js) · [云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase)
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)

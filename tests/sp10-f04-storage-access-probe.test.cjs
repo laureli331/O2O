@@ -6,6 +6,32 @@ const path = require('node:path');
 const test = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { fileID, runStorageAccessProbe } = require('../tools/sp10-f04-storage-access-probe/miniprogram/probe.js');
+const { createHandler } = require('../tools/sp10-f04-storage-access-probe/server-check.js');
+
+test('the server probe only reads the fixed test file and returns a byte comparison', async () => {
+  const reads = [];
+  const check = createHandler(() => ({
+    downloadFile: async (options) => {
+      reads.push(options);
+      return { fileContent: Buffer.from([0, 1, 127, 128, 254, 255]) };
+    },
+  }));
+  assert.equal((await check({ action: 'inspect' })).ok, true);
+  assert.deepEqual(await check({ action: 'write' }), { ok: false, code: 'INVALID_ACTION' });
+  assert.deepEqual(reads, []);
+  assert.deepEqual(await check({ action: 'read', fileID: 'ignored' }), { ok: true, bytes: 6, matches: true });
+  assert.deepEqual(reads, [{ fileID }]);
+});
+
+test('the server probe detects mismatches and does not expose raw SDK errors', async () => {
+  const readResult = (fileContent) => createHandler(() => ({ downloadFile: async () => ({ fileContent }) }));
+  assert.deepEqual(await readResult(Buffer.alloc(6))({ action: 'read' }), { ok: false, bytes: 6, matches: false });
+  assert.deepEqual(await readResult('unexpected')({ action: 'read' }), { ok: false, code: 'EXPECTED_BYTES' });
+  const initFailure = createHandler(() => { throw new Error('credentials detail'); });
+  assert.deepEqual(await initFailure({ action: 'read' }), { ok: false, code: 'STORAGE_INIT_FAILED' });
+  const readFailure = createHandler(() => ({ downloadFile() { throw new Error('private address'); } }));
+  assert.deepEqual(await readFailure({ action: 'read' }), { ok: false, code: 'STORAGE_READ_FAILED' });
+});
 
 test('the registered mini program route includes the files required by WeChat DevTools', () => {
   const root = path.join(__dirname, '../tools/sp10-f04-storage-access-probe/miniprogram');
