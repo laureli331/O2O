@@ -151,6 +151,7 @@ test('F04 phone verification gates the same-address download and revocation chec
   assert.match(section, /用户确认本轮收尾完成。已删除合成对象与临时函数 `sp10F04StorageServerProbe`，桶权限恢复为「仅创建者及管理员可读写」，华为恢复原有三个项目角色并清理临时体验成员身份/);
   assert.match(section, /普通事件云函数身份检查通过。控制台用同一随机值调用返回 `IDENTITY_CONTEXT_MISSING`。真机按 OPPO、华为、OPPO 顺序调用，三次均返回 `ok: true`，两次 OPPO 摘要一致且与华为不同/);
   assert.match(section, /修正版已通过 OPPO 真机合成撤权对照[\s\S]*`ungranted` 返回业务码 404、`storageReads: 0`[\s\S]*`granted` 返回业务码 200、`storageReads: 1`[\s\S]*`revoked` 再次返回业务码 404、`storageReads: 0`/);
+  assert.match(section, /OPPO 处于授权状态时，华为请求同一附件返回业务码 404、`storageReads: 0`、无字节。跨账号对照完成后再次核实测试记录为 `revoked`/);
   assert.match(section, /错误 If-Match 后曾返回 206[\s\S]*HTTP 云函数的实际读取身份及限制仍待验证/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
