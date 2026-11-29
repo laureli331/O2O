@@ -234,6 +234,43 @@ test('F04 event transport returns bytes only while the same request identity has
   assert.equal(reads, 1);
 });
 
+test('F04 event transport withholds a buffered partial stream when permission is revoked', { timeout: 3000 }, async () => {
+  const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
+    'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',
+  );
+  const { input, ports, state, calls, bytes } = createAttachmentReader();
+  let notifyFirstChunk;
+  let releaseLastChunk;
+  const firstChunk = new Promise((resolve) => { notifyFirstChunk = resolve; });
+  const lastChunk = new Promise((resolve) => { releaseLastChunk = resolve; });
+  let opened = 0;
+  const read = createErrandAttachmentEventHandler(async () => {
+    opened += 1;
+    return Readable.from((async function* () {
+      yield bytes.subarray(0, 1);
+      notifyFirstChunk();
+      await lastChunk;
+      yield bytes.subarray(1);
+    })(), { objectMode: true, highWaterMark: 1 });
+  });
+
+  let finished = false;
+  const inFlight = read(input, ports).finally(() => { finished = true; });
+  try {
+    await firstChunk;
+    assert.equal(finished, false);
+    assert.deepEqual(calls, ['identity', 'grant']);
+    state.grant = { ...state.grant, isTaskEnded: true };
+    assert.deepEqual(await read(input, ports), { status: 404 });
+    assert.equal(opened, 1);
+    assert.equal(finished, false);
+  } finally {
+    releaseLastChunk();
+  }
+  assert.deepEqual(await inFlight, { status: 404 });
+  assert.deepEqual(calls, ['identity', 'grant', 'identity', 'grant', 'identity', 'grant']);
+});
+
 test('F04 cloud probe gates the test account and follows the server-side phase', async () => {
   const { createErrandAttachmentEventHandler } = loadTypeScriptModule(
     'apps/cloud-functions/src/entrypoints/errand-attachment-event.ts',

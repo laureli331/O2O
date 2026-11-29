@@ -244,6 +244,8 @@ CloudBase 的 HTTP 云函数创建表单经用户查看没有运行角色选项�
 
 撤权实验收尾已回查。仅删除了根目录合成文件、临时集合 `sp10_f04_revocation_probe` 和临时函数 `sp10F04EventRevocationProbe`、`sp10F04EventIdentityProbe`。函数列表仍有原 `sp01IdentityProbe`，数据库保留原 `sp01_probe_20261028`。用户恢复 `cloud1` 的「仅创建者及管理员可读写」，控制台回查实际选项已生效且根目录为空。业务附件上传继续关闭。
 
+在途读取本地验证已补齐。使用现有事件响应层、限量读取器和 Node.js `Readable`，让已授权请求的首块进入读取流，暂停余下字节。撤权后先发同一附件的新请求，验证返回业务码 404 且存储流未再次打开。恢复第一个请求的读取后，处理器复查授权并返回业务码 404，响应无文件字节。该用例未使用计时碰撞或改动云端，覆盖撤权发生在存储读取尚未完成的窗口。最终复查结束后至响应交付的竞态、目标环境的真实并发和正式任务数据仍待验证。
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)
