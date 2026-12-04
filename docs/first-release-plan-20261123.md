@@ -175,6 +175,8 @@ SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其�
 
 #### F04 / SP10 私密附件读取与撤权验收
 
+用户已确认 F04 首发暂缓附件上传和下载。共享发布流程接受无附件的跑腿需求，对带附件的 `errand.publish` 返回 `errand-attachments-disabled`，并在读取调用者身份、打开事务或执行发布处理器前结束。复用既有 F04 发布解析器和资格事务入口，无新增依赖。PRD 规定未完成、未成交及取消争议必填文字说明，图片选填。首发接线时通过实际入口验证无附件发布、拦截带附件请求、附件上传和下载入口关闭，并验证 F04 争议可仅填写说明提交。启用附件须通过以下撤权验收。 [PRD 6.4 有效异议、解除与取消](prd.md)
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)

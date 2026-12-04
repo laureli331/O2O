@@ -104,6 +104,7 @@ test('F04 attachment acceptance verifies revocation of both new reads and prior 
   const section = document.split('#### F04 / SP10 私密附件读取与撤权验收')[1]
     ?.split('## 倒排目标与外部条件')[0];
   assert.ok(section);
+  assert.match(section, /用户已确认 F04 首发暂缓附件上传和下载[^\n]*`errand-attachments-disabled`[^\n]*F04 争议可仅填写说明提交/);
   assert.match(section, /任务结束且没有未结争议时立即撤销双方附件访问/);
   assert.match(section, /此前取得的链接在撤权后无法继续获取内容/);
   assert.match(section, /附件属于本任务及当前授权轮次/);

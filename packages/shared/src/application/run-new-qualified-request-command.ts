@@ -80,7 +80,11 @@ function parseNewWorkRequestCommand(input: unknown): NewWorkRequestCommand | {
     }
     case 'errand.publish': {
       const parsed = parseErrandRequestPublicationCommand(input);
-      return parsed.ok ? { kind: 'errand-publication', value: parsed.value } : { kind: 'invalid-command', reason: parsed.reason };
+      if (!parsed.ok) return { kind: 'invalid-command', reason: parsed.reason };
+      if (parsed.value.privateProjection.attachmentAssetIds.length > 0) {
+        return { kind: 'invalid-command', reason: 'errand-attachments-disabled' };
+      }
+      return { kind: 'errand-publication', value: parsed.value };
     }
     case 'repair.apply':
     case 'errand.apply': {

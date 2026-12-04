@@ -190,12 +190,13 @@ test('SP09 routes qualified repair and errand publications and applications thro
   };
   const envelope = { protocolVersion: 1, requestId: 'request', objectId: 'object', operationKey: 'key' };
   const serviceTime = { startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00' };
+  const errandPublication = { ...envelope, operation: 'errand.publish', payload: { ...serviceTime,
+    title: '代取包裹', description: '帮忙取送包裹', taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
+    attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门' } };
   const cases = [
     ['repair-publication', { ...envelope, operation: 'repair.publish', payload: { ...serviceTime,
       title: '修理水龙头', description: '水龙头漏水', business: 'repair', community: '幸福社区', repairCategory: '家电维修', imageAssetIds: [] } }],
-    ['errand-publication', { ...envelope, operation: 'errand.publish', payload: { ...serviceTime,
-      title: '代取包裹', description: '帮忙取送包裹', taskType: ERRAND_TASK_TYPES[0], community: '幸福社区', serviceFeeYuan: '12.30',
-      attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门' } }],
+    ['errand-publication', errandPublication],
     ['application', { ...envelope, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } }],
     ['application', { ...envelope, operation: 'errand.apply', expectedVersion: 1,
       payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30', advanceTerms: { willingToAdvance: false } } }],
@@ -213,6 +214,13 @@ test('SP09 routes qualified repair and errand publications and applications thro
     assert.deepEqual(result, { kind: 'handled', result: 'fixture-result' });
     assert.equal(handled, 1);
   }
+  const unexpected = async () => assert.fail('attachment-bearing publication must stop before identity, transaction or handler');
+  const withAttachment = { ...errandPublication, payload: { ...errandPublication.payload, attachmentAssetIds: ['asset-1'] } };
+  assert.deepEqual(await runNewQualifiedRequestCommand(withAttachment, {
+    ...ports,
+    readVerifiedWechatIdentity: unexpected,
+    runAtomic: unexpected,
+  }, unexpected), { kind: 'invalid-command', reason: 'errand-attachments-disabled' });
 });
 
 test('SP09 blocks spoofed and unqualified requests before the handler and does not retry a failing handler', async () => {
