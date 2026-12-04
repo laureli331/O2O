@@ -1,5 +1,5 @@
 export default defineAppConfig({
-  pages: ['pages/index/index'],
+  pages: ['pages/index/index', 'pages/errand-publish/index'],
   window: {
     navigationBarTitleText: '本地工程基础',
     navigationBarBackgroundColor: '#ffffff',

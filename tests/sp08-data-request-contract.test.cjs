@@ -3392,3 +3392,41 @@ test('F04 WeChat adapter calls the configured function and reads its result with
     { name: 'testErrandPublication', data: { mode: 'query', command } },
   ]);
 });
+
+test('F04 review follows the community catalog and separates public from private draft fields', () => {
+  const { EMPTY_ERRAND_PUBLICATION_DRAFT, readErrandPublicationCommunities, reviewErrandPublicationDraft } = loadTypeScriptModule('index.ts');
+  const communities = readErrandPublicationCommunities('["幸福社区", " 幸福社区 ", 1]');
+  assert.deepEqual(communities, ['幸福社区']);
+  assert.deepEqual(readErrandPublicationCommunities('invalid'), []);
+  const draft = {
+    ...EMPTY_ERRAND_PUBLICATION_DRAFT, ...command.payload,
+    startDate: '2026-12-01', startTime: '09:00', endDate: '2026-12-03', endTime: '18:00',
+  };
+  assert.deepEqual(reviewErrandPublicationDraft({ ...draft, community: '未配置社区' }, communities), { ok: false, reason: 'invalid-community' });
+  const pickup = reviewErrandPublicationDraft(draft, communities);
+  assert.equal(pickup.ok, true);
+  assert.deepEqual(pickup.value.privateProjection.attachmentAssetIds, []);
+  assert.equal(pickup.value.privateProjection.pickupAddress, draft.pickupAddress);
+  assert.equal(Object.hasOwn(pickup.value.publicProjection, 'deliveryAddress'), false);
+  assert.equal(Object.hasOwn(pickup.value.publicProjection, 'recipientPhone'), false);
+  const purchase = reviewErrandPublicationDraft({
+    ...draft, taskType: ERRAND_TASK_TYPES[1], purchaseDescription: '蔬菜', goodsEstimateYuan: '20',
+  }, communities);
+  assert.equal(purchase.ok, true);
+  assert.equal(purchase.value.publicProjection.goodsEstimateFen, 2000);
+  assert.equal(Object.hasOwn(purchase.value.privateProjection, 'pickupAddress'), false);
+});
+
+test('F04 WeChat platform helpers keep environment selection explicit and use 16 random bytes', async () => {
+  const { createWechatPublicationId, createWechatErrandPublicationTransport } = loadTypeScriptModule('../../wechat-adapter/src/index.ts');
+  assert.equal(await createWechatPublicationId({ getRandomValues: async ({ length }) => {
+    assert.equal(length, 16);
+    return { randomValues: Uint8Array.from({ length }, (_, index) => index).buffer };
+  } }), 'errand_000102030405060708090a0b0c0d0e0f');
+  await assert.rejects(createWechatPublicationId({ getRandomValues: async () => ({ randomValues: new ArrayBuffer(0) }) }), /INVALID_RANDOM_BYTES/);
+  const transport = createWechatErrandPublicationTransport({ callFunction: async (options) => {
+    assert.deepEqual(options.config, { env: 'isolated-env' });
+    return { result: 'response' };
+  } }, 'testFunction', 'isolated-env');
+  assert.equal(await transport.invoke({ mode: 'query', command }), 'response');
+});

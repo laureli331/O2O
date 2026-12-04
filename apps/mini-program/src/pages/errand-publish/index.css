@@ -1,0 +1,43 @@
+.errand-page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 32rpx 28rpx calc(32rpx + env(safe-area-inset-bottom));
+  background: #f4f6f3;
+  color: #24362d;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+.errand-title, .errand-section, .errand-label, .errand-note, .errand-message, .errand-success {
+  display: block;
+}
+
+.errand-title { margin-bottom: 24rpx; font-size: 44rpx; font-weight: 700; }
+.errand-section { margin-bottom: 20rpx; font-size: 34rpx; font-weight: 650; }
+.errand-card { margin-bottom: 20rpx; padding: 26rpx; border-radius: 20rpx; background: #fff; }
+.errand-private { border: 2rpx solid #cddcd0; }
+.errand-field { margin-top: 18rpx; }
+.errand-label { margin: 16rpx 0 8rpx; font-size: 27rpx; font-weight: 600; }
+.errand-input, .errand-select, .errand-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88rpx;
+  padding: 20rpx;
+  border: 2rpx solid #dce5de;
+  border-radius: 12rpx;
+  background: #f7faf7;
+  font-size: 28rpx;
+}
+.errand-textarea { height: 220rpx; }
+.errand-select { display: flex; align-items: center; }
+.errand-time-row { display: flex; gap: 12rpx; }
+.errand-time-row picker { flex: 1 1 0; min-width: 0; }
+.errand-review-line { margin-bottom: 18rpx; white-space: pre-wrap; overflow-wrap: anywhere; }
+.errand-note { color: #4c6255; }
+.errand-message { color: #9d3523; }
+.errand-success { color: #236948; font-weight: 700; }
+.errand-actions { margin-top: 24rpx; }
+.errand-primary, .errand-secondary { margin: 16rpx 0 0; min-height: 88rpx; border-radius: 14rpx; }
+.errand-primary { background: #286949; color: #fff; }
+.errand-primary[disabled] { background: #dce6df; color: #506357; }
+.errand-secondary { background: #fff; color: #286949; }

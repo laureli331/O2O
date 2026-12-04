@@ -189,6 +189,8 @@ F04 客户端调用流程集中在 shared，复用发布校验和云函数事件
 
 微信平台适配包已接入普通云函数的 `callFunction` 传输契约。适配器接收已初始化的 `wx.cloud` 实例和明确的函数名，通过 `name`、`data` 调用并读取 `result`。本地用模拟微信接口验证原请求只读查询保持相同命令及函数名，复用官方原生 API 和 shared 请求流程，无新增第三方依赖。实际小程序初始化、发布页面接线及环境配置仍待验收。 [CloudBase 微信小程序调用云函数](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram)
 
+用户确认按 V04-D 填写、V04-F 核对的两步方案接入正式小程序。正式工程已有发布页面路由并完成微信构建，复用 Taro 原生输入和日期时间选择器、shared 草稿校验及微信调用适配包。构建输入 `TARO_APP_F04_COMMUNITIES` 为目标环境确认过的社区名称 JSON 数组，`TARO_APP_F04_ENV_ID` 和 `TARO_APP_F04_FUNCTION_NAME` 为选定环境的公开配置。缺少社区目录或云函数时，相应操作停用。当前使用构建配置接收社区目录，尚未接入正式在线目录源。测试覆盖条件字段、私密投影、所选环境和安全随机命令 ID，未提交云端发布。微信真机下的窄屏、键盘、滚动和真实云端结果仍须验收。 [V04 原型说明](v04-html-preview.md) · [Taro Picker](https://docs.taro.zone/docs/components/forms/picker)
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)

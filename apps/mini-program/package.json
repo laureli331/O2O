@@ -21,6 +21,7 @@
     "@tarojs/shared": "4.3.2",
     "@tarojs/taro": "4.3.2",
     "@xianglin/shared": "*",
+    "@xianglin/wechat-adapter": "*",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },

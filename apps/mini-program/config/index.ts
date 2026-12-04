@@ -10,8 +10,13 @@ export default defineConfig({
   designWidth: 750,
   deviceRatio: { 640: 1.17, 750: 1, 375: 2, 828: 1.81 },
   cache: { enable: false },
+  defineConstants: {
+    F04_ENV_ID: JSON.stringify(process.env.TARO_APP_F04_ENV_ID ?? ''),
+    F04_FUNCTION_NAME: JSON.stringify(process.env.TARO_APP_F04_FUNCTION_NAME ?? ''),
+    F04_COMMUNITIES: JSON.stringify(process.env.TARO_APP_F04_COMMUNITIES ?? '[]'),
+  },
   mini: {
-    compile: { include: [path.resolve(__dirname, '../../../packages/shared/src')] },
+    compile: { include: [path.resolve(__dirname, '../../../packages/shared/src'), path.resolve(__dirname, '../../../packages/wechat-adapter/src')] },
     postcss: {
       pxtransform: { enable: true },
       cssModules: { enable: false },

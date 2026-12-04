@@ -1,4 +1,5 @@
 export * from './errand-publication-client';
+export * from './errand-publication-form';
 export * from './errand-publication-service';
 export * from './private-address-book-atomic-command';
 export * from './private-address-book-command-query';
