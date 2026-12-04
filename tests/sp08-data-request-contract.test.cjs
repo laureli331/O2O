@@ -3203,3 +3203,116 @@ test('F22 scalar validation keeps BM17 lifecycle implementation and product acce
   assert.match(source, /Unicode code points/);
   assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|fetch\s*\(|collection\s*\(|cloud\.callFunction|uploadFile|downloadFile/i);
 });
+
+const { publishErrandRequest, queryErrandPublication, ERRAND_TASK_TYPES } = loadTypeScriptModule('index.ts');
+const command = {
+  protocolVersion: 1, requestId: 'request-1', objectId: 'demand-1', operationKey: 'publish-1', operation: 'errand.publish',
+  payload: {
+    title: '代取包裹', description: '帮忙取送包裹', community: '幸福社区', taskType: ERRAND_TASK_TYPES[0],
+    serviceFeeYuan: '12.30', startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00',
+    pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', recipientPhone: '13800138000', attachmentAssetIds: [],
+  },
+};
+
+function setup({ failAudit = false, loseReceipt = false, allow = true } = {}) {
+  const store = { original: new Map(), public: new Map(), private: new Map(), audit: new Map() };
+  const sha256Utf8Hex = (value) => createHash('sha256').update(value).digest('hex');
+  const bindings = async ({ appId, openId }) => [{ appId, openId, accountId: openId }];
+  const identity = (openId) => ({ expectedWechatAppId: 'app', readVerifiedWechatIdentity: async () => ({ appId: 'app', openId }) });
+  const stage = (collection) => async (pending, key, record) => {
+    pending.push({ collection, key, record });
+  };
+  const query = (accountId) => ({
+    ...identity(accountId), sha256Utf8Hex, findWechatAccountBindings: bindings,
+    readOriginal: async (key) => store.original.get(key) ?? null,
+  });
+  const write = {
+    ...identity('owner-a'), sha256Utf8Hex,
+    findWechatAccountBindingsForWrite: async (_transaction, verified) => bindings(verified),
+    readAccountQualificationForWrite: async (_transaction, accountId) => ({
+      accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 },
+    }),
+    readAccountControl: async (_transaction, accountId) => ({ accountId, revision: 1 }),
+    updateAccountControlIfCurrent: async () => 1,
+    nowMilliseconds: () => 1000,
+    canPublish: async (_transaction, accountId, selection) => {
+      assert.equal(accountId, 'owner-a');
+      assert.deepEqual(selection, { community: '幸福社区', taskType: ERRAND_TASK_TYPES[0] });
+      return allow;
+    },
+    readOriginal: async (_transaction, key) => store.original.get(key) ?? null,
+    insertOriginal: stage('original'),
+    insertPublic: stage('public'),
+    insertPrivate: stage('private'),
+    insertAudit: async (...args) => {
+      if (failAudit) throw new Error('audit-write-failed');
+      await stage('audit')(...args);
+    },
+    runAtomic: async (work) => {
+      const pending = [];
+      const result = await work(pending);
+      if (pending.some(({ collection, key }) => store[collection].has(key))) throw new Error('write-conflict');
+      for (const { collection, key, record } of pending) store[collection].set(key, record);
+      if (loseReceipt) throw new Error('commit-receipt-lost');
+      return result;
+    },
+  };
+  return { store, write, query };
+}
+
+const published = { kind: 'published', objectId: 'demand-1', requestId: 'request-1' };
+const replayed = { ...published, kind: 'replayed' };
+
+test('F04 separates private data and returns the original result only within the trusted account', async () => {
+  const { store, write, query } = setup();
+  assert.deepEqual(await publishErrandRequest(command, write), { kind: 'handled', result: published });
+  const publicRecord = store.public.get(command.objectId);
+  assert.equal(publicRecord.status, 'open');
+  assert.equal(publicRecord.version, 1);
+  for (const field of ['pickupAddress', 'deliveryAddress', 'recipientPhone', 'attachmentAssetIds', 'accountId']) {
+    assert.equal(Object.hasOwn(publicRecord, field), false);
+  }
+  assert.deepEqual(store.private.get(command.objectId), {
+    accountId: 'owner-a', pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', recipientPhone: '13800138000', attachmentAssetIds: [],
+  });
+  assert.deepEqual([...store.audit.values()], [{
+    operation: 'errand.publish', occurredAtMs: 1000, accountId: 'owner-a', objectId: 'demand-1', requestId: 'request-1',
+  }]);
+  assert.deepEqual(await publishErrandRequest({ ...command, requestId: 'retry' }, write), { kind: 'handled', result: replayed });
+  assert.deepEqual(await queryErrandPublication(command, query('owner-a')), replayed);
+  assert.deepEqual(await queryErrandPublication(command, query('owner-b')), { kind: 'unknown', requestId: 'request-1' });
+  const altered = { ...command, payload: { ...command.payload, deliveryAddress: '另一地址' } };
+  assert.deepEqual(await publishErrandRequest(altered, write), { kind: 'handled', result: { kind: 'payload-mismatch' } });
+  assert.deepEqual(await queryErrandPublication(altered, query('owner-a')), { kind: 'payload-mismatch' });
+  assert.deepEqual(Object.values(store).map((records) => records.size), [1, 1, 1, 1]);
+});
+
+test('F04 rolls back a failed write and treats a lost commit receipt as queryable', async () => {
+  const failed = setup({ failAudit: true });
+  await assert.rejects(publishErrandRequest(command, failed.write), /audit-write-failed/);
+  assert.deepEqual(Object.values(failed.store).map((records) => records.size), [0, 0, 0, 0]);
+  assert.deepEqual(await queryErrandPublication(command, failed.query('owner-a')), { kind: 'unknown', requestId: 'request-1' });
+
+  const lost = setup({ loseReceipt: true });
+  await assert.rejects(publishErrandRequest(command, lost.write), /commit-receipt-lost/);
+  assert.deepEqual(await queryErrandPublication(command, lost.query('owner-a')), replayed);
+  assert.deepEqual(Object.values(lost.store).map((records) => records.size), [1, 1, 1, 1]);
+});
+
+test('F04 concurrent same-key publication commits one record set', async () => {
+  const { store, write, query } = setup();
+  const results = await Promise.allSettled([publishErrandRequest(command, write), publishErrandRequest(command, write)]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  const rejected = results.find((result) => result.status === 'rejected');
+  assert.match(rejected.reason.message, /write-conflict/);
+  assert.deepEqual(Object.values(store).map((records) => records.size), [1, 1, 1, 1]);
+  assert.deepEqual(await queryErrandPublication(command, query('owner-a')), replayed);
+});
+
+test('F04 stops attachment-bearing and restricted publications before persisting data', async () => {
+  const { store, write } = setup({ allow: false });
+  assert.deepEqual(await publishErrandRequest(command, write), { kind: 'handled', result: { kind: 'publication-denied' } });
+  const withAttachment = { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } };
+  assert.deepEqual(await publishErrandRequest(withAttachment, write), { kind: 'invalid-command', reason: 'errand-attachments-disabled' });
+  assert.deepEqual(Object.values(store).map((records) => records.size), [0, 0, 0, 0]);
+});
