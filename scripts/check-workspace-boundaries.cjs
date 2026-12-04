@@ -19,6 +19,7 @@ const ownedSourceRoots = [
   'apps/mini-program/src',
   'apps/admin-web/src',
   'packages/shared/src',
+  'packages/wechat-adapter/src',
 ];
 const sourceExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts']);
 const appWorkspaceNames = new Set(['@xianglin/admin-web', '@xianglin/mini-program', '@xianglin/cloud-functions']);
@@ -195,8 +196,8 @@ function inspectSourceFile(filePath, relativeRoot) {
 
   for (const specifier of importSpecifiers(source)) {
     if (!specifier.startsWith('.')) {
-      if (shared && /^@xianglin\/(?:admin-web|mini-program|cloud-functions)\b/.test(specifier)) {
-        problems.push(`${relativeFile}: shared source may not depend on an app workspace (${specifier})`);
+      if (shared && /^@xianglin\/(?:admin-web|mini-program|cloud-functions|wechat-adapter)\b/.test(specifier)) {
+        problems.push(`${relativeFile}: shared source may not depend on an app or platform adapter workspace (${specifier})`);
       }
       if (!shared && [...appWorkspaceNames].some((name) => specifier === name || specifier.startsWith(`${name}/`))) {
         problems.push(`${relativeFile}: app source may not depend on another app workspace (${specifier})`);

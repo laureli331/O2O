@@ -3370,3 +3370,25 @@ test('F04 client stops attachment-bearing input locally and never retries a defi
   assert.deepEqual(await attempt.submit(), rejected);
   assert.deepEqual(calls, ['publish']);
 });
+
+test('F04 WeChat adapter calls the configured function and reads its result without replaying publication', async () => {
+  const { createWechatErrandPublicationTransport } = loadTypeScriptModule('../../wechat-adapter/src/index.ts');
+  const calls = [];
+  const success = { status: 'succeeded', requestId: command.requestId, objectId: command.objectId };
+  const cloud = {
+    async callFunction(options) {
+      assert.equal(this, cloud);
+      calls.push(options);
+      return options.data.mode === 'publish' ? { data: success } : { result: success };
+    },
+  };
+  assert.throws(() => createWechatErrandPublicationTransport(cloud, ' '), /ERRAND_PUBLICATION_INVALID_FUNCTION_NAME/);
+  const transport = createWechatErrandPublicationTransport(cloud, 'testErrandPublication');
+  const attempt = prepareErrandPublicationAttempt(command, transport);
+  assert.equal(attempt.ok, true);
+  assert.deepEqual(await attempt.submit(), success);
+  assert.deepEqual(calls, [
+    { name: 'testErrandPublication', data: { mode: 'publish', command } },
+    { name: 'testErrandPublication', data: { mode: 'query', command } },
+  ]);
+});

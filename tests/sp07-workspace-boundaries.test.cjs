@@ -30,6 +30,7 @@ function createFixture() {
     }),
     'apps/mini-program/config/index.ts': "export default { sourceRoot: 'src', outputRoot: 'dist' };\n",
     'apps/mini-program/src/index.tsx': "export const page = 'display only';\n",
+    'packages/wechat-adapter/src/index.ts': 'export {};\n',
     'apps/admin-web/package.json': JSON.stringify({
       scripts: { build: 'npm run check:boundaries && vite build' },
     }),
@@ -110,6 +111,16 @@ test('SP07 gate rejects explicit any and platform globals in shared source', () 
     const result = runChecker(fixtureRoot);
     assert.notEqual(result.status, 0);
     assert.match(`${result.stdout}${result.stderr}`, /platform global|explicit any/i);
+  });
+});
+
+test('shared code cannot import the WeChat adapter workspace', () => {
+  withFixture((fixtureRoot) => {
+    const shared = path.join(fixtureRoot, 'packages/shared/src/index.ts');
+    fs.writeFileSync(shared, "import '@xianglin/wechat-adapter';\n");
+    const result = runChecker(fixtureRoot);
+    assert.notEqual(result.status, 0);
+    assert.match(`${result.stdout}${result.stderr}`, /shared source may not depend on an app or platform adapter workspace/);
   });
 });
 
