@@ -252,6 +252,10 @@ CloudBase 的 HTTP 云函数创建表单经用户查看没有运行角色选项�
 
 正式验收用可控暂停验证三种顺序。撤权先于首字节发送时，客户端收到零附件字节。撤权发生在部分字节发出之后时，剩余未发出的附件字节被拦下。撤权发生在全部字节已发出之后时，允许客户端随后完整收到。测试须在目标传输链路观测撤权生效和面向客户端的发送时点，并在撤权后发起新请求核实拒绝访问。业务附件上传继续关闭，待目标链路通过上述验收。
 
+CloudBase 官方小程序接口提供 `enableChunked` 和 `onChunkedReceived`，文档示例使用 SSE。现有 `/binary` 探针一次性用 `end()` 写出六个字节，已取得字节的真机对照使用非流式调用。若需验证小程序链路是否在响应结束前交付分帧数据，可复用该探针的 Node.js HTTP 服务和六字节合成样本，将样本编码为两条完整 SSE 消息。仅使用合成样本和本地产生的关联标识。通过控制信号暂停第二条消息，客户端在收到首条后放行第二条，服务端记录首条写入、客户端确认和第二条写入的因果顺序。若客户端直到响应结束才收到数据，或超时未能取得顺序证据，本次分帧验证未通过。SSE 将字节编码成文本，结果仅适用于该调用方式和帧格式。 [CloudBase HTTP 云函数调用方式](https://docs.cloudbase.net/cloud-function/function-calls/)
+
+即使手机能在响应结束前收到首条 SSE 消息，仍需确定平台最后一跳何时发出字节、能否拦截已排队的附件字节，以及如何让这两个动作与撤权按同一顺序执行。已查阅的 CloudBase 调用和编写文档提供函数内写入和客户端接收能力，未找到网关出站观测或撤回待发缓冲的接口。当前优先核实这项平台能力，费用和接入成本均待明确。SSE 对照适合验证分帧接收，不能单独满足撤权验收。 [CloudBase HTTP 云函数编写说明](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)
