@@ -248,6 +248,10 @@ CloudBase 的 HTTP 云函数创建表单经用户查看没有运行角色选项�
 
 最后一次授权读的快照与响应交付之间的缺口已在本地复现。测试让事件处理器完成存储读取，暂停已取得的最后一次授权快照的返回；在此期间提交合成撤权。新请求返回业务码 404 且不再次读取存储，原请求收到旧快照后仍返回 200 和字节。该用例记录现有候选的限制，正式接入须明确撤权事务与允许交付的先后关系，并用并发测试验收；单纯增加一次查询仍会留下最后一次读与交付之间的窗口。云端实际事务及响应交付尚未验证，业务附件上传继续关闭。
 
+用户确认撤权前已发出的字节可以在撤权后到达手机。撤权生效时仍未发出的附件字节必须拦下，即使同一响应已经发出一部分。现有普通事件处理器只返回 JSON 给 CloudBase，无法在处理器中控制平台后续发送附件字节。数据库事务可以确定授权决策与撤权的顺序，平台发送还需要独立证据。HTTP 云函数可控制函数内的响应写入，仍须核实网关缓冲和实际发送边界。Node.js 的 `finish` 只说明本地进程已把完整响应交给操作系统，也无法证明 CloudBase 网关已向手机发出字节。 [CloudBase 普通云函数调用](https://docs.cloudbase.net/cloud-function/how-use) · [CloudBase HTTP 云函数](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code) · [Node.js ServerResponse](https://nodejs.org/docs/latest-v20.x/api/http.html#event-finish_1)
+
+正式验收用可控暂停验证三种顺序。撤权先于首字节发送时，客户端收到零附件字节。撤权发生在部分字节发出之后时，剩余未发出的附件字节被拦下。撤权发生在全部字节已发出之后时，允许客户端随后完整收到。测试须在目标传输链路观测撤权生效和面向客户端的发送时点，并在撤权后发起新请求核实拒绝访问。业务附件上传继续关闭，待目标链路通过上述验收。
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)

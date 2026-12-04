@@ -139,6 +139,9 @@ test('user-confirmed SP03 boundaries are recorded without closing open evidence 
   assert.doesNotMatch(records.get('F02').source, /附件访问生命周期/);
   assert.match(records.get('F04').visibility.confirmed, /未结争议期间.*双方必要访问.*任务结束且无未结争议后.*立即撤销双方访问/);
   assert.match(records.get('F04').deletion.systemAction, /任务结束且无未结争议后.*立即撤销双方附件访问/);
+  const deliveryRule = '撤权前已发出的字节可以在撤权后到达手机。撤权生效时仍未发出的附件字节必须拦下，包含已开始发送的响应中尚未发出的部分。';
+  assert.ok(records.get('F04').deletion.systemAction.includes(deliveryRule));
+  assert.ok(markdown.includes(deliveryRule));
   assert.match(records.get('F04').retention.evidenceNeeded, /具体保留\/删除期限.*仍未确认/);
   assert.match(records.get('F06').deletion.systemAction, /撤回后立即停止公开.*未结任务.*最少数据/);
   assert.match(records.get('F03').purpose.proposed, /联系渠道仅按发布者明确授权展示/);

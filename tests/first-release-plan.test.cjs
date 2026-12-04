@@ -155,6 +155,8 @@ test('F04 phone verification gates the same-address download and revocation chec
   assert.match(section, /撤权实验收尾已回查[\s\S]*临时集合 `sp10_f04_revocation_probe` 和临时函数 `sp10F04EventRevocationProbe`、`sp10F04EventIdentityProbe`[\s\S]*「仅创建者及管理员可读写」，控制台回查实际选项已生效且根目录为空/);
   assert.match(section, /在途读取本地验证已补齐[\s\S]*首块进入读取流，暂停余下字节[\s\S]*业务码 404 且存储流未再次打开[\s\S]*业务码 404，响应无文件字节[\s\S]*最终复查结束后至响应交付的竞态/);
   assert.match(section, /最后一次授权读的快照与响应交付之间的缺口已在本地复现[\s\S]*新请求返回业务码 404 且不再次读取存储，原请求收到旧快照后仍返回 200 和字节[\s\S]*业务附件上传继续关闭/);
+  assert.match(section, /撤权前已发出的字节可以在撤权后到达手机。撤权生效时仍未发出的附件字节必须拦下/);
+  assert.match(section, /撤权先于首字节发送时，客户端收到零附件字节。撤权发生在部分字节发出之后时，剩余未发出的附件字节被拦下。撤权发生在全部字节已发出之后时，允许客户端随后完整收到/);
   assert.match(section, /错误 If-Match 后曾返回 206[\s\S]*HTTP 云函数的实际读取身份及限制仍待验证/);
   assert.match(section, /确认隔离环境 ID[\s\S]*身份缺失时拒绝，再接入私密附件读取/);
   assert.match(section, /获得授权前[\s\S]*404[\s\S]*获得授权后[\s\S]*200[\s\S]*逐字节相同/);
