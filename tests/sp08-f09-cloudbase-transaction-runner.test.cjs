@@ -237,6 +237,63 @@ test('SP09 keeps a committed application and denies a new application after qual
   assert.equal(drafts.size, 0);
 });
 
+test('F04 first release commits only attachment-free publication through the transaction runner', async () => {
+  const { runNewQualifiedRequestCommand } = loadTypeScriptModule(
+    'packages/shared/src/application/run-new-qualified-request-command.ts',
+  );
+  const { ERRAND_TASK_TYPES } = loadTypeScriptModule('packages/shared/src/contracts/errand-request-publication.ts');
+  const principal = { appId: 'app', openId: 'user' };
+  const accountId = 'account';
+  const command = {
+    protocolVersion: 1, requestId: 'request', objectId: 'demand', operationKey: 'publish', operation: 'errand.publish',
+    payload: {
+      title: '代取包裹', description: '帮忙取送包裹', community: '幸福社区', taskType: ERRAND_TASK_TYPES[0],
+      serviceFeeYuan: '12.30', startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00',
+      pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', attachmentAssetIds: [],
+    },
+  };
+  const calls = [];
+  const transaction = createTransaction(calls);
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+    readAccountQualificationForWrite: async () => ({
+      accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 },
+    }),
+    readAccountControl: async () => ({ accountId, revision: 1 }),
+    updateAccountControlIfCurrent: async (active, id, expected, next) => {
+      assert.deepEqual([active, id, expected, next], [transaction, accountId, 1, 2]);
+      calls.push('claim');
+      return 1;
+    },
+    runAtomic: loadRunner()({ async startTransaction() { calls.push('start'); return transaction; } }),
+  };
+  const publish = async (active, id, publication) => {
+    assert.equal(active, transaction);
+    assert.equal(id, accountId);
+    assert.equal(publication.kind, 'errand-publication');
+    assert.deepEqual(publication.value.privateProjection, {
+      pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', attachmentAssetIds: [],
+    });
+    for (const field of ['pickupAddress', 'deliveryAddress', 'attachmentAssetIds']) {
+      assert.equal(Object.hasOwn(publication.value.publicProjection, field), false);
+    }
+    calls.push('publish');
+    return 'published-fixture';
+  };
+
+  const withAttachment = { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } };
+  assert.deepEqual(await runNewQualifiedRequestCommand(withAttachment, ports, publish), {
+    kind: 'invalid-command', reason: 'errand-attachments-disabled',
+  });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await runNewQualifiedRequestCommand(command, ports, publish), {
+    kind: 'handled', result: 'published-fixture',
+  });
+  assert.deepEqual(calls, ['start', 'claim', 'publish', 'commit']);
+});
+
 test('F09 transaction runner stops after rollback outcome is unknown and does not retry or read back', async () => {
   const calls = [];
   const transaction = createTransaction(calls, { rollbackError: new Error('rollback response lost') });
