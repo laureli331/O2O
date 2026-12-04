@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { once } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 const { createServer } = require('node:http');
 const test = require('node:test');
 const { handleIdentityProbe } = require('../tools/sp10-f04-http-identity-probe');
@@ -9,6 +9,7 @@ const { appid } = require('../tools/sp01-device-probe/project.config.json');
 
 const firstNonce = '0123456789abcdef0123456789abcdef';
 const secondNonce = 'abcdef0123456789abcdef0123456789';
+const fixtureBytes = Buffer.from([0, 1, 127, 128, 254, 255]);
 
 test('identity probe returns only a per-run fingerprint for a matching app and observed account', async (t) => {
   const server = createServer(handleIdentityProbe);
@@ -56,7 +57,7 @@ test('binary probe returns exact synthetic bytes and refuses requests missing id
   assert.equal(accepted.headers.get('cache-control'), 'no-store, private');
   assert.equal(accepted.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(accepted.headers.get('location'), null);
-  assert.deepEqual([...new Uint8Array(await accepted.arrayBuffer())], [0, 1, 127, 128, 254, 255]);
+  assert.deepEqual(Buffer.from(await accepted.arrayBuffer()), fixtureBytes);
 
   for (const response of [
     await fetch(url),
@@ -68,4 +69,56 @@ test('binary probe returns exact synthetic bytes and refuses requests missing id
     assert.equal(response.headers.get('cache-control'), 'no-store, private');
     assert.equal((await response.arrayBuffer()).byteLength, 0);
   }
+});
+
+test('loopback SSE client receives the first frame before releasing the second', async (t) => {
+  const firstFrame = 'data: ' + fixtureBytes.subarray(0, 3).toString('base64');
+  const secondFrame = 'data: ' + fixtureBytes.subarray(3).toString('base64');
+  const order = [];
+  const client = new EventEmitter();
+  const firstFrameReceived = once(client, 'first-frame');
+  const server = createServer(async (_request, response) => {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-store, private',
+    });
+    order.push('first-write');
+    response.write(firstFrame + '\n\n');
+    await firstFrameReceived;
+    if (response.destroyed) return;
+    order.push('second-write');
+    response.end(secondFrame + '\n\n');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    client.emit('first-frame');
+    return new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  });
+
+  const response = await fetch('http://127.0.0.1:' + server.address().port, {
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'text/event-stream');
+  assert.equal(response.headers.get('cache-control'), 'no-store, private');
+
+  let body = '';
+  let released = false;
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    body += chunk;
+    // HTTP read chunks need not align with SSE frame boundaries.
+    if (!released && body.includes('\n\n')) {
+      assert.equal(body, firstFrame + '\n\n');
+      assert.deepEqual(order, ['first-write']);
+      order.push('client-received-first');
+      released = true;
+      client.emit('first-frame');
+    }
+  }
+  assert.deepEqual(order, ['first-write', 'client-received-first', 'second-write']);
+  assert.equal(body, firstFrame + '\n\n' + secondFrame + '\n\n');
 });
