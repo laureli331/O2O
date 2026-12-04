@@ -18,6 +18,7 @@ function loadTypeScriptModule(relativePath, cache = new Map()) {
   const loaded = { exports: {} };
   cache.set(filePath, loaded);
   new Function('exports', 'require', 'module', javascript)(loaded.exports, (specifier) => {
+    if (specifier === 'node:crypto') return require(specifier);
     assert.ok(specifier.startsWith('.'), `unexpected runtime dependency: ${specifier}`);
     const target = `${path.resolve(path.dirname(filePath), specifier)}.ts`;
     return loadTypeScriptModule(path.relative(root, target), cache);
@@ -53,6 +54,101 @@ function loadRunner() {
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts',
   ).createCloudBasePrivateAddressBookTransactionRunner;
 }
+
+test('F04 CloudBase adapter wires transactional publication and verifies every insert receipt', async () => {
+  const { createCloudBaseErrandPublication } = loadTypeScriptModule('apps/cloud-functions/src/adapters/errand-cloudbase-publication.ts');
+  const cloudbaseSdk = require('@cloudbase/node-sdk');
+  const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
+  const originalRequest = requester.request;
+  const collections = { publicRequests: 'test_public', privateRequests: 'test_private', originalResults: 'test_results', audit: 'test_audit' };
+  const database = cloudbaseSdk.init({ env: 'offline-f04-publication' }).database();
+  assert.throws(() => createCloudBaseErrandPublication(database, { ...collections, audit: collections.privateRequests }),
+    /ERRAND_PUBLICATION_INVALID_COLLECTIONS/);
+  const service = createCloudBaseErrandPublication(database, collections);
+  const identity = { expectedWechatAppId: 'app', readVerifiedWechatIdentity: async () => ({ appId: 'app', openId: 'user' }) };
+  const findBinding = async (principal) => [{ ...principal, accountId: 'account' }];
+  const authorization = {
+    ...identity,
+    findWechatAccountBindingsForWrite: async (_transaction, principal) => findBinding(principal),
+    readAccountQualificationForWrite: async () => ({
+      accountId: 'account', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 },
+    }),
+    readAccountControl: async () => ({ accountId: 'account', revision: 1 }),
+    updateAccountControlIfCurrent: async () => 1,
+    canPublish: async () => true,
+    nowMilliseconds: () => 1000,
+  };
+  const command = {
+    protocolVersion: 1, requestId: 'request', objectId: 'demand', operationKey: 'publish', operation: 'errand.publish',
+    payload: {
+      title: '代取包裹', description: '帮忙取送包裹', community: '幸福社区', taskType: '取送物品',
+      serviceFeeYuan: '12.30', startDateTime: '2026-12-01T09:00', endDateTime: '2026-12-03T18:00',
+      pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', attachmentAssetIds: [],
+    },
+  };
+  const calls = [];
+  const records = new Map();
+  let pending = new Map();
+  let wrongAuditId = false;
+  requester.request = async ({ params }) => {
+    calls.push(params.action);
+    switch (params.action) {
+      case 'database.startTransaction':
+        pending = new Map();
+        return { transactionId: 'offline-f04-transaction' };
+      case 'database.getDocument': {
+        assert.equal(params.collectionName, collections.originalResults);
+        assert.equal(params.transactionId, calls[0] === 'database.startTransaction' && !calls.includes('database.commitTransaction')
+          ? 'offline-f04-transaction' : undefined);
+        const { _id } = JSON.parse(params.query);
+        const record = records.get(collections.originalResults);
+        return { data: { list: record?._id === _id ? [JSON.stringify(record)] : [] } };
+      }
+      case 'database.insertDocument': {
+        assert.equal(params.transactionId, 'offline-f04-transaction');
+        const [record] = params.data.map(JSON.parse);
+        const collection = params.collectionName;
+        pending.set(collection, record);
+        const id = wrongAuditId && collection === collections.audit ? 'unexpected-id' : record._id;
+        return { data: { insertedIds: [id] } };
+      }
+      case 'database.commitTransaction':
+        for (const [collection, record] of pending) records.set(collection, record);
+        return { requestId: 'committed' };
+      case 'database.abortTransaction':
+        pending.clear();
+        return { requestId: 'rolled-back' };
+      default:
+        throw new Error(`unexpected SDK action: ${params.action}`);
+    }
+  };
+
+  try {
+    wrongAuditId = true;
+    await assert.rejects(service.publish(command, authorization), { code: 'CLOUDBASE_ADD_UNCONFIRMED' });
+    assert.equal(calls.at(-1), 'database.abortTransaction');
+    assert.equal(calls.includes('database.commitTransaction'), false);
+    assert.equal(records.size, 0);
+
+    calls.length = 0;
+    wrongAuditId = false;
+    assert.deepEqual(await service.publish(command, authorization), {
+      kind: 'handled', result: { kind: 'published', objectId: 'demand', requestId: 'request' },
+    });
+    assert.deepEqual(calls, [
+      'database.startTransaction', 'database.getDocument',
+      ...Array(4).fill('database.insertDocument'), 'database.commitTransaction',
+    ]);
+    assert.deepEqual([...records.keys()], [collections.originalResults, collections.publicRequests, collections.privateRequests, collections.audit]);
+    assert.equal(Object.hasOwn(records.get(collections.publicRequests), 'deliveryAddress'), false);
+    assert.equal(records.get(collections.privateRequests).deliveryAddress, '幸福社区东门');
+    assert.deepEqual(await service.query(command, { ...identity, findWechatAccountBindings: findBinding }), {
+      kind: 'replayed', objectId: 'demand', requestId: 'request',
+    });
+  } finally {
+    requester.request = originalRequest;
+  }
+});
 
 test('F09 transaction runner commits one successful callback and returns its value', async () => {
   const calls = [];
