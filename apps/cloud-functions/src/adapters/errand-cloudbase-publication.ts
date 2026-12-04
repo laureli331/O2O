@@ -23,14 +23,14 @@ interface CloudBaseDocumentRead {
   collection(name: string): { doc(id: string): { get(): Promise<unknown> } };
 }
 
-interface CloudBasePublicationTransaction extends CloudBaseF09Transaction {
+export interface CloudBasePublicationTransaction extends CloudBaseF09Transaction {
   collection(name: string): {
     doc(id: string): { get(): Promise<unknown> };
     add(data: object): Promise<unknown>;
   };
 }
 
-type PublicationAuthorization<T> = Omit<ErrandPublicationWritePorts<T>,
+export type PublicationAuthorization<T> = Omit<ErrandPublicationWritePorts<T>,
   'sha256Utf8Hex' | 'runAtomic' | 'readOriginal' | 'insertOriginal' | 'insertPublic' | 'insertPrivate' | 'insertAudit'>;
 
 export function createCloudBaseErrandPublication<T extends CloudBasePublicationTransaction>(

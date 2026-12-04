@@ -55,8 +55,9 @@ function loadRunner() {
   ).createCloudBasePrivateAddressBookTransactionRunner;
 }
 
-test('F04 CloudBase adapter wires transactional publication and verifies every insert receipt', async () => {
+test('F04 CloudBase publication checks write receipts, invocation identity and unknown outcomes', async () => {
   const { createCloudBaseErrandPublication } = loadTypeScriptModule('apps/cloud-functions/src/adapters/errand-cloudbase-publication.ts');
+  const { createErrandPublicationEventHandler } = loadTypeScriptModule('apps/cloud-functions/src/entrypoints/errand-publication-event.ts');
   const cloudbaseSdk = require('@cloudbase/node-sdk');
   const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
   const originalRequest = requester.request;
@@ -89,17 +90,27 @@ test('F04 CloudBase adapter wires transactional publication and verifies every i
   const calls = [];
   const records = new Map();
   let pending = new Map();
+  let transactionActive = false;
   let wrongAuditId = false;
+  let loseCommitReceipt = false;
+  let wxContext = null;
+  const handle = createErrandPublicationEventHandler(service, {
+    expectedWechatAppId: 'app',
+    getWXContext: () => wxContext,
+    publicationAuthorization: authorization,
+    findWechatAccountBindings: findBinding,
+  });
+  const publishEvent = { mode: 'publish', command, userInfo: { APPID: 'app', OPENID: 'spoof' } };
   requester.request = async ({ params }) => {
     calls.push(params.action);
     switch (params.action) {
       case 'database.startTransaction':
         pending = new Map();
+        transactionActive = true;
         return { transactionId: 'offline-f04-transaction' };
       case 'database.getDocument': {
         assert.equal(params.collectionName, collections.originalResults);
-        assert.equal(params.transactionId, calls[0] === 'database.startTransaction' && !calls.includes('database.commitTransaction')
-          ? 'offline-f04-transaction' : undefined);
+        assert.equal(params.transactionId, transactionActive ? 'offline-f04-transaction' : undefined);
         const { _id } = JSON.parse(params.query);
         const record = records.get(collections.originalResults);
         return { data: { list: record?._id === _id ? [JSON.stringify(record)] : [] } };
@@ -113,9 +124,12 @@ test('F04 CloudBase adapter wires transactional publication and verifies every i
         return { data: { insertedIds: [id] } };
       }
       case 'database.commitTransaction':
+        transactionActive = false;
         for (const [collection, record] of pending) records.set(collection, record);
+        if (loseCommitReceipt) throw new Error('synthetic lost commit receipt');
         return { requestId: 'committed' };
       case 'database.abortTransaction':
+        transactionActive = false;
         pending.clear();
         return { requestId: 'rolled-back' };
       default:
@@ -132,8 +146,17 @@ test('F04 CloudBase adapter wires transactional publication and verifies every i
 
     calls.length = 0;
     wrongAuditId = false;
-    assert.deepEqual(await service.publish(command, authorization), {
-      kind: 'handled', result: { kind: 'published', objectId: 'demand', requestId: 'request' },
+    assert.deepEqual(await handle(publishEvent), {
+      status: 'rejected', requestId: 'request', code: 'identity-denied',
+    });
+    assert.deepEqual(calls, ['database.startTransaction', 'database.commitTransaction']);
+    assert.equal(records.size, 0);
+    calls.length = 0;
+
+    wxContext = { APPID: 'app', OPENID: 'user' };
+    loseCommitReceipt = true;
+    assert.deepEqual(await handle(publishEvent), {
+      status: 'unknown', requestId: 'request',
     });
     assert.deepEqual(calls, [
       'database.startTransaction', 'database.getDocument',
@@ -142,8 +165,14 @@ test('F04 CloudBase adapter wires transactional publication and verifies every i
     assert.deepEqual([...records.keys()], [collections.originalResults, collections.publicRequests, collections.privateRequests, collections.audit]);
     assert.equal(Object.hasOwn(records.get(collections.publicRequests), 'deliveryAddress'), false);
     assert.equal(records.get(collections.privateRequests).deliveryAddress, '幸福社区东门');
-    assert.deepEqual(await service.query(command, { ...identity, findWechatAccountBindings: findBinding }), {
-      kind: 'replayed', objectId: 'demand', requestId: 'request',
+    const success = { status: 'succeeded', objectId: 'demand', requestId: 'request' };
+    assert.deepEqual(await handle({ mode: 'query', command }), success);
+    assert.equal(calls.at(-1), 'database.getDocument');
+    loseCommitReceipt = false;
+    assert.deepEqual(await handle(publishEvent), success);
+    assert.equal(calls.filter((action) => action === 'database.insertDocument').length, 4);
+    assert.deepEqual(await handle({ ...publishEvent, command: { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } } }), {
+      status: 'rejected', requestId: 'request', code: 'errand-attachments-disabled',
     });
   } finally {
     requester.request = originalRequest;

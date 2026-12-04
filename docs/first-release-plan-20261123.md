@@ -183,6 +183,8 @@ F04 本地发布服务复用 SP09 可信账号和资格事务入口、现有发�
 
 F04 CloudBase 存储适配器由服务端注入四个不同的集合，复用现有事务运行器、单文档插入回执校验及 SHA-256。锁定的 Node SDK 3.18.7 和数据库 SDK 1.4.3 以本地请求桩验证了四次写入携带同一事务 ID、审计记录回执 ID 不符时整笔回滚，以及原结果按当前账号只读查询。生产集合名称、权限规则、目标环境的真实回执和可信身份接线仍待验收。 [CloudBase 事务文档](https://docs.cloudbase.net/database/transaction)
 
+F04 普通云函数事件入口已完成本地接线。发布与查询共用 `errand.publish` 命令载荷，通过 `mode` 选择操作。入口读取每次调用的 `getWXContext()`，服务端核对其中的 AppID、OpenID 与账号绑定，忽略事件自带的用户信息。提交回执不明时返回 `unknown`，客户端可使用原命令查询。复用现有身份解析和事务适配，无新增依赖。本地 SDK 请求桩覆盖身份缺失、伪造事件身份、带附件拒绝、提交回执丢失、随后查询成功及原请求重放。正式运行时绑定、真实云事务和小程序接线仍待验收。 [CloudBase 小程序云函数调用说明](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram)
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)
