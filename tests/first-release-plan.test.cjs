@@ -105,6 +105,7 @@ test('F04 attachment acceptance verifies revocation of both new reads and prior 
     ?.split('## 倒排目标与外部条件')[0];
   assert.ok(section);
   assert.match(section, /用户已确认 F04 首发暂缓附件上传和下载[^\n]*`errand-attachments-disabled`[^\n]*F04 争议可仅填写说明提交/);
+  assert.match(section, /本地浏览器以 HTML 控件替代微信原生组件[^\n]*320px、375px 核对页未观察到横向溢出[^\n]*原生选择器、软键盘与真机渲染仍待验收/);
   assert.match(section, /任务结束且没有未结争议时立即撤销双方附件访问/);
   assert.match(section, /此前取得的链接在撤权后无法继续获取内容/);
   assert.match(section, /附件属于本任务及当前授权轮次/);
