@@ -1,4 +1,5 @@
 import { parseCommandEnvelope } from '../../../../packages/shared/src/contracts/command';
+import type { ErrandPublicationEventResult } from '../../../../packages/shared/src/contracts/errand-publication-event';
 import type { ResolveAccountIdentityPorts } from '../../../../packages/shared/src/application/resolve-account-identity';
 import type {
   CloudBasePublicationTransaction,
@@ -15,11 +16,6 @@ interface ErrandPublicationEventDependencies<T> {
     'expectedWechatAppId' | 'readVerifiedWechatIdentity'>;
   readonly findWechatAccountBindings: ResolveAccountIdentityPorts['findWechatAccountBindings'];
 }
-
-export type ErrandPublicationEventResult =
-  | { readonly status: 'succeeded'; readonly requestId: string; readonly objectId: string }
-  | { readonly status: 'unknown'; readonly requestId: string }
-  | { readonly status: 'rejected' | 'failed'; readonly requestId?: string; readonly code: string };
 
 export function createErrandPublicationEventHandler<T extends CloudBasePublicationTransaction>(
   service: ReturnType<typeof createCloudBaseErrandPublication<T>>,

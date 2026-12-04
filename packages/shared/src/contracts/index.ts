@@ -11,6 +11,7 @@ export * from './errand-attachment-count';
 export * from './errand-attachment-access';
 export * from './errand-service-fee';
 export * from './errand-request-publication';
+export * from './errand-publication-event';
 export * from './fee-stage-fields';
 export * from './idempotency';
 export * from './idle-listing-text';

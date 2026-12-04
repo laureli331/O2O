@@ -3204,7 +3204,7 @@ test('F22 scalar validation keeps BM17 lifecycle implementation and product acce
   assert.doesNotMatch(source, /\bany\b|\bwindow\b|\bdocument\b|\bwx\s*\.|Date\.now|fetch\s*\(|collection\s*\(|cloud\.callFunction|uploadFile|downloadFile/i);
 });
 
-const { publishErrandRequest, queryErrandPublication, ERRAND_TASK_TYPES } = loadTypeScriptModule('index.ts');
+const { publishErrandRequest, queryErrandPublication, prepareErrandPublicationAttempt, ERRAND_TASK_TYPES } = loadTypeScriptModule('index.ts');
 const command = {
   protocolVersion: 1, requestId: 'request-1', objectId: 'demand-1', operationKey: 'publish-1', operation: 'errand.publish',
   payload: {
@@ -3315,4 +3315,58 @@ test('F04 stops attachment-bearing and restricted publications before persisting
   const withAttachment = { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } };
   assert.deepEqual(await publishErrandRequest(withAttachment, write), { kind: 'invalid-command', reason: 'errand-attachments-disabled' });
   assert.deepEqual(Object.values(store).map((records) => records.size), [0, 0, 0, 0]);
+});
+
+test('F04 client shares one submission and recovers a network failure by querying the same command', async () => {
+  const calls = [];
+  const success = { status: 'succeeded', requestId: command.requestId, objectId: command.objectId };
+  const attempt = prepareErrandPublicationAttempt(command, {
+    invoke: async (event) => {
+      calls.push(event);
+      if (event.mode === 'publish') throw new Error('network disconnected');
+      return success;
+    },
+  });
+  assert.equal(attempt.ok, true);
+  const first = attempt.submit();
+  assert.equal(attempt.submit(), first);
+  assert.deepEqual(await first, success);
+  assert.deepEqual(calls, [{ mode: 'publish', command }, { mode: 'query', command }]);
+  assert.equal(calls[0].command, calls[1].command);
+});
+
+test('F04 client keeps an uncertain publication unknown and permits a later read-only query', async () => {
+  const calls = [];
+  const success = { status: 'succeeded', requestId: command.requestId, objectId: command.objectId };
+  const replies = [{ ...success, objectId: 'other-demand' }, { status: 'rejected', requestId: command.requestId, code: 'identity-denied' }, success];
+  const attempt = prepareErrandPublicationAttempt(command, {
+    invoke: async ({ mode }) => {
+      calls.push(mode);
+      return replies.shift();
+    },
+  });
+  assert.equal(attempt.ok, true);
+  assert.deepEqual(await attempt.submit(), { status: 'unknown', requestId: command.requestId });
+  assert.deepEqual(await attempt.queryOriginal(), success);
+  assert.deepEqual(calls, ['publish', 'query', 'query']);
+});
+
+test('F04 client stops attachment-bearing input locally and never retries a definitive rejection', async () => {
+  const withAttachment = { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } };
+  assert.deepEqual(prepareErrandPublicationAttempt(withAttachment, {
+    invoke: async () => assert.fail('attachment-bearing input must not reach transport'),
+  }), { ok: false, reason: 'errand-attachments-disabled' });
+
+  const calls = [];
+  const rejected = { status: 'rejected', requestId: command.requestId, code: 'publication-denied' };
+  const attempt = prepareErrandPublicationAttempt(command, {
+    invoke: async ({ mode }) => {
+      calls.push(mode);
+      return rejected;
+    },
+  });
+  assert.equal(attempt.ok, true);
+  assert.deepEqual(await attempt.submit(), rejected);
+  assert.deepEqual(await attempt.submit(), rejected);
+  assert.deepEqual(calls, ['publish']);
 });
