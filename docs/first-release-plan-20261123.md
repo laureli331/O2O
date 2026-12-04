@@ -258,6 +258,8 @@ CloudBase 官方小程序接口提供 `enableChunked` 和 `onChunkedReceived`，
 
 本机 Node.js 20.19.3 回环已验证分帧方法。测试复用六字节合成样本，按 SSE 空行分隔符识别完整消息，断言顺序为服务端写入首帧、客户端收到首帧、服务端写入第二帧。第二帧由客户端收到首帧后触发，无需依赖固定延时。结果覆盖本机 HTTP，CloudBase 网关和微信真机待验证。
 
+腾讯云工程师于 2026-12-04 13:22（北京时间）在工单 `202612040627` 确认，`wx.cloud.callHTTPFunction` 链路缺少观察网关实际发出分段响应、撤权后终止网关转发及丢弃网关中待发字节的能力，各版本和套餐均受此限制。工程师提出逐片写入前查权、缩短签名链接有效期和关联收发日志。这些做法覆盖函数后续写入、凭证有效期和收发观测，网关中已经排队的字节仍缺少拦截手段。该链路无法满足已确认的 F04 撤权要求，业务附件上传继续关闭。 [腾讯云工单 `202612040627`](https://console.cloud.tencent.com/workorder/detail?ticketId=202612040627)
+
 优先复用 SP01 已验证的服务端限量读取思路和仓库中的范围校验代码。原实验在 cloud1 普通事件云函数中逐段读回 5 MiB 合成文件并精确清理，授权事实是合成的；临时地址收到错误 If-Match 后曾返回 206。因此版本须由不可变对象引用和实际响应核对，不能只靠上游 If-Match。已查锁定的 MIT 版 Node SDK 3.18.7 源码，getTempFileURL 可请求地址，downloadFile 返回整份内容。本轮只复用现有代码和证据，不增加依赖。 [SP01 实验与复用范围](../tools/sp01-range-probe/README.md) · [原始验证报告](sp01-guarded-range-evidence-20261029.json)
 
 HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提供只读且限于测试对象的运行凭据，可继续使用现有存储和服务端限量读取，临时链接仅在服务端使用。原生 COS 可对对象限制读权限并指定版本，但采用前须另行核对存储归属、CloudBase 兼容性、运行角色和费用。本轮未选择新存储或扩展权限。 [HTTP 云函数资源鉴权](https://docs.cloudbase.net/cloud-function/resource-integration/cloudbase) · [COS 对象版本与条件](https://cloud.tencent.com/document/product/436/71307)
