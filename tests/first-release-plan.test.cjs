@@ -106,7 +106,8 @@ test('F04 attachment acceptance verifies revocation of both new reads and prior 
   assert.ok(section);
   assert.match(section, /用户已确认 F04 首发暂缓附件上传和下载[^\n]*`errand-attachments-disabled`[^\n]*F04 争议可仅填写说明提交/);
   assert.match(section, /本地浏览器以 HTML 控件替代微信原生组件[^\n]*320px、375px 核对页未观察到横向溢出/);
-  assert.match(section, /模拟器已验证[^\n]*原生任务类型和日期及时间选择器回填[^\n]*社区缺失提示[^\n]*真机软键盘、真机渲染和云端发布结果仍待验收/);
+  assert.match(section, /模拟器已验证[^\n]*原生任务类型和日期及时间选择器回填[^\n]*社区缺失提示/);
+  assert.match(section, /OPPO 真机扫码预览版[^\n]*软键盘未遮挡送达地址输入框[^\n]*能进入核对页[^\n]*详细地址仅显示在私密区[^\n]*实际云端发布结果仍待验收/);
   assert.match(section, /任务结束且没有未结争议时立即撤销双方附件访问/);
   assert.match(section, /此前取得的链接在撤权后无法继续获取内容/);
   assert.match(section, /附件属于本任务及当前授权轮次/);
