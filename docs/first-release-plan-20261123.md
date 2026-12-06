@@ -197,6 +197,8 @@ F04 客户端调用流程集中在 shared，复用发布校验和云函数事件
 
 用户在 OPPO 真机扫码预览版上确认，软键盘未遮挡送达地址输入框，能进入核对页，详细地址仅显示在私密区。该次使用合成数据，覆盖单台手机的填写与核对。其他真机布局和实际云端发布结果仍待验收。
 
+F04 本地测试包将既有普通云函数事件入口和 CloudBase 事务适配器装配为同一可调用入口。构建产物要求显式提供微信 AppID、四个独立集合和服务端授权实现。复用锁定的 MIT 版 CloudBase Node SDK 3.18.7 测试请求桩和 TypeScript 5.9.3 编译器，无新增依赖。以 Node.js 20.19.3 验证归档可加载，缺失 AppID、集合名称重叠时拒绝装配，并运行既有发布与原请求查询测试。`cloud1` 仍是候选环境，真实微信身份、账号资格和云数据库由后续测试环境接线提供。 [CloudBase 普通云函数代码包部署说明](https://docs.cloudbase.net/cloud-function/manage)
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)

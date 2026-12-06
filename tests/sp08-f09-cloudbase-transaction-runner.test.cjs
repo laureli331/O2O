@@ -57,7 +57,7 @@ function loadRunner() {
 
 test('F04 CloudBase publication checks write receipts, invocation identity and unknown outcomes', async () => {
   const { createCloudBaseErrandPublication } = loadTypeScriptModule('apps/cloud-functions/src/adapters/errand-cloudbase-publication.ts');
-  const { createErrandPublicationEventHandler } = loadTypeScriptModule('apps/cloud-functions/src/entrypoints/errand-publication-event.ts');
+  const { createF04PublicationMain } = loadTypeScriptModule('apps/cloud-functions/src/entrypoints/f04-publication-main.ts');
   const cloudbaseSdk = require('@cloudbase/node-sdk');
   const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
   const originalRequest = requester.request;
@@ -94,13 +94,19 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
   let wrongAuditId = false;
   let loseCommitReceipt = false;
   let wxContext = null;
-  const handle = createErrandPublicationEventHandler(service, {
-    expectedWechatAppId: 'app',
+  const testAppId = 'wx0000000000000001';
+  const runtime = {
+    expectedWechatAppId: testAppId,
     getWXContext: () => wxContext,
     publicationAuthorization: authorization,
     findWechatAccountBindings: findBinding,
-  });
-  const publishEvent = { mode: 'publish', command, userInfo: { APPID: 'app', OPENID: 'spoof' } };
+  };
+  assert.throws(() => createF04PublicationMain(database, collections, { ...runtime, expectedWechatAppId: '' }),
+    /F04_PUBLICATION_INVALID_WECHAT_APP_ID/);
+  assert.throws(() => createF04PublicationMain(database, { ...collections, audit: collections.privateRequests }, runtime),
+    /ERRAND_PUBLICATION_INVALID_COLLECTIONS/);
+  const handle = createF04PublicationMain(database, collections, runtime);
+  const publishEvent = { mode: 'publish', command, userInfo: { APPID: testAppId, OPENID: 'spoof' } };
   requester.request = async ({ params }) => {
     calls.push(params.action);
     switch (params.action) {
@@ -153,7 +159,7 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
     assert.equal(records.size, 0);
     calls.length = 0;
 
-    wxContext = { APPID: 'app', OPENID: 'user' };
+    wxContext = { APPID: testAppId, OPENID: 'user' };
     loseCommitReceipt = true;
     assert.deepEqual(await handle(publishEvent), {
       status: 'unknown', requestId: 'request',

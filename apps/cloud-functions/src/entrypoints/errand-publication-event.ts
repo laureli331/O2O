@@ -8,7 +8,7 @@ import type {
 } from '../adapters/errand-cloudbase-publication';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from '../adapters/private-address-book-cloudbase-transaction-runner';
 
-interface ErrandPublicationEventDependencies<T> {
+export interface ErrandPublicationEventDependencies<T> {
   readonly expectedWechatAppId: string;
   /** The ordinary function runtime supplies wx-server-sdk getWXContext for each invocation. */
   readonly getWXContext: () => unknown;
