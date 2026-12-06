@@ -203,6 +203,8 @@ F04 本地测试包将既有普通云函数事件入口和 CloudBase 事务适�
 
 用户在 OPPO 真机调用 `o2o-f09-pg-test` 的临时函数 `f04PgPreflight20261206`，返回 `ok: false`、`step: run`、`stage: verify-rollback`。按探针执行顺序，这表明微信身份校验通过，72 字符合成文档 ID 在事务内成功写入并读回，SDK 确认回滚完成。探针的事务外查询没有确认记录消失，也没有返回底层查询错误码。随后用户在控制台刷新临时集合 `f04_pg_preflight_20261206`，确认文档列表为 0 条，单独核实了回滚后无残留。隔离目录使用 SDK 4.2.1 模拟网关响应，确认缺失文档的 `DOCUMENT_NOT_FOUND` 会以异常形式传给调用方，此行为可能解释探针结果。完整发布与提交仍待验收。 [CloudBase 文档数据库错误码](https://docs.cloudbase.net/http-api/nosql/nosql-restful-api)
 
+本轮云端预检已收尾。用户确认在 `o2o-f09-pg-test` 删除了临时云函数 `f04PgPreflight20261206` 和空集合 `f04_pg_preflight_20261206`。
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)
