@@ -51,10 +51,7 @@ export function createCloudBaseErrandPublication<T extends CloudBasePublicationT
         ...authorization,
         sha256Utf8Hex,
         runAtomic,
-        readOriginal: async (transaction, id) => {
-          const result = await transaction.collection(originalResults).doc(id).get();
-          return readDocument(result, id, 'transaction');
-        },
+        readOriginal: (transaction, id) => readDocument(transaction.collection(originalResults).doc(id), id, 'transaction'),
         insertOriginal: (transaction, id, record) => insert(transaction, originalResults, id, record),
         insertPublic: (transaction, id, record) => insert(transaction, publicRequests, id, record),
         insertPrivate: (transaction, id, record) => insert(transaction, privateRequests, id, record),
@@ -65,10 +62,7 @@ export function createCloudBaseErrandPublication<T extends CloudBasePublicationT
       return queryErrandPublication(input, {
         ...identity,
         sha256Utf8Hex,
-        readOriginal: async (id) => {
-          const result = await database.collection(originalResults).doc(id).get();
-          return readDocument(result, id, 'single');
-        },
+        readOriginal: (id) => readDocument(database.collection(originalResults).doc(id), id, 'single'),
       });
     },
   };
@@ -80,7 +74,15 @@ async function insert(transaction: CloudBasePublicationTransaction, collection: 
   if (receipt.documentId !== id) throw new CloudBaseAddUnconfirmedError();
 }
 
-function readDocument(result: unknown, id: string, mode: 'transaction' | 'single') {
+async function readDocument(document: { get(): Promise<unknown> }, id: string, mode: 'transaction' | 'single') {
+  let result: unknown;
+  try {
+    result = await document.get();
+  } catch (error) {
+    if (isMissingDocument(error)) return null;
+    throw error;
+  }
+  if (isMissingDocument(result)) return null;
   if (!isRecord(result) || result.code || !Object.hasOwn(result, 'data')) {
     throw new Error('ERRAND_PUBLICATION_UNCONFIRMED_READ');
   }
@@ -95,6 +97,10 @@ function readDocument(result: unknown, id: string, mode: 'transaction' | 'single
   }
   if (!isRecord(record) || record._id !== id) throw new Error('ERRAND_PUBLICATION_UNCONFIRMED_READ');
   return record;
+}
+
+function isMissingDocument(value: unknown) {
+  return isRecord(value) && value.code === 'DOCUMENT_NOT_FOUND';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

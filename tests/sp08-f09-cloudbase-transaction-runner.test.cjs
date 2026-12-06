@@ -187,33 +187,52 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
   const original = records.get(collections.originalResults);
   assert.ok(original);
   const gatewayCalls = [];
-  let gatewayDocuments = [];
-  const gatewayService = createCloudBaseErrandPublication({
-    startTransaction: async () => Object.assign(createTransaction(gatewayCalls), {
-      collection(name) {
-        assert.equal(name, collections.originalResults);
-        return {
-          doc(id) {
-            assert.equal(id, original._id);
-            return { get: async () => ({ data: gatewayDocuments }) };
-          },
-        };
+  let gatewayReceipt = { data: [] };
+  let gatewayError;
+  const gatewayCollection = (name) => {
+    assert.equal(name, collections.originalResults);
+    return {
+      doc(id) {
+        assert.equal(id, original._id);
+        return { async get() {
+          if (gatewayError) throw gatewayError;
+          return gatewayReceipt;
+        } };
       },
+    };
+  };
+  const gatewayService = createCloudBaseErrandPublication({
+    collection: gatewayCollection,
+    startTransaction: async () => Object.assign(createTransaction(gatewayCalls), {
+      collection: gatewayCollection,
     }),
   }, collections);
   const gatewayAuthorization = { ...authorization, canPublish: async () => false };
   assert.deepEqual(await gatewayService.publish(command, gatewayAuthorization), {
     kind: 'handled', result: { kind: 'publication-denied' },
   });
-  gatewayDocuments = [original];
+  gatewayReceipt = { data: [original] };
   assert.deepEqual(await gatewayService.publish(command, gatewayAuthorization), {
     kind: 'handled', result: { kind: 'replayed', objectId: command.objectId, requestId: command.requestId },
   });
   for (const invalidDocuments of [[original, original], [{ ...original, _id: 'wrong-id' }]]) {
-    gatewayDocuments = invalidDocuments;
+    gatewayReceipt = { data: invalidDocuments };
     await assert.rejects(gatewayService.publish(command, gatewayAuthorization), /ERRAND_PUBLICATION_UNCONFIRMED_READ/);
   }
-  assert.deepEqual(gatewayCalls, ['commit', 'commit', 'rollback', 'rollback']);
+  const gatewayIdentity = { ...identity, findWechatAccountBindings: findBinding };
+  gatewayReceipt = { code: 'DOCUMENT_NOT_FOUND' };
+  assert.deepEqual(await gatewayService.query(command, gatewayIdentity), { kind: 'unknown', requestId: command.requestId });
+  gatewayError = Object.assign(new Error('missing document'), { code: 'DOCUMENT_NOT_FOUND' });
+  assert.deepEqual(await gatewayService.query(command, gatewayIdentity), { kind: 'unknown', requestId: command.requestId });
+  assert.deepEqual(await gatewayService.publish(command, gatewayAuthorization), {
+    kind: 'handled', result: { kind: 'publication-denied' },
+  });
+  for (const code of ['DATABASE_COLLECTION_NOT_EXIST', 'DATABASE_PERMISSION_DENIED']) {
+    gatewayError = Object.assign(new Error('database read failed'), { code });
+    await assert.rejects(gatewayService.query(command, gatewayIdentity), { code });
+    await assert.rejects(gatewayService.publish(command, gatewayAuthorization), { code });
+  }
+  assert.deepEqual(gatewayCalls, ['commit', 'commit', 'rollback', 'rollback', 'commit', 'rollback', 'rollback']);
 });
 
 test('F09 transaction runner commits one successful callback and returns its value', async () => {

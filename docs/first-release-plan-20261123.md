@@ -205,6 +205,8 @@ F04 本地测试包将既有普通云函数事件入口和 CloudBase 事务适�
 
 本轮云端预检已收尾。用户确认在 `o2o-f09-pg-test` 删除了临时云函数 `f04PgPreflight20261206` 和空集合 `f04_pg_preflight_20261206`。
 
+F04 在事务内外读取原请求时识别单条文档读取的 `DOCUMENT_NOT_FOUND`。首次发布可继续校验发布资格，只读查询保留未知状态。集合不存在、权限拒绝和异常回执继续按读取失败处理。本轮用项目锁定 SDK 的自动测试及隔离 SDK 4.2.1 的网关响应桩验证，未升级项目依赖。完整真机发布前仍需提供服务端微信账号绑定、资格事实、同事务账号控制记录、社区目录及隔离的四个发布集合。 [CloudBase 文档数据库错误码](https://docs.cloudbase.net/http-api/nosql/nosql-restful-api)
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)
