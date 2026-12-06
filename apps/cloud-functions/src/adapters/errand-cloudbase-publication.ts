@@ -85,7 +85,8 @@ function readDocument(result: unknown, id: string, mode: 'transaction' | 'single
     throw new Error('ERRAND_PUBLICATION_UNCONFIRMED_READ');
   }
   let record: unknown = result.data;
-  if (mode === 'single') {
+  // The SDK can return an array for a transactional document read in gateway mode.
+  if (mode === 'single' || Array.isArray(record)) {
     if (!Array.isArray(record) || record.length > 1) throw new Error('ERRAND_PUBLICATION_UNCONFIRMED_READ');
     if (record.length === 0) return null;
     record = record[0];

@@ -183,6 +183,37 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
   } finally {
     requester.request = originalRequest;
   }
+
+  const original = records.get(collections.originalResults);
+  assert.ok(original);
+  const gatewayCalls = [];
+  let gatewayDocuments = [];
+  const gatewayService = createCloudBaseErrandPublication({
+    startTransaction: async () => Object.assign(createTransaction(gatewayCalls), {
+      collection(name) {
+        assert.equal(name, collections.originalResults);
+        return {
+          doc(id) {
+            assert.equal(id, original._id);
+            return { get: async () => ({ data: gatewayDocuments }) };
+          },
+        };
+      },
+    }),
+  }, collections);
+  const gatewayAuthorization = { ...authorization, canPublish: async () => false };
+  assert.deepEqual(await gatewayService.publish(command, gatewayAuthorization), {
+    kind: 'handled', result: { kind: 'publication-denied' },
+  });
+  gatewayDocuments = [original];
+  assert.deepEqual(await gatewayService.publish(command, gatewayAuthorization), {
+    kind: 'handled', result: { kind: 'replayed', objectId: command.objectId, requestId: command.requestId },
+  });
+  for (const invalidDocuments of [[original, original], [{ ...original, _id: 'wrong-id' }]]) {
+    gatewayDocuments = invalidDocuments;
+    await assert.rejects(gatewayService.publish(command, gatewayAuthorization), /ERRAND_PUBLICATION_UNCONFIRMED_READ/);
+  }
+  assert.deepEqual(gatewayCalls, ['commit', 'commit', 'rollback', 'rollback']);
 });
 
 test('F09 transaction runner commits one successful callback and returns its value', async () => {
