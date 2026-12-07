@@ -17,7 +17,7 @@ const pgCollectionName = 'sp09_pg_control_conflict_probe';
 const pgRunId = `sp09_pg_${'b'.repeat(32)}`;
 
 function createDatabase(initial = [], readMissing = () => ({ data: [] }), {
-  expectedCollection = collectionName, conflictAt = 'write-control',
+  expectedCollection = collectionName, conflictAt = 'write-control', loseBusinessCommit = false,
 } = {}) {
   const records = new Map(initial);
   const removed = [];
@@ -81,10 +81,13 @@ function createDatabase(initial = [], readMissing = () => ({ data: [] }), {
           };
         },
         async commit() {
-          if (conflictAt === 'commit' && [...staged.values()].some(record => record.marker === 'witness')) {
+          const witness = [...staged.values()].find(record => record.marker === 'witness');
+          const businessFirst = witness?._id === `${pgRunId}_business-first_witness`;
+          if (conflictAt === 'commit' && witness && !businessFirst) {
             throw Object.assign(new Error('synthetic commit conflict'), { code: 'DATABASE_TRANSACTION_CONFLICT' });
           }
           for (const [id, record] of staged) records.set(id, record);
+          if (businessFirst && loseBusinessCommit) throw new Error('synthetic missing commit receipt');
           this.commited = true;
           return { requestId: 'synthetic-commit' };
         },
@@ -224,17 +227,38 @@ test('SP09 PG entry checks the installed SDK version, environment and token befo
 
   const result = await pg({ mode: 'run', token });
   assert.deepEqual(result, { ok: true, mode: 'run', runId: pgRunId, cleanupPending: true,
-    results: ['revoke', 'rebind'].map(scenario => ({
+    results: [...['revoke', 'rebind'].map(scenario => ({
       scenario, outcome: 'conflict-confirmed', stage: 'commit', witness: 'absent',
-    })) });
-  assert.deepEqual(database.stagedInserts, [`${pgRunId}_revoke_witness`, `${pgRunId}_rebind_witness`]);
+    })), { scenario: 'business-first', outcome: 'business-preserved', stage: 'readback', witness: 'present', revocation: 'observed' }],
+  });
+  assert.deepEqual(database.stagedInserts, [
+    `${pgRunId}_revoke_witness`, `${pgRunId}_rebind_witness`, `${pgRunId}_business-first_witness`,
+  ]);
+  assert.equal(database.records.get(`${pgRunId}_business-first_control`).revision, 3);
+  assert.equal(database.records.get(`${pgRunId}_business-first_witness`).marker, 'witness');
   assert.equal(opened, 1);
   assert.equal((await pg({ mode: 'run', token })).code, 'SP09_PROBE_RECORD_EXISTS');
 
   assert.deepEqual(await cleanPgAccountControlProbe({
     environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
-  }), { runId: pgRunId, deletedCount: 3 });
+  }), { runId: pgRunId, deletedCount: 5 });
   assert.equal(database.records.size, 0);
+});
+
+test('SP09 PG business-first stops before revocation when the business commit receipt is lost', async () => {
+  const database = createDatabase([], () => ({ code: 'DOCUMENT_NOT_FOUND' }), {
+    expectedCollection: pgCollectionName, loseBusinessCommit: true,
+  });
+  const result = await runPgAccountControlProbe({
+    environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
+    probeConflict: probeAccountControlConflict,
+  });
+  assert.deepEqual(result.results.at(-1), {
+    scenario: 'business-first', outcome: 'inconclusive', stage: 'commit-business', witness: 'unknown',
+  });
+  assert.equal(database.records.get(`${pgRunId}_business-first_control`).revision, 2);
+  assert.equal(database.records.get(`${pgRunId}_business-first_witness`).marker, 'witness');
+  assert.deepEqual(database.stagedInserts, [`${pgRunId}_business-first_witness`]);
 });
 
 test('SP09 PG driver rejects classic environment and IDs before opening storage', async () => {
