@@ -124,7 +124,7 @@ test('F04 records the live synthetic publication and preserves product acceptanc
   assert.match(evidence, /`public`、`private`、`result`、`audit` 各 1 条，`control\.revision` 为数字 `1`/);
   assert.match(evidence, /公开记录无取送地址，两个地址字段均保存在私密记录/);
   assert.match(evidence, /正式小程序页面到云端、真实资格与目录、附件和生产验收仍待验证/);
-  assert.match(evidence, /临时函数和五个测试集合待回收/);
+  assert.match(document, /用户确认已在 `o2o-f09-pg-test` 删除临时函数 `f04pgPuglishd242e790` 和五个测试集合 `f04_d242e790_control`、`f04_d242e790_public`、`f04_d242e790_private`、`f04_d242e790_result`、`f04_d242e790_audit`/);
   assert.equal(plan.productAcceptancePassed, false);
 });
 

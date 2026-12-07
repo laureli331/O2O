@@ -207,7 +207,9 @@ F04 本地测试包将既有普通云函数事件入口和 CloudBase 事务适�
 
 F04 在事务内外读取原请求时识别单条文档读取的 `DOCUMENT_NOT_FOUND`。首次发布可继续校验发布资格，只读查询保留未知状态。集合不存在、权限拒绝和异常回执继续按读取失败处理。本轮用项目锁定 SDK 的自动测试及隔离 SDK 4.2.1 的网关响应桩验证，未升级项目依赖。完整真机发布前仍需提供服务端微信账号绑定、资格事实、同事务账号控制记录、社区目录及隔离的四个发布集合。 [CloudBase 文档数据库错误码](https://docs.cloudbase.net/http-api/nosql/nosql-restful-api)
 
-2026-12-07，OPPO 真机在 `o2o-f09-pg-test` 通过临时函数完成一次无附件的合成跑腿发布。首次失败后，确认测试控制记录把 `revision` 和 `eligible` 存成了字符串，分别修正为数字 `0` 和布尔值 `true`，事务内外读取均通过。按原请求 `f04-request-d242e790` 重试一次后，只读查询返回 `succeeded`。用户在控制台核对 `public`、`private`、`result`、`audit` 各 1 条，`control.revision` 为数字 `1`。公开和私密记录 ID 一致，公开记录无取送地址，两个地址字段均保存在私密记录。测试包复用 F04 普通云函数入口和事务适配器，在隔离包使用 CloudBase Node SDK 4.2.1。本轮使用测试账号绑定、资格及目录，正式小程序页面到云端、真实资格与目录、附件和生产验收仍待验证。临时函数和五个测试集合待回收。 [CloudBase PG 文档库](https://docs.cloudbase.net/database/postgresql/pg-doc-usage)
+2026-12-07，OPPO 真机在 `o2o-f09-pg-test` 通过临时函数完成一次无附件的合成跑腿发布。首次失败后，确认测试控制记录把 `revision` 和 `eligible` 存成了字符串，分别修正为数字 `0` 和布尔值 `true`，事务内外读取均通过。按原请求 `f04-request-d242e790` 重试一次后，只读查询返回 `succeeded`。用户在控制台核对 `public`、`private`、`result`、`audit` 各 1 条，`control.revision` 为数字 `1`。公开和私密记录 ID 一致，公开记录无取送地址，两个地址字段均保存在私密记录。测试包复用 F04 普通云函数入口和事务适配器，在隔离包使用 CloudBase Node SDK 4.2.1。本轮使用测试账号绑定、资格及目录，正式小程序页面到云端、真实资格与目录、附件和生产验收仍待验证。 [CloudBase PG 文档库](https://docs.cloudbase.net/database/postgresql/pg-doc-usage)
+
+用户确认已在 `o2o-f09-pg-test` 删除临时函数 `f04pgPuglishd242e790` 和五个测试集合 `f04_d242e790_control`、`f04_d242e790_public`、`f04_d242e790_private`、`f04_d242e790_result`、`f04_d242e790_audit`，本轮合成发布联调已收尾。
 
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
