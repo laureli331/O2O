@@ -58,6 +58,9 @@ function loadRunner() {
 test('F04 CloudBase publication checks write receipts, invocation identity and unknown outcomes', async () => {
   const { createCloudBaseErrandPublication } = loadTypeScriptModule('apps/cloud-functions/src/adapters/errand-cloudbase-publication.ts');
   const { createF04PublicationMain } = loadTypeScriptModule('apps/cloud-functions/src/entrypoints/f04-publication-main.ts');
+  const { createWechatErrandPublicationTransport } = loadTypeScriptModule('packages/wechat-adapter/src/index.ts');
+  const { prepareErrandPublicationAttempt } = loadTypeScriptModule('packages/shared/src/application/errand-publication-client.ts');
+  const { EMPTY_ERRAND_PUBLICATION_DRAFT, reviewErrandPublicationDraft } = loadTypeScriptModule('packages/shared/src/application/errand-publication-form.ts');
   const cloudbaseSdk = require('@cloudbase/node-sdk');
   const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
   const originalRequest = requester.request;
@@ -161,17 +164,51 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
 
     wxContext = { APPID: testAppId, OPENID: 'user' };
     loseCommitReceipt = true;
-    assert.deepEqual(await handle(publishEvent), {
-      status: 'unknown', requestId: 'request',
-    });
+    const invocations = [];
+    const offlineCloud = {
+      async callFunction({ name, config, data }) {
+        assert.equal(name, 'offlineErrandPublication');
+        assert.deepEqual(config, { env: 'offline-f04-publication' });
+        assert.deepEqual(data.command, command);
+        const result = await handle(data);
+        invocations.push({ mode: data.mode, result });
+        return { result };
+      },
+    };
+    const transport = createWechatErrandPublicationTransport(offlineCloud, 'offlineErrandPublication', 'offline-f04-publication');
+    const { startDateTime, endDateTime, community, taskType, title, description, serviceFeeYuan, pickupAddress, deliveryAddress } = command.payload;
+    const [startDate, startTime] = startDateTime.split('T');
+    const [endDate, endTime] = endDateTime.split('T');
+    const review = reviewErrandPublicationDraft({
+      ...EMPTY_ERRAND_PUBLICATION_DRAFT, community, taskType, title, description, serviceFeeYuan,
+      pickupAddress, deliveryAddress, startDate, startTime, endDate, endTime,
+    }, [community]);
+    assert.equal(review.ok, true);
+    const attempt = prepareErrandPublicationAttempt({
+      ...review.value.command, requestId: command.requestId, objectId: command.objectId, operationKey: command.operationKey,
+    }, transport);
+    assert.equal(attempt.ok, true);
+    const success = { status: 'succeeded', objectId: 'demand', requestId: 'request' };
+    assert.deepEqual(await attempt.submit(), success);
+    assert.deepEqual(await attempt.submit(), success);
+    assert.deepEqual(invocations, [
+      { mode: 'publish', result: { status: 'unknown', requestId: 'request' } },
+      { mode: 'query', result: success },
+    ]);
     assert.deepEqual(calls, [
       'database.startTransaction', 'database.getDocument',
       ...Array(4).fill('database.insertDocument'), 'database.commitTransaction',
+      'database.getDocument',
     ]);
     assert.deepEqual([...records.keys()], [collections.originalResults, collections.publicRequests, collections.privateRequests, collections.audit]);
-    assert.equal(Object.hasOwn(records.get(collections.publicRequests), 'deliveryAddress'), false);
-    assert.equal(records.get(collections.privateRequests).deliveryAddress, '幸福社区东门');
-    const success = { status: 'succeeded', objectId: 'demand', requestId: 'request' };
+    const publicRecord = records.get(collections.publicRequests);
+    const privateRecord = records.get(collections.privateRequests);
+    assert.equal(publicRecord.title, command.payload.title);
+    assert.deepEqual(publicRecord.serviceFeeFen, { $numberInt: '1230' });
+    for (const address of ['pickupAddress', 'deliveryAddress']) {
+      assert.equal(Object.hasOwn(publicRecord, address), false);
+      assert.equal(privateRecord[address], command.payload[address]);
+    }
     assert.deepEqual(await handle({ mode: 'query', command }), success);
     assert.equal(calls.at(-1), 'database.getDocument');
     loseCommitReceipt = false;
