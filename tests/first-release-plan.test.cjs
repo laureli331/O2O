@@ -116,6 +116,18 @@ test('F04 attachment acceptance verifies revocation of both new reads and prior 
   assert.match(section, /未调用文件 API 或调整存储权限/);
 });
 
+test('F04 records the live synthetic publication and preserves product acceptance gates', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const evidence = document.split('\n').find((line) => line.startsWith('2026-12-07，OPPO 真机'));
+  assert.ok(evidence);
+  assert.match(evidence, /`o2o-f09-pg-test`[^\n]*`f04-request-d242e790`[^\n]*`succeeded`/);
+  assert.match(evidence, /`public`、`private`、`result`、`audit` 各 1 条，`control\.revision` 为数字 `1`/);
+  assert.match(evidence, /公开记录无取送地址，两个地址字段均保存在私密记录/);
+  assert.match(evidence, /正式小程序页面到云端、真实资格与目录、附件和生产验收仍待验证/);
+  assert.match(evidence, /临时函数和五个测试集合待回收/);
+  assert.equal(plan.productAcceptancePassed, false);
+});
+
 test('F04 transport candidates preserve the client compatibility and live trust gates', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = document.split('#### F04 私密附件的小程序传输候选')[1]
