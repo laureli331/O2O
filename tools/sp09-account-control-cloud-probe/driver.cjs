@@ -114,7 +114,14 @@ function recordIds(runId) {
 }
 
 async function readCommitted(db, id) {
-  const result = await db.collection(COLLECTION).doc(id).get();
+  let result;
+  try {
+    result = await db.collection(COLLECTION).doc(id).get();
+  } catch (error) {
+    if (error?.code === 'DOCUMENT_NOT_FOUND') return null;
+    throw error;
+  }
+  if (result?.code === 'DOCUMENT_NOT_FOUND') return null;
   requireResult(result);
   if (!Array.isArray(result.data) || result.data.length > 1) throw new Error('SP09_PROBE_READ_UNCONFIRMED');
   if (result.data.length === 0) return null;

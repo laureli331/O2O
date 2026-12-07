@@ -11,14 +11,14 @@ const runId = `sp09_${'a'.repeat(32)}`;
 const environmentId = 'cloud1-d2gjahlq39bf141c7';
 const collectionName = 'sp01_probe_20261028';
 
-function createDatabase(initial = []) {
+function createDatabase(initial = [], readMissing = () => ({ data: [] })) {
   const records = new Map(initial);
   const removed = [];
   function collection(name) {
     assert.equal(name, collectionName);
     return {
       doc: id => ({
-        async get() { return { data: records.has(id) ? [records.get(id)] : [] }; },
+        async get() { return records.has(id) ? { data: [records.get(id)] } : readMissing(); },
         async remove() {
           removed.push(id);
           return { deleted: records.delete(id) ? 1 : 0 };
@@ -75,7 +75,7 @@ function createDatabase(initial = []) {
 
 test('SP09 isolated driver closes wrong environment and invalid run ID before database access', async () => {
   const openDatabase = () => assert.fail('out-of-scope environment must not open the database');
-  for (const input of [{ environmentId: 'another-environment', runId }, { environmentId, runId: 'invalid' }]) {
+  for (const input of [{ environmentId: 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a', runId }, { environmentId, runId: 'invalid' }]) {
     await assert.rejects(runIsolatedAccountControlProbe({ ...input, openDatabase, probeConflict: probeAccountControlConflict }), /SP09_PROBE_SCOPE_REJECTED/);
     await assert.rejects(cleanIsolatedAccountControlProbe({ ...input, openDatabase }), /SP09_PROBE_SCOPE_REJECTED/);
   }
@@ -103,6 +103,32 @@ test('SP09 isolated driver stops record cleanup before deletion if any candidate
   await assert.rejects(cleanIsolatedAccountControlProbe({ environmentId, runId, openDatabase: () => database }),
     /SP09_PROBE_CLEANUP_OWNERSHIP_MISMATCH/);
   assert.deepEqual(database.removed, []);
+});
+
+test('SP09 isolated driver handles an explicitly missing document throughout the probe and cleanup', async () => {
+  const missing = { code: 'DOCUMENT_NOT_FOUND' };
+  for (const readMissing of [() => missing, () => { throw Object.assign(new Error('missing fixture'), missing); }]) {
+    const database = createDatabase([], readMissing);
+    const input = { environmentId, runId, openDatabase: () => database, probeConflict: probeAccountControlConflict };
+    const result = await runIsolatedAccountControlProbe(input);
+    assert.deepEqual(result.results.map(({ outcome, witness }) => [outcome, witness]), [
+      ['conflict-confirmed', 'absent'], ['conflict-confirmed', 'absent'],
+    ]);
+    assert.deepEqual(await cleanIsolatedAccountControlProbe(input), { runId, deletedCount: 3 });
+    assert.equal(database.records.size, 0);
+  }
+});
+
+test('SP09 isolated driver stops before writes when a collection is missing or inaccessible', async () => {
+  for (const code of ['DATABASE_COLLECTION_NOT_EXIST', 'DATABASE_PERMISSION_DENIED', 'DATABASE_TIMEOUT']) {
+    const record = { _id: `${runId}_run`, sp09ProbeRun: runId };
+    const database = createDatabase([[record._id, record]], () => ({ code }));
+    const input = { environmentId, runId, openDatabase: () => database, probeConflict: probeAccountControlConflict };
+    await assert.rejects(runIsolatedAccountControlProbe(input), /SP09_PROBE_SDK_RESULT_UNCONFIRMED/);
+    await assert.rejects(cleanIsolatedAccountControlProbe(input), /SP09_PROBE_SDK_RESULT_UNCONFIRMED/);
+    assert.deepEqual(database.removed, []);
+    assert.deepEqual([...database.records.values()], [record]);
+  }
 });
 
 test('SP09 temporary entry checks authorization and runtime before opening the database', async () => {
