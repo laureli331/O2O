@@ -96,6 +96,7 @@ test('SP09 reuses recorded SP01 client identity evidence while retaining the liv
   assert.match(document, /SP01 的查验结果仅作为历史通路证据，当前未复测，SP09 云端事务验收仍待定/);
   assert.match(document, /管理端 API、定时触发器和数据库触发器不经过这套权限控制/);
   assert.match(document, /非 PG 环境原生 wx\.cloud\.callFunction 不经过 OPA/);
+  assert.match(document, /`sp09_pg_609431ec136144e4a60df32cf4d6f808`[^\n]*`zero-updates`，回滚确认，事务外未读到旧业务见证，结论为 `inconclusive`[^\n]*重绑和业务先提交未执行/);
   assert.equal(plan.productAcceptancePassed, false);
 });
 
