@@ -4,18 +4,26 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
 const { probeAccountControlConflict } = require('./helpers/account-control-conflict-probe.cjs');
-const { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe } = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
-const { createProbeEntry, readProbeRuntime } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
+const {
+  cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe, cleanPgAccountControlProbe, runPgAccountControlProbe,
+} = require('../tools/sp09-account-control-cloud-probe/driver.cjs');
+const { createPgProbeEntry, createProbeEntry, readProbeRuntime } = require('../tools/sp09-account-control-cloud-probe/entry.cjs');
 
 const runId = `sp09_${'a'.repeat(32)}`;
 const environmentId = 'cloud1-d2gjahlq39bf141c7';
 const collectionName = 'sp01_probe_20261028';
+const pgEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+const pgCollectionName = 'sp09_pg_control_conflict_probe';
+const pgRunId = `sp09_pg_${'b'.repeat(32)}`;
 
-function createDatabase(initial = [], readMissing = () => ({ data: [] })) {
+function createDatabase(initial = [], readMissing = () => ({ data: [] }), {
+  expectedCollection = collectionName, conflictAt = 'write-control',
+} = {}) {
   const records = new Map(initial);
   const removed = [];
+  const stagedInserts = [];
   function collection(name) {
-    assert.equal(name, collectionName);
+    assert.equal(name, expectedCollection);
     return {
       doc: id => ({
         async get() { return records.has(id) ? { data: [records.get(id)] } : readMissing(); },
@@ -34,6 +42,7 @@ function createDatabase(initial = [], readMissing = () => ({ data: [] })) {
   return {
     records,
     removed,
+    stagedInserts,
     collection,
     async startTransaction() {
       const snapshot = new Map(records);
@@ -42,23 +51,39 @@ function createDatabase(initial = [], readMissing = () => ({ data: [] })) {
         aborted: false,
         commited: false,
         collection(name) {
-          assert.equal(name, collectionName);
-          return { doc: id => ({
-            async get() { return { data: snapshot.get(id) ?? null }; },
-            async update(patch) {
-              const current = snapshot.get(id);
-              if (current?.revision !== records.get(id)?.revision) return { code: 'DATABASE_TRANSACTION_CONFLICT' };
-              if (current === undefined) return { updated: 0 };
-              staged.set(id, { ...current, ...patch });
-              return { updated: 1 };
+          assert.equal(name, expectedCollection);
+          return {
+            async add(record) {
+              assert.equal(expectedCollection, pgCollectionName);
+              assert.equal(records.has(record._id), false);
+              assert.equal(staged.has(record._id), false);
+              stagedInserts.push(record._id);
+              staged.set(record._id, record);
+              return { id: record._id };
             },
-            async set(record) {
-              staged.set(id, { _id: id, ...record });
-              return { updated: 0, upserted: [{ _id: id }] };
-            },
-          }) };
+            doc: id => ({
+              async get() { return { data: snapshot.get(id) ?? null }; },
+              async update(patch) {
+                const current = snapshot.get(id);
+                if (conflictAt === 'write-control' && current?.revision !== records.get(id)?.revision) {
+                  return { code: 'DATABASE_TRANSACTION_CONFLICT' };
+                }
+                if (current === undefined) return { updated: 0 };
+                staged.set(id, { ...current, ...patch });
+                return { updated: 1 };
+              },
+              async set(record) {
+                assert.equal(expectedCollection, collectionName);
+                staged.set(id, { _id: id, ...record });
+                return { updated: 0, upserted: [{ _id: id }] };
+              },
+            }),
+          };
         },
         async commit() {
+          if (conflictAt === 'commit' && [...staged.values()].some(record => record.marker === 'witness')) {
+            throw Object.assign(new Error('synthetic commit conflict'), { code: 'DATABASE_TRANSACTION_CONFLICT' });
+          }
           for (const [id, record] of staged) records.set(id, record);
           this.commited = true;
           return { requestId: 'synthetic-commit' };
@@ -158,6 +183,66 @@ test('SP09 temporary entry checks authorization and runtime before opening the d
   });
   clock = 101;
   assert.deepEqual(await entry({ mode: 'run', token }), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+});
+
+test('SP09 PG entry checks the installed SDK version, environment and token before opening its database', async () => {
+  const token = 'd'.repeat(64);
+  const config = { tokenDigest: createHash('sha256').update(token).digest('hex'), expiresAt: 101, runId: pgRunId };
+  const database = createDatabase([], () => ({ code: 'DOCUMENT_NOT_FOUND' }), {
+    expectedCollection: pgCollectionName, conflictAt: 'commit',
+  });
+  let opened = 0;
+  const entry = (environment, version, configOverride = config) => createPgProbeEntry({
+    config: configOverride, now: () => 100, nodeVersion: 'fixture-node', probeConflict: probeAccountControlConflict,
+    loadSdk(moduleName) {
+      if (moduleName === '@cloudbase/node-sdk/package.json') return { version };
+      assert.equal(moduleName, '@cloudbase/node-sdk');
+      return {
+        version: '3.10.4', getCloudbaseContext: () => ({ SCF_NAMESPACE: environment }),
+        init(options) {
+          assert.deepEqual(options, { env: pgEnvironmentId, endPointMode: 'GATEWAY' });
+          opened++;
+          return { database: () => database };
+        },
+      };
+    },
+  });
+  const pg = entry(pgEnvironmentId, '4.2.1');
+  assert.deepEqual(await pg({ mode: 'inspect', token }), {
+    ok: true, mode: 'inspect', environmentId: pgEnvironmentId, sdkVersion: '4.2.1', nodeVersion: 'fixture-node',
+  });
+  assert.deepEqual(await pg({ mode: 'run', token: 'e'.repeat(64) }), { ok: false, code: 'SP09_PROBE_UNAUTHORIZED' });
+  assert.deepEqual(await entry(environmentId, '4.2.1')({ mode: 'run', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: false, sdkVersionMatches: true,
+  });
+  assert.deepEqual(await entry(pgEnvironmentId, '3.10.4')({ mode: 'run', token }), {
+    ok: false, code: 'SP09_PROBE_RUNTIME_MISMATCH', environmentMatches: true, sdkVersionMatches: false,
+  });
+  assert.equal((await entry(pgEnvironmentId, '4.2.1', { ...config, runId })({ mode: 'run', token })).code,
+    'SP09_PROBE_SCOPE_REJECTED');
+  assert.equal(opened, 0);
+
+  const result = await pg({ mode: 'run', token });
+  assert.deepEqual(result, { ok: true, mode: 'run', runId: pgRunId, cleanupPending: true,
+    results: ['revoke', 'rebind'].map(scenario => ({
+      scenario, outcome: 'conflict-confirmed', stage: 'commit', witness: 'absent',
+    })) });
+  assert.deepEqual(database.stagedInserts, [`${pgRunId}_revoke_witness`, `${pgRunId}_rebind_witness`]);
+  assert.equal(opened, 1);
+  assert.equal((await pg({ mode: 'run', token })).code, 'SP09_PROBE_RECORD_EXISTS');
+
+  assert.deepEqual(await cleanPgAccountControlProbe({
+    environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
+  }), { runId: pgRunId, deletedCount: 3 });
+  assert.equal(database.records.size, 0);
+});
+
+test('SP09 PG driver rejects classic environment and IDs before opening storage', async () => {
+  const openDatabase = () => assert.fail('out-of-scope PG run must not open the database');
+  for (const scope of [{ environmentId, runId: pgRunId }, { environmentId: pgEnvironmentId, runId }]) {
+    await assert.rejects(runPgAccountControlProbe({ ...scope, openDatabase }), /SP09_PROBE_SCOPE_REJECTED/);
+    await assert.rejects(cleanPgAccountControlProbe({ ...scope, openDatabase }), /SP09_PROBE_SCOPE_REJECTED/);
+  }
 });
 
 test('SP09 runtime uses the locked SDK context environment selection', () => {

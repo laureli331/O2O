@@ -1,28 +1,37 @@
 'use strict';
 
-const TARGET_ENVIRONMENT = 'cloud1-d2gjahlq39bf141c7';
-const COLLECTION = 'sp01_probe_20261028';
-const RUN_ID = /^sp09_[a-f0-9]{32}$/;
+const CLASSIC_SCOPE = Object.freeze({
+  environmentId: 'cloud1-d2gjahlq39bf141c7',
+  collection: 'sp01_probe_20261028',
+  runIdPattern: /^sp09_[a-f0-9]{32}$/,
+});
+const PG_SCOPE = Object.freeze({
+  environmentId: 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a',
+  collection: 'sp09_pg_control_conflict_probe',
+  runIdPattern: /^sp09_pg_[a-f0-9]{32}$/,
+});
 const SCENARIOS = ['revoke', 'rebind'];
 
 /** Run one explicitly scoped synthetic probe using an injected database. */
-async function runIsolatedAccountControlProbe({ environmentId, runId, openDatabase, probeConflict }) {
-  requireScope(environmentId, runId);
+async function runProbe(scope, { environmentId, runId, openDatabase, probeConflict }) {
+  requireScope(scope, environmentId, runId);
   const db = openDatabase();
-  const document = (session, id) => session.collection(COLLECTION).doc(id);
+  const document = (session, id) => session.collection(scope.collection).doc(id);
+  const read = id => readCommitted(document(db, id), id);
+  const add = (session, id, data) => insert(session.collection(scope.collection), id, data);
   const owned = (record) => record?.sp09ProbeRun === runId;
   const reservationId = `${runId}_run`;
 
   for (const id of recordIds(runId)) {
-    if (await readCommitted(db, id) !== null) throw new Error('SP09_PROBE_RECORD_EXISTS');
+    if (await read(id) !== null) throw new Error('SP09_PROBE_RECORD_EXISTS');
   }
-  await insert(db, reservationId, { sp09ProbeRun: runId, marker: 'reservation' });
+  await add(db, reservationId, { sp09ProbeRun: runId, marker: 'reservation' });
 
   const results = [];
   for (const scenario of SCENARIOS) {
     const controlId = `${runId}_${scenario}_control`;
     const witnessId = `${runId}_${scenario}_witness`;
-    await insert(db, controlId, { sp09ProbeRun: runId, revision: 1, marker: 'control' });
+    await add(db, controlId, { sp09ProbeRun: runId, revision: 1, marker: 'control' });
     const result = await probeConflict({
       async openWriter() {
         const transaction = await db.startTransaction();
@@ -38,7 +47,12 @@ async function runIsolatedAccountControlProbe({ environmentId, runId, openDataba
             return reply.updated;
           },
           async writeBusinessWitness() {
-            const receipt = await document(transaction, witnessId).set({ sp09ProbeRun: runId, marker: 'witness' });
+            const witness = { sp09ProbeRun: runId, marker: 'witness' };
+            if (scope === PG_SCOPE) {
+              await add(transaction, witnessId, witness);
+              return;
+            }
+            const receipt = await document(transaction, witnessId).set(witness);
             requireResult(receipt);
             if (receipt.updated !== 0 || receipt.upserted?.length !== 1 || receipt.upserted[0]._id !== witnessId) {
               throw new Error('SP09_PROBE_WITNESS_UNCONFIRMED');
@@ -65,11 +79,11 @@ async function runIsolatedAccountControlProbe({ environmentId, runId, openDataba
         const committed = await transaction.commit();
         requireResult(committed);
         if (transaction.commited !== true) return 'unknown';
-        const record = await readCommitted(db, controlId);
+        const record = await read(controlId);
         return owned(record) && record.revision === 2 && record.marker === scenario ? 'confirmed' : 'unknown';
       },
       async readCommittedWitness() {
-        const record = await readCommitted(db, witnessId);
+        const record = await read(witnessId);
         if (record === null) return 'absent';
         return owned(record) && record.marker === 'witness' ? 'present' : 'unknown';
       },
@@ -82,28 +96,29 @@ async function runIsolatedAccountControlProbe({ environmentId, runId, openDataba
 }
 
 /** Run after the invocation path is closed and its final evidence is captured. */
-async function cleanIsolatedAccountControlProbe({ environmentId, runId, openDatabase }) {
-  requireScope(environmentId, runId);
-  const db = openDatabase();
+async function cleanProbe(scope, { environmentId, runId, openDatabase }) {
+  requireScope(scope, environmentId, runId);
+  const collection = openDatabase().collection(scope.collection);
   const ownedIds = [];
   for (const id of recordIds(runId)) {
-    const record = await readCommitted(db, id);
+    const record = await readCommitted(collection.doc(id), id);
     if (record === null) continue;
     if (record.sp09ProbeRun !== runId) throw new Error('SP09_PROBE_CLEANUP_OWNERSHIP_MISMATCH');
     ownedIds.push(id);
   }
   for (const id of ownedIds) {
-    const receipt = await db.collection(COLLECTION).doc(id).remove();
+    const document = collection.doc(id);
+    const receipt = await document.remove();
     requireResult(receipt);
-    if (receipt.deleted !== 1 || await readCommitted(db, id) !== null) {
+    if (receipt.deleted !== 1 || await readCommitted(document, id) !== null) {
       throw new Error('SP09_PROBE_CLEANUP_UNCONFIRMED');
     }
   }
   return { runId, deletedCount: ownedIds.length };
 }
 
-function requireScope(environmentId, runId) {
-  if (environmentId !== TARGET_ENVIRONMENT || typeof runId !== 'string' || !RUN_ID.test(runId)) {
+function requireScope(scope, environmentId, runId) {
+  if (environmentId !== scope.environmentId || typeof runId !== 'string' || !scope.runIdPattern.test(runId)) {
     throw new Error('SP09_PROBE_SCOPE_REJECTED');
   }
 }
@@ -113,10 +128,10 @@ function recordIds(runId) {
   return [...scenarioIds, `${runId}_run`];
 }
 
-async function readCommitted(db, id) {
+async function readCommitted(document, id) {
   let result;
   try {
-    result = await db.collection(COLLECTION).doc(id).get();
+    result = await document.get();
   } catch (error) {
     if (error?.code === 'DOCUMENT_NOT_FOUND') return null;
     throw error;
@@ -130,8 +145,8 @@ async function readCommitted(db, id) {
   return record;
 }
 
-async function insert(db, id, data) {
-  const receipt = await db.collection(COLLECTION).add({ _id: id, ...data });
+async function insert(collection, id, data) {
+  const receipt = await collection.add({ _id: id, ...data });
   requireResult(receipt);
   if (receipt.id !== id) throw new Error('SP09_PROBE_INSERT_UNCONFIRMED');
 }
@@ -145,4 +160,11 @@ function requireResult(value) {
   }
 }
 
-module.exports = { cleanIsolatedAccountControlProbe, runIsolatedAccountControlProbe };
+module.exports = {
+  CLASSIC_ENVIRONMENT: CLASSIC_SCOPE.environmentId,
+  PG_ENVIRONMENT: PG_SCOPE.environmentId,
+  cleanIsolatedAccountControlProbe: options => cleanProbe(CLASSIC_SCOPE, options),
+  runIsolatedAccountControlProbe: options => runProbe(CLASSIC_SCOPE, options),
+  cleanPgAccountControlProbe: options => cleanProbe(PG_SCOPE, options),
+  runPgAccountControlProbe: options => runProbe(PG_SCOPE, options),
+};
