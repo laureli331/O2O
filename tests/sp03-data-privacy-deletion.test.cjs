@@ -90,6 +90,8 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(markdown, /身份二要素核验专项映射（纯服务端 IdCardVerification）/);
   assert.match(markdown, /不进入项目数据库、普通日志、分析报表、草稿、分享/);
   assert.match(markdown, /不是合同 SLA/);
+  assert.match(markdown, /待提交腾讯云工单的文字[\s\S]*?最长保留期和起算点[\s\S]*?按 RequestId 申请删除/);
+  assert.match(markdown, /用合成标记覆盖一致、不一致、超时和异常[\s\S]*?真实证件调用继续关闭/);
 });
 
 test('F12 audit attribution follows the confirmed shared-account boundary', () => {
