@@ -378,6 +378,7 @@ test('SP09 passes calculated age into the existing qualification decision', () =
   });
   assert.deepEqual(check('2010-11-27', '2026-11-26', 'confirmed'), { qualified: false, reason: 'under-minimum-age' });
   assert.deepEqual(check('2010-11-27', '2026-11-27', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+  assert.deepEqual(check('2009-11-27', '2026-11-27', undefined), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
   assert.deepEqual(check('2010-11-27', '2026-11-27', 'confirmed'), { qualified: true });
   assert.deepEqual(check('2008-02-29', '2026-02-28', 'unknown'), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
   assert.deepEqual(check('2008-02-29', '2026-03-01', 'unknown'), { qualified: true });
