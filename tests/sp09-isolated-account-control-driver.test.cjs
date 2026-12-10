@@ -65,8 +65,14 @@ function createDatabase(initial = [], readMissing = () => ({ data: [] }), {
               async get() { return { data: snapshot.get(id) ?? null }; },
               async update(patch) {
                 const current = snapshot.get(id);
-                if (conflictAt === 'write-control' && current?.revision !== records.get(id)?.revision) {
-                  return { code: 'DATABASE_TRANSACTION_CONFLICT' };
+                const committed = records.get(id);
+                if (current?.revision !== committed?.revision) {
+                  if (expectedCollection === pgCollectionName) {
+                    assert.deepEqual(patch, { revision: committed.revision, marker: 'stale-write' });
+                    assert.notEqual(patch.marker, committed.marker);
+                  }
+                  if (conflictAt === 'write-control') return { code: 'DATABASE_TRANSACTION_CONFLICT' };
+                  if (conflictAt === 'zero-updates') return { updated: 0 };
                 }
                 if (current === undefined) return { updated: 0 };
                 staged.set(id, { ...current, ...patch });
@@ -243,6 +249,22 @@ test('SP09 PG entry checks the installed SDK version, environment and token befo
     environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
   }), { runId: pgRunId, deletedCount: 5 });
   assert.equal(database.records.size, 0);
+});
+
+test('SP09 PG keeps a zero update with distinct values inconclusive and stages no business record', async () => {
+  const database = createDatabase([], () => ({ code: 'DOCUMENT_NOT_FOUND' }), {
+    expectedCollection: pgCollectionName, conflictAt: 'zero-updates',
+  });
+  const result = await runPgAccountControlProbe({
+    environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
+    probeConflict: probeAccountControlConflict,
+  });
+  assert.deepEqual(result.results, [{
+    scenario: 'revoke', outcome: 'inconclusive', stage: 'write-control', witness: 'absent',
+    writeResult: 'zero-updates', rollbackConfirmed: true,
+  }]);
+  assert.deepEqual(database.stagedInserts, []);
+  assert.equal(database.records.get(`${pgRunId}_revoke_control`).marker, 'revoke');
 });
 
 test('SP09 PG business-first stops before revocation when the business commit receipt is lost', async () => {

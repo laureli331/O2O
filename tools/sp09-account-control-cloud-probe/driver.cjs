@@ -43,7 +43,10 @@ async function runProbe(scope, { environmentId, runId, openDatabase, probeConfli
             return owned(reply.data) ? reply.data.revision : null;
           },
           async writeControl(revision) {
-            const reply = await document(transaction, controlId).update({ revision });
+            // The competing transaction also advances the revision. Use a distinct
+            // marker in PG so the stale write cannot be a same-value update.
+            const patch = scope === PG_SCOPE ? { revision, marker: 'stale-write' } : { revision };
+            const reply = await document(transaction, controlId).update(patch);
             requireResult(reply);
             return reply.updated;
           },
