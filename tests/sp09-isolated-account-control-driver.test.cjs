@@ -267,6 +267,26 @@ test('SP09 PG keeps a zero update with distinct values inconclusive and stages n
   assert.equal(database.records.get(`${pgRunId}_revoke_control`).marker, 'revoke');
 });
 
+test('SP09 PG reports a committed stale write and stops before running other scenarios', async () => {
+  const database = createDatabase([], () => ({ code: 'DOCUMENT_NOT_FOUND' }), {
+    expectedCollection: pgCollectionName, conflictAt: 'none',
+  });
+  const input = {
+    environmentId: pgEnvironmentId, runId: pgRunId, openDatabase: () => database,
+    probeConflict: probeAccountControlConflict,
+  };
+  const result = await runPgAccountControlProbe(input);
+  assert.deepEqual(result, { runId: pgRunId, cleanupPending: true, results: [{
+    scenario: 'revoke', outcome: 'stale-write-observed', stage: 'commit', witness: 'present',
+  }] });
+  assert.deepEqual([...database.records.keys()], [
+    `${pgRunId}_run`, `${pgRunId}_revoke_control`, `${pgRunId}_revoke_witness`,
+  ]);
+  assert.equal(database.records.get(`${pgRunId}_revoke_control`).marker, 'stale-write');
+  assert.deepEqual(await cleanPgAccountControlProbe(input), { runId: pgRunId, deletedCount: 3 });
+  assert.equal(database.records.size, 0);
+});
+
 test('SP09 PG business-first stops before revocation when the business commit receipt is lost', async () => {
   const database = createDatabase([], () => ({ code: 'DOCUMENT_NOT_FOUND' }), {
     expectedCollection: pgCollectionName, loseBusinessCommit: true,

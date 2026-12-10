@@ -162,6 +162,8 @@ SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其�
 
 2026-12-10，用户在控制台确认本轮集合仅有 `_run` 与 `_revoke_control` 两条记录，控制记录为 `revision: 2`、`marker: "revoke"`，无 `_witness`。本次并发结果仍为 `inconclusive`，临时资源待回收。
 
+后续 PG 复测沿用原探针和验收要求。旧事务写入不同的合成标记，排除同值写入对计数的干扰。零更新继续记为 `inconclusive`。如果事务外读到已提交的旧业务见证，报告 `stale-write-observed` 并停止后续场景。本地模拟验证了这两个分支及按运行 ID 清理。部署复测前需确认仍可用的隔离环境和本轮写入授权。
+
 #### TX01 / BI01 维修与跑腿原请求结果查询
 
 复用 [TX01 和 BI01 合同](sp08-tx-bi-source-mapping-20261111.md)、[共享幂等键派生](../packages/shared/src/contracts/idempotency.ts)及[现有 F09 查询](../packages/shared/src/application/private-address-book-command-query.ts)。F09 可作为服务端按可信范围读取原结果的参考。其载荷校验只适用于地址簿，各业务沿用自身的解析器，并由所属模块确定同键载荷等价与查询授权。
