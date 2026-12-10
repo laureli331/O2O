@@ -1,0 +1,9 @@
+{
+  "appid": "wx2414399d423dfb65",
+  "projectname": "e02-phone-probe",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "cloudfunctionRoot": "cloudfunctions/",
+  "libVersion": "3.18.1",
+  "setting": { "urlCheck": true, "es6": true }
+}

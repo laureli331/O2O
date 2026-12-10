@@ -1,0 +1,5 @@
+<view class="page">
+  <button bindtap="checkAccount" disabled="{{busy}}">检查测试账号</button>
+  <button wx:if="{{ready}}" open-type="getPhoneNumber|agreePrivacyAuthorization" bindgetphonenumber="verifyPhone" disabled="{{busy || finished}}">同意并验证手机号</button>
+  <view selectable="true">{{message}}</view>
+</view>

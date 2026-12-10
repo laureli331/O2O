@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/index"],
+  "window": { "navigationBarTitleText": "手机号验证测试" }
+}

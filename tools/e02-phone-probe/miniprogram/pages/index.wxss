@@ -1,0 +1,2 @@
+.page { padding: 32rpx; overflow-wrap: anywhere; }
+button { margin: 0 0 24rpx; }
