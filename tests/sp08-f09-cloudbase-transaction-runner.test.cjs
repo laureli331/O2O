@@ -70,7 +70,8 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
     /ERRAND_PUBLICATION_INVALID_COLLECTIONS/);
   const service = createCloudBaseErrandPublication(database, collections);
   const identity = { expectedWechatAppId: 'app', readVerifiedWechatIdentity: async () => ({ appId: 'app', openId: 'user' }) };
-  const findBinding = async (principal) => [{ ...principal, accountId: 'account' }];
+  let boundAccountId = 'account';
+  const findBinding = async (principal) => boundAccountId === null ? [] : [{ ...principal, accountId: boundAccountId }];
   const authorization = {
     ...identity,
     findWechatAccountBindingsForWrite: async (_transaction, principal) => findBinding(principal),
@@ -217,7 +218,20 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
     assert.deepEqual(await handle({ ...publishEvent, command: { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } } }), {
       status: 'rejected', requestId: 'request', code: 'errand-attachments-disabled',
     });
+
+    // Keep the WeChat identity and command identical while changing the trusted account binding.
+    const queryEvent = { mode: 'query', command };
+    const storedResult = records.get(collections.originalResults);
+    calls.length = 0;
+    boundAccountId = 'rebound-account';
+    assert.deepEqual(await handle(queryEvent), { status: 'unknown', requestId: command.requestId });
+    assert.deepEqual(calls, ['database.getDocument']);
+    boundAccountId = null;
+    assert.deepEqual(await handle(queryEvent), { status: 'rejected', requestId: command.requestId, code: 'binding-not-found' });
+    assert.deepEqual(calls, ['database.getDocument']);
+    assert.equal(records.get(collections.originalResults), storedResult);
   } finally {
+    boundAccountId = 'account';
     requester.request = originalRequest;
   }
 
