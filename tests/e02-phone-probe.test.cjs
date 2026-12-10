@@ -47,6 +47,9 @@ test('phone exchange requires the test app and the selected account', async () =
   caller = { APPID: 'wx2414399d423dfb65', OPENID: 'test-account' };
   assert.deepEqual(await handle(request), { verified: true });
   assert.deepEqual(exchanges, ['synthetic-code']);
+  allowed = 'disabled';
+  assert.deepEqual(await handle(request), { verified: false });
+  assert.deepEqual(exchanges, ['synthetic-code']);
 });
 
 test('SDK errors and incomplete replies produce only a false result', async () => {
