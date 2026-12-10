@@ -80,6 +80,7 @@
 - 用户转发腾讯云支持答复：当前账号已开通 FaceID，`IdCardVerification` 可按量调用。持居民身份证的 16–17 周岁用户可以按同一接口核验，结果取决于权威库是否有记录及姓名与证件号是否一致。此处记录供应商答复，项目尚无独立的真实证件调用证据。
 - [接口输出](https://cloud.tencent.com/document/product/1007/33188)未提供年龄。项目在姓名与证件号一致后，由服务端按证件号中的出生日期及北京时间计算周岁，复用 `calculateCompletedYears`。接口年龄覆盖范围不替代项目对 16–17 周岁用户参与业务的资格确认。
 - [手机号探针](../tools/e02-phone-probe/README.md)已完成华为拒绝和同意路径，临时手机号换取已停用。真实二要素调用、E03 留存与删除方案、订阅消息及内容检测仍按各自条件验收。
+- 服务端响应适配按[腾讯云二要素接口](https://cloud.tencent.com/document/product/1007/33188)和[腾讯云 Node SDK 方法签名](https://gitee.com/TencentCloud/tencentcloud-sdk-nodejs/blob/master/src/services/faceid/v20180301/faceid_client.ts)验证合成一致、不一致及服务异常分支，复用 shared 年龄计算。此步只实现响应边界，无需引入 SDK 依赖或改造云端入口，SDK 版本、许可和运行时兼容性留待真实接入选型核对。合成测试覆盖失败时不读取出生日期，也不把匹配成功的 17 周岁账号直接放行。
 
 ## 3. 微信平台咨询草稿（未发送）
 

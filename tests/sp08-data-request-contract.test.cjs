@@ -385,6 +385,30 @@ test('SP09 passes calculated age into the existing qualification decision', () =
   assert.deepEqual(check(null, '2026-11-27', 'confirmed'), { qualified: false, reason: 'age-unverified' });
 });
 
+test('E02 maps synthetic Tencent verification responses without exposing supplier details', async () => {
+  const { resolveTencentIdentityVerification } = loadTypeScriptModule(
+    '../../../apps/cloud-functions/src/adapters/tencent-identity-verification.ts',
+  );
+  const { evaluateAccountQualification } = loadTypeScriptModule('index.ts');
+  let birthDateReads = 0;
+  const readBirthDate = () => { birthDateReads += 1; return '2009-12-10'; };
+  const inspect = (request) => resolveTencentIdentityVerification(request, readBirthDate, '2026-12-10');
+  const mismatch = await inspect(async () => ({ Result: '-1', Description: 'synthetic detail' }));
+  assert.deepEqual(mismatch, { state: 'failed' });
+  for (const reply of [{ Result: '-4' }, { Result: '-6' }, { Result: 0 }, { Response: { Result: '0' } }, null]) {
+    assert.deepEqual(await inspect(async () => reply), { state: 'unknown' });
+  }
+  assert.deepEqual(await inspect(async () => { throw new Error('synthetic supplier exception'); }), { state: 'unknown' });
+  assert.equal(birthDateReads, 0);
+
+  const identity = await inspect(async () => ({ Result: '0', RequestId: 'synthetic-request-id' }));
+  assert.deepEqual(identity, { state: 'verified', completedYears: 17 });
+  assert.equal(birthDateReads, 1);
+  assert.deepEqual(evaluateAccountQualification('account-1', {
+    accountId: 'account-1', phoneVerification: 'verified', identity,
+  }), { qualified: false, reason: 'minor-eligibility-not-confirmed' });
+});
+
 test('SP09 applies the confirmed minimum age and requires E02 evidence for 16 and 17', () => {
   const { evaluateAccountQualification } = loadTypeScriptModule('index.ts');
   const facts = { accountId: 'account-1', phoneVerification: 'verified' };
