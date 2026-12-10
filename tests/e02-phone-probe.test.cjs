@@ -7,6 +7,18 @@ const vm = require('node:vm');
 const probe = join(__dirname, '../tools/e02-phone-probe');
 const { createHandler } = require(join(probe, 'cloudfunctions/e02PhoneProbe/handler'));
 
+test('each mini program page includes its platform entry files', () => {
+  const root = join(probe, 'miniprogram');
+  const { pages } = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
+  assert.ok(pages.length > 0);
+  for (const pagePath of pages) {
+    assert.deepEqual(JSON.parse(readFileSync(join(root, `${pagePath}.json`), 'utf8')), {});
+    for (const extension of ['js', 'wxml', 'wxss']) {
+      assert.ok(readFileSync(join(root, `${pagePath}.${extension}`), 'utf8').trim());
+    }
+  }
+});
+
 test('phone exchange requires the test app and the selected account', async () => {
   let caller = { APPID: 'wx2414399d423dfb65', OPENID: 'test-account' };
   let allowed;
