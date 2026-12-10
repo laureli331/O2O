@@ -160,6 +160,8 @@ SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其�
 
 2026-12-08，用户在 `o2o-f09-pg-test` 执行一轮独立 SP09 合成探针，运行 `sp09_pg_609431ec136144e4a60df32cf4d6f808`。`revoke` 在 `write-control` 返回 `zero-updates`，回滚确认，事务外未读到旧业务见证，结论为 `inconclusive`。已提交的撤权与旧事务都将版本写为 `2`，此次回执无法区分旧快照冲突与写入相同值。重绑和业务先提交未执行。控制记录仍待控制台只读复核，临时函数和集合待回收，SP09 云端并发验收仍待完成。 [CloudBase 更新回执](https://docs.cloudbase.net/api-reference/webv3-pg/database#update)
 
+2026-12-10，用户在控制台确认本轮集合仅有 `_run` 与 `_revoke_control` 两条记录，控制记录为 `revision: 2`、`marker: "revoke"`，无 `_witness`。本次并发结果仍为 `inconclusive`，临时资源待回收。
+
 #### TX01 / BI01 维修与跑腿原请求结果查询
 
 复用 [TX01 和 BI01 合同](sp08-tx-bi-source-mapping-20261111.md)、[共享幂等键派生](../packages/shared/src/contracts/idempotency.ts)及[现有 F09 查询](../packages/shared/src/application/private-address-book-command-query.ts)。F09 可作为服务端按可信范围读取原结果的参考。其载荷校验只适用于地址簿，各业务沿用自身的解析器，并由所属模块确定同键载荷等价与查询授权。
