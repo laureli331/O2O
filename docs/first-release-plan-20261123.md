@@ -160,7 +160,9 @@ SP01 真机探针复用 wx-server-sdk 的 getWXContext。CloudBase 官方将其�
 
 2026-12-08，用户在 `o2o-f09-pg-test` 执行一轮独立 SP09 合成探针，运行 `sp09_pg_609431ec136144e4a60df32cf4d6f808`。`revoke` 在 `write-control` 返回 `zero-updates`，回滚确认，事务外未读到旧业务见证，结论为 `inconclusive`。已提交的撤权与旧事务都将版本写为 `2`，此次回执无法区分旧快照冲突与写入相同值。重绑和业务先提交未执行。控制记录仍待控制台只读复核，临时函数和集合待回收，SP09 云端并发验收仍待完成。 [CloudBase 更新回执](https://docs.cloudbase.net/api-reference/webv3-pg/database#update)
 
-2026-12-10，用户在控制台确认本轮集合仅有 `_run` 与 `_revoke_control` 两条记录，控制记录为 `revision: 2`、`marker: "revoke"`，无 `_witness`。本次并发结果仍为 `inconclusive`，临时资源待回收。
+2026-12-10，用户在控制台确认本轮集合仅有 `_run` 与 `_revoke_control` 两条记录，控制记录为 `revision: 2`、`marker: "revoke"`，无 `_witness`。本次并发结果仍为 `inconclusive`。
+
+用户随后确认已在 `o2o-f09-pg-test` 删除临时函数 `sp09PgControlConflictProbe` 和测试集合 `sp09_pg_control_conflict_probe`，集合内两条合成记录一并清除。
 
 后续 PG 复测沿用原探针和验收要求。旧事务写入不同的合成标记，排除同值写入对计数的干扰。零更新继续记为 `inconclusive`。如果事务外读到已提交的旧业务见证，报告 `stale-write-observed` 并停止后续场景。本地模拟验证了这两个分支及按运行 ID 清理。部署复测前需确认仍可用的隔离环境和本轮写入授权。
 

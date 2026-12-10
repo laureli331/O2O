@@ -98,6 +98,7 @@ test('SP09 reuses recorded SP01 client identity evidence while retaining the liv
   assert.match(document, /非 PG 环境原生 wx\.cloud\.callFunction 不经过 OPA/);
   assert.match(document, /`sp09_pg_609431ec136144e4a60df32cf4d6f808`[^\n]*`zero-updates`，回滚确认，事务外未读到旧业务见证，结论为 `inconclusive`[^\n]*重绑和业务先提交未执行/);
   assert.match(document, /2026-12-10[^\n]*`_run` 与 `_revoke_control` 两条记录[^\n]*`revision: 2`、`marker: "revoke"`，无 `_witness`[^\n]*`inconclusive`/);
+  assert.match(document, /用户随后确认已在 `o2o-f09-pg-test` 删除临时函数 `sp09PgControlConflictProbe` 和测试集合 `sp09_pg_control_conflict_probe`，集合内两条合成记录一并清除/);
   assert.equal(plan.productAcceptancePassed, false);
 });
 
