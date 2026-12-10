@@ -72,14 +72,24 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
   const identity = { expectedWechatAppId: 'app', readVerifiedWechatIdentity: async () => ({ appId: 'app', openId: 'user' }) };
   let boundAccountId = 'account';
   const findBinding = async (principal) => boundAccountId === null ? [] : [{ ...principal, accountId: boundAccountId }];
+  let qualificationUnavailable = false;
+  let failedQualificationReads = 0;
+  let controlUpdates = 0;
   const authorization = {
     ...identity,
     findWechatAccountBindingsForWrite: async (_transaction, principal) => findBinding(principal),
-    readAccountQualificationForWrite: async () => ({
-      accountId: 'account', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 },
-    }),
+    readAccountQualificationForWrite: async () => {
+      if (qualificationUnavailable) {
+        failedQualificationReads++;
+        throw new Error('synthetic qualification store unavailable');
+      }
+      return { accountId: 'account', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 18 } };
+    },
     readAccountControl: async () => ({ accountId: 'account', revision: 1 }),
-    updateAccountControlIfCurrent: async () => 1,
+    updateAccountControlIfCurrent: async () => {
+      controlUpdates++;
+      return 1;
+    },
     canPublish: async () => true,
     nowMilliseconds: () => 1000,
   };
@@ -218,6 +228,20 @@ test('F04 CloudBase publication checks write receipts, invocation identity and u
     assert.deepEqual(await handle({ ...publishEvent, command: { ...command, payload: { ...command.payload, attachmentAssetIds: ['asset-1'] } } }), {
       status: 'rejected', requestId: 'request', code: 'errand-attachments-disabled',
     });
+
+    qualificationUnavailable = true;
+    const controlUpdatesBeforeOutage = controlUpdates;
+    calls.length = 0;
+    const newCommand = { ...command, requestId: 'next-request', objectId: 'next-demand', operationKey: 'next-publish' };
+    assert.deepEqual(await handle({ mode: 'publish', command: newCommand }), {
+      status: 'failed', requestId: 'next-request', code: 'publication-unavailable',
+    });
+    assert.deepEqual(calls, ['database.startTransaction', 'database.commitTransaction']);
+    assert.equal(records.size, 4);
+    assert.deepEqual(await handle({ mode: 'query', command }), success);
+    assert.equal(failedQualificationReads, 1);
+    assert.equal(controlUpdates, controlUpdatesBeforeOutage);
+    qualificationUnavailable = false;
 
     // Keep the WeChat identity and command identical while changing the trusted account binding.
     const queryEvent = { mode: 'query', command };
