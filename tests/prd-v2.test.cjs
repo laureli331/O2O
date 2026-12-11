@@ -37,7 +37,7 @@ function validateCurrent(text) {
   terms(modules.get('M02'), ['申请', '选1位', '分阶段', '到期'], 'Repair workflow');
   terms(modules.get('M13'), ['其它', '不强制细分类', '不接许可服务'], 'Other business');
   terms(modules.get('M14'), ['佣金', '月账单', '主动缴佣'], 'Commission scope');
-  terms(modules.get('M15'), ['商家发现', '审核通过', '基础发帖免费'], 'Discovery scope');
+  terms(modules.get('M15'), ['商家发现', '审核通过', '基础主页长期免费', '有效经营版'], 'Discovery scope');
   terms(fields.get('F08'), ['未定', '用户明确延后', '不得用旧'], 'Deferred Banner');
   assert(!text.includes('不停广告计时') && !text.includes('停止推广计时'), 'Old advertising clock is not an approved Banner policy');
   terms(fields.get('F06'), ['无完成上报/收到确认字段'], 'No completion buttons');

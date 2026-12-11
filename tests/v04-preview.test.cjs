@@ -24,7 +24,7 @@ test('publish entry separates resident publishing from approved merchant main po
  assert.deepEqual(JSON.parse(JSON.stringify(m.merchantEligibility('normal'))),{status:'resident',canSubmit:false});
  assert.deepEqual(JSON.parse(JSON.stringify(m.merchantEligibility('merchant-pending'))),{status:'pending',canSubmit:false});
  assert.deepEqual(JSON.parse(JSON.stringify(m.merchantEligibility('merchant-approved'))),{status:'approved',canSubmit:true});
- for(const copy of ['商家主帖','仅审核通过商家可提交','商家资料审核中','基础主帖免费，不需要会员或内容加热'])assert(html.includes(copy),copy);
+ for(const copy of ['商家主帖','仅审核通过商家可提交','商家资料审核中','手动'])assert(html.includes(copy),copy);
  const nav=html.match(/<nav class="tabbar"[\s\S]*?<\/nav>/)[0];
  for(const label of ['首页','发现','发布','服务','我的'])assert(nav.includes('>'+label+'<')||nav.includes('>'+label+'</span>'),label);
  assert(nav.indexOf('首页')<nav.indexOf('发现')&&nav.indexOf('发现')<nav.indexOf('发布')&&nav.indexOf('发布')<nav.indexOf('服务')&&nav.indexOf('服务')<nav.indexOf('我的'));

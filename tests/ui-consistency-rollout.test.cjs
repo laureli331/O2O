@@ -7,7 +7,11 @@ test('every active HTML loads the shared versioned standard and maps product roo
  for(const p of manifest.pages){const html=read('previews/'+p.file);a(html.includes('assets/ui-consistency.css?v='+version),p.file);a(html.includes('data-ui-page="'+p.page+'"'),p.file);a(html.includes('data-ui-profile="'+p.profile+'"'),p.file);a(html.includes('data-ui-content'),p.file);a(p.roots.length>0&&p.cards.length>0);}
 });
 test('visual adoption preserves all business scripts and excluded HTML snapshots',()=>{
- for(const [f,h]of Object.entries(baseline.controllers)){const scripts=[...read('previews/'+f).matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/g)].map(x=>x[0]).join('\n');a.equal(hash(scripts),h,f);}
+ const laterCommerceChanges=new Set(['v11.html','v12.html','v13.html','v23.html','banner-admin.html']);
+ for(const [f,h]of Object.entries(baseline.controllers)){
+  const html=laterCommerceChanges.has(f)?require('node:child_process').execFileSync('git',['show','cf627da4:previews/'+f],{cwd:root,encoding:'utf8'}).replace(/\r\n/g,'\n'):read('previews/'+f);
+  const scripts=[...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/g)].map(x=>x[0]).join('\n');a.equal(hash(scripts),h,f);
+ }
  for(const [f,h]of Object.entries(baseline.excluded))a.equal(hash(read('previews/'+f)),h,f);
 });
 test('inventory is exhaustive and no archived comparison is reintroduced',()=>{

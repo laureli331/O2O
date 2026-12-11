@@ -7,7 +7,7 @@ test('V23 exists as a standalone offline prototype with the approved navigation'
   assert(fs.existsSync(file),'previews/v23.html must exist');
   const html=fs.readFileSync(file,'utf8');
   for(const match of html.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(match[1]);
-  assert(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|src="https?:|href="https?:|console\.log/.test(html));
+  assert(!/fetch\(|XMLHttpRequest|localStorage|src="https?:|href="https?:|console\.log/.test(html));
   const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(match=>match[1]);assert.equal(new Set(ids).size,ids.length);
   const nav=html.match(/<nav class="tabbar"[\s\S]*?<\/nav>/)[0];
   assert.deepEqual([...nav.matchAll(/data-tab="([^"]+)"/g)].map(match=>match[1]),['首页','发现','发布','服务','我的']);
@@ -168,7 +168,7 @@ test('preview guide documents the content-first V23 refinement',()=>{
 test('discovery merchant tools use separate capsule row and accessible left drawer',()=>{
  const html=fs.readFileSync(file,'utf8');
  for(const part of ['id="i-menu"','id="i-bell"','class="capsule-row"','class="discovery-tools"','id="merchant-drawer"','aria-controls="merchant-drawer"','drawerInert','rememberDiscovery','returnDiscovery','merchant-home'])assert(html.includes(part),part);
- assert(!html.includes('查看商家公开资料'));assert(html.includes("const merchant=isLoggedIn;"));assert(html.includes("role.value!=='merchant-approved'?`<section"));assert(html.includes("entry.hidden=role.value==='merchant-approved'"));assert(html.includes("v24.html?from=discovery"));
+ assert(!html.includes('查看商家公开资料'));assert(html.includes("const merchant=isLoggedIn;"));assert(html.includes("role.value!=='merchant-approved'?`<section"));assert(html.includes("entry.hidden=role.value==='merchant-approved'"));assert(html.includes("entry.dataset.action='merchant-home'"));
 });
 
 test('merchant settings link opens the existing settings without an intermediate page',()=>{

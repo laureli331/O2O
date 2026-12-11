@@ -15,7 +15,7 @@ test('current planning exposes first-release merchant discovery without enabling
     assert([prd, plan, design].some(text => text.includes(phrase)), phrase);
   }
   for (const phrase of ['DP58', '商家主体', '代表授权', '内容处理依据', '真实接入结果']) assert(plan.includes(phrase), phrase);
-  assert(prd.includes('基础发帖免费'));
+  assert(prd.includes('基础主页长期免费，写草稿和预览免费'));
   assert(prd.includes('内容加热仍留在第二版酌情评估'));
 });
 
