@@ -13,6 +13,14 @@ export const CURRENT_COMMISSION_POLICY = {
     idle: { rateBasisPoints: 200, capFen: 1000 },
     other: { rateBasisPoints: 200, capFen: null },
   },
+  firstReleaseTrial: {
+    businesses: ['repair', 'errand'],
+    durationDays: 30,
+    startRequires: ['public-trading-open', 'commission-billing-ready'],
+    review: 'manual-before-end',
+    extension: 'manual-approval-and-notice',
+    successor: 'separate-approval-and-notice',
+  },
 } as const;
 
 /** Use the terms locked at confirmation, including for later corrections. */

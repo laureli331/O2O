@@ -56,7 +56,7 @@ function validateCurrent(text) {
     assert(row, business + ' fee row'); assert.equal(row.split('|')[2].trim(), rate + '%', 'Rate ' + business);
     assert.equal(row.split('|')[3].trim(), cap, 'Cap ' + business);
   }
-  terms(commission, ['不每阶段收费封顶', '减少计佣基数另需运营核验批准', '实际出账成功起连续72小时', '争议应缴余额再给72小时', '无争议部分原期限不变', '不直接清零、不强制放弃', '不是只收费30天', '旧交易用锁定快照'], 'Commission contract');
+  terms(commission, ['不每阶段收费封顶', '减少计佣基数另需运营核验批准', '实际出账成功起连续72小时', '争议应缴余额再给72小时', '无争议部分原期限不变', '不直接清零、不强制放弃', '试运营期为30天', '正式开放交易且佣金账单可用时起算', '到期前分别复核', '正式费率、封顶和生效时间另行确认并提前告知', '到期本身不自动涨降费率、续期、停收或免佣', '旧交易用锁定快照'], 'Commission contract');
   const personal = section(text, '### 9.1', '### 9.2');
   terms(personal, ['仅累计本人作为跑腿接单员', '无有效交付异议', '不先扣佣金', '非到账金额', '未知不填0'], 'Personal income');
   terms(family(text, 'N').get('N04'), ['跑腿只在自动结束后通知双方一次', '到期前24小时'], 'Notification exception');
@@ -117,7 +117,8 @@ const mutations = [
   ['merging duplicate stage names', '允许同名', '同名合并', /Fee contract/],
   ['using the schedule as payment start', '实际出账成功起连续72小时', '计划出账时间起连续72小时', /Commission contract/],
   ['automatically reducing commission', '减少计佣基数另需运营核验批准', '双方改价就自动减少计佣基数', /Commission contract/],
-  ['turning review into fee expiry', '不是只收费30天', '只收费30天', /Commission contract/],
+  ['starting the trial before billing is ready', '正式开放交易且佣金账单可用时起算', '正式开放交易时起算', /Commission contract/],
+  ['automatically raising the rate at expiry', '到期本身不自动涨降费率、续期、停收或免佣', '到期自动提高费率', /Commission contract/],
   ['netting commissions from income', '不先扣佣金', '先扣佣金', /Personal income/],
   ['adding an errand pre-expiry notice', '跑腿只在自动结束后通知双方一次', '跑腿到期前后都通知双方', /Notification exception/],
   ['dropping the other module', /^\| M13 \|[^\r\n]+\r?\n/m, '', /M current coverage/],

@@ -235,7 +235,7 @@ test('original monetization decisions and all historical replies remain unchange
 });
 test('retained billing, dispute, arrears and cancellation-credit contracts are unchanged',()=>{
  const b=bundle(),prior=cp.execFileSync('git',['show',b.r.sourceCommit+':docs/prd.md'],{cwd:root,encoding:'utf8'});
- const billing=s=>s.replace(/\r\n/g,'\n').match(/### 8\.3[\s\S]*?(?=### 8\.6)/)[0];
+ const billing=s=>s.replace(/\r\n/g,'\n').match(/### 8\.3[\s\S]*?(?=本人管理账号可独立提出佣金配置)/)[0];
  assert.equal(billing(b.prd),billing(prior));
 });
 test('Banner release approval changes only the prior pending release and preserves the proposal',()=>{

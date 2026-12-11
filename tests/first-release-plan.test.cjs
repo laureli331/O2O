@@ -24,7 +24,7 @@ test('first release references existing cards in an executable dependency order'
 });
 
 test('paid resident commission retains payment and correction before integration', () => {
-  assert.equal(plan.residentCommission, 'existing-rules');
+  assert.equal(plan.residentCommission, 'time-limited-launch-trial');
   const foundation = plan.tasks.find((task) => task.id === 'FR01');
   const billing = plan.tasks.find((task) => task.id === 'FR04');
   const integration = plan.tasks.find((task) => task.id === 'FR06');
@@ -32,6 +32,22 @@ test('paid resident commission retains payment and correction before integration
   assert.deepEqual(billing.sourceCards, ['SP29', 'SP30']);
   assert.ok(integration.dependsOn.includes(billing.id));
   assert.ok(integration.dependsOn.includes('FR05'));
+});
+
+test('the launch commission trial starts with live trading and billing and requires a manual transition', () => {
+  assert.deepEqual(plan.commissionTrial, {
+    policyVersion: '2026-12-11',
+    businesses: ['repair', 'errand'],
+    durationDays: 30,
+    startRequires: ['public-trading-open', 'commission-billing-ready'],
+    review: 'manual-before-end',
+    extension: 'manual-approval-and-notice',
+    successor: 'separate-approval-and-notice',
+  });
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  assert.match(document, /首批正式开放交易且佣金账单可用后才起算/);
+  assert.match(document, /到期前人工复核，正式费率另行确认/);
+  assert.match(document, /到期前明确决定是否延长并公示新截止日/);
 });
 
 test('confirmed phased scope keeps full product acceptance open and documents navigation', () => {

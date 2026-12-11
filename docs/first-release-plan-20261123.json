@@ -9,7 +9,16 @@
   "qualityContract": "docs/v1-quality-acceptance-20261027.json",
   "includedBusinesses": ["repair", "errand"],
   "merchantMode": "free-trial-basic-display",
-  "residentCommission": "existing-rules",
+  "residentCommission": "time-limited-launch-trial",
+  "commissionTrial": {
+    "policyVersion": "2026-12-11",
+    "businesses": ["repair", "errand"],
+    "durationDays": 30,
+    "startRequires": ["public-trading-open", "commission-billing-ready"],
+    "review": "manual-before-end",
+    "extension": "manual-approval-and-notice",
+    "successor": "separate-approval-and-notice"
+  },
   "deferred": ["secondhand", "other-services", "ai", "coupons", "merchant-paid-membership", "banner-production", "advertising", "advanced-analytics"],
   "tasks": [
     {"id": "FR00", "title": "接续与首批验收映射", "sourceCards": ["SP08"], "dependsOn": [], "status": "planned", "executionUnits": [{"id": "FR00-05", "title": "维修、跑腿选人确认命令契约", "sourceCards": ["SP08"], "status": "implemented-local-contract", "commit": "068faa7791530cd6c62219a1d5c2f78b4c4bfd1f", "validation": ["Node 20.19.3/npm 10.8.2: 23 SP08/F09 tests passed", "check:shared passed", "check:boundaries passed", "git diff --check passed"], "logicalWriteSet": ["unique selected transaction and demand/application status versions", "necessary contact/address authorization snapshot", "commission rate/cap snapshot at successful selection", "idempotency result and notification intent/outbox event"], "evidenceGaps": ["physical indexes and platform transaction guarantees", "authenticated actor and object/application authorization", "two-actor concurrent selection and unknown-commit recovery", "authorization revocation and notification delivery recovery"], "releaseGate": "FR01 not released; A3-03 HOLD"}]},

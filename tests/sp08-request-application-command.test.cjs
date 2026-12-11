@@ -25,6 +25,14 @@ function load(relativePath, cache = new Map()) {
 const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
 const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELECTION_BOUNDARY } = load('contracts/request-selection-command.ts');
 const { calculateCommissionFen, CURRENT_COMMISSION_POLICY } = load('contracts/commission-policy.ts');
+
+test('the shared launch commission trial matches the release acceptance plan', () => {
+  const plan = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'first-release-plan-20261123.json'), 'utf8'));
+  assert.deepEqual(plan.commissionTrial, {
+    policyVersion: CURRENT_COMMISSION_POLICY.version,
+    ...CURRENT_COMMISSION_POLICY.firstReleaseTrial,
+  });
+});
 function command(operation, payload, expectedVersion = 4) {
   return { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operation, operationKey: 'k1', expectedVersion, payload };
 }
