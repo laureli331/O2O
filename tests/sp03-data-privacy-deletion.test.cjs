@@ -79,6 +79,7 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.ok(identity.purposes.some((purpose) => purpose.includes('防止本人给本人评价')));
   assert.ok(identity.purposes.some((purpose) => purpose.includes('每自然月免费 AI 次数')));
   assert.match(identity.projectDataRules.rawIdentity, /禁止写入项目数据库.*普通日志/);
+  assert.match(identity.projectDataRules.requestIdPersistence, /默认不持久保存 RequestId.*数据库、日志、分析记录及其备份.*先确认用途、保存期限和访问权限/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
   assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');
@@ -100,6 +101,7 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(markdown, /无可提供的纯服务端接口专项数据处理说明或条款链接/);
   assert.match(markdown, /E03 仍开放。项目侧留存期限未定，真实证件调用继续关闭。/);
   assert.match(markdown, /用合成标记覆盖一致、不一致、超时和异常[\s\S]*?真实证件调用继续关闭/);
+  assert.match(markdown, /模拟撤回、注销和回档[^\n]*合成 `RequestId` 不会随备份恢复出现/);
   const externalEvidence = fs.readFileSync(path.join(path.dirname(markdownPath), 'external-evidence.md'), 'utf8');
   assert.match(externalEvidence, /「智能客服」[^\n]*由 AI 生成[^\n]*仍待人工确认或等效证据/);
 });
