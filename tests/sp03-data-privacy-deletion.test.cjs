@@ -102,6 +102,7 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(markdown, /E03 仍开放。项目侧留存期限未定，真实证件调用继续关闭。/);
   assert.match(markdown, /用合成标记覆盖一致、不一致、超时和异常[\s\S]*?真实证件调用继续关闭/);
   assert.match(markdown, /模拟撤回、注销和回档[^\n]*合成 `RequestId` 不会随备份恢复出现/);
+  assert.match(markdown, /云端合成预检通过[^\n]*`requestIdOmitted` 四项均为 `true`[^\n]*平台日志仍有自己的函数调用编号[^\n]*未验证[^\n]*PostgreSQL 实例回档/);
   const externalEvidence = fs.readFileSync(path.join(path.dirname(markdownPath), 'external-evidence.md'), 'utf8');
   assert.match(externalEvidence, /「智能客服」[^\n]*由 AI 生成[^\n]*仍待人工确认或等效证据/);
 });
