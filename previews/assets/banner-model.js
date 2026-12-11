@@ -23,8 +23,8 @@
   if(!states.includes(status))throw Error('未知演示状态');
   const live=['live','ended','refund-pending','refund-unknown','refunded'].includes(status),start=NOW+(status==='ended'?-30:live?-10:2)*DAY;
   const record={id:id(),merchantId:'DEMO-MERCHANT-QINGHE',days:30,quotedCents:['ready','payment-unknown','scheduled','live','ended','refund-pending','refund-unknown','refunded'].includes(status)?29900:null,pricingVersion:'2026-10-26',materialApproved:!['empty','draft','pending','rejected'].includes(status),paymentStatus:status==='payment-unknown'?'unknown':['scheduled','live','ended','refund-pending','refund-unknown','refunded'].includes(status)?'paid':'unpaid',status,position:0,start,end:start+30*DAY,reservedUntil:NOW+DAY,paid:['scheduled','live','ended','refund-pending','refund-unknown','refunded'].includes(status),actualStart:live?start:null,stopAt:status.startsWith('refund')?NOW:null,refund:null,modified:false,form:{name:'青禾生活馆',title:'把日常，过得更有滋味',description:'社区日用好物与生活用品，欢迎邻里来逛逛。',region:'演示社区',hours:'09:00—20:00',address:'演示街道 18 号（合成）',phone:'000-0000-0000',publicPhone:false,publicAddress:false,image:true}};
-  if(status==='empty'){record.start=null;record.end=null;record.reservedUntil=null;record.form={name:merchant.name,title:'',description:'',region:merchant.region,hours:'',address:'',phone:'',publicPhone:false,publicAddress:false,image:false};}
-  record.form.days=30;record.form.desiredStart=status==='empty'?'':localTime(start);return record;
+  if(status==='empty'){record.days=7;record.start=null;record.end=null;record.reservedUntil=null;record.form={name:merchant.name,title:'',description:'',region:merchant.region,hours:'',address:'',phone:'',publicPhone:false,publicAddress:false,image:false};}
+  record.form.days=record.days;record.form.desiredStart=status==='empty'?'':localTime(start);return record;
  }
  function localTime(t){return new Date((t+8*3600)*1000).toISOString().slice(0,16);}
  function parseStart(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value||''))return null;const t=Date.parse(value+':00+08:00')/1000;return Number.isFinite(t)&&localTime(t)===value?t:null;}

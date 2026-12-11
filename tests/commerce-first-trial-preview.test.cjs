@@ -16,6 +16,9 @@ test('all nine approved trial amounts leave the standard schedule intact', () =>
     [7900, 5900, 3900], [14300, 11000, 7100], [23900, 18600, 11900],
   ]);
   assert.equal(M.price(1, 14), 12900);
+  assert.equal(M.create('empty').form.days, 7);
+  const existing = M.create('live');
+  assert.equal(M.prepareNext(existing).form.days, existing.form.days);
 });
 
 test('the launch trial quote is held through uncertain payment and keeps the original amount', () => {
@@ -59,5 +62,12 @@ test('preview markup quotes before draft submission and only enables discovery s
   assert.match(v23, /基础主页长期免费/);
   assert.match(v23, /免费预览。发布到发现页需开通经营版/);
   assert.match(v23, /if\(!hasMembership\(\)\)\{membership\(true\);return;\}/);
-  assert.match(v23, /付款结果正在核对，草稿已保存。请勿重复付款/);
+  assert.match(v23, /付款还在确认[\s\S]*?草稿已保存[\s\S]*?请勿重复付款/);
+  assert.match(v23, /data-action="membership-open">开通发布/);
+  assert.match(v23, /id="membership-demo-tools"[\s\S]*?<div class="preview-grid">/);
+  assert.doesNotMatch(v23, /id="demo-public"/);
+  const banner = readFileSync(path.join(__dirname, '../previews/assets/banner-preview.js'), 'utf8');
+  assert.match(banner, /填了就会显示在广告详情里；不想公开的留空/);
+  assert.match(banner, /if\(!draft.publicPhone\)draft.phone='';if\(!draft.publicAddress\)draft.address='';/);
+  assert.doesNotMatch(banner, /id="error-summary"|id="public-phone"|id="public-address"/);
 });
