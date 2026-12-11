@@ -24,9 +24,38 @@ function load(relativePath, cache = new Map()) {
 
 const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
 const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELECTION_BOUNDARY } = load('contracts/request-selection-command.ts');
+const { calculateCommissionFen, CURRENT_COMMISSION_POLICY } = load('contracts/commission-policy.ts');
 function command(operation, payload, expectedVersion = 4) {
   return { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operation, operationKey: 'k1', expectedVersion, payload };
 }
+
+test('approved commission rates and caps match the PRD and apply at the fen boundary', () => {
+  const prd = fs.readFileSync(path.join(root, 'docs', 'prd.md'), 'utf8');
+  const labels = { errand: '跑腿', repair: '维修', idle: '闲置', other: '其它' };
+  const { terms } = CURRENT_COMMISSION_POLICY;
+  for (const [business, { rateBasisPoints, capFen }] of Object.entries(terms)) {
+    const cap = capFen === null ? '不封顶' : `每笔交易${capFen / 100}元`;
+    assert.ok(prd.includes(`| ${labels[business]} | ${rateBasisPoints / 100}% | ${cap} |`));
+  }
+
+  assert.equal(calculateCommissionFen(1000, terms.errand), 30);
+  assert.equal(calculateCommissionFen(100_000, terms.repair), 5000);
+  assert.equal(calculateCommissionFen(200_000, terms.other), 4000);
+  assert.equal(calculateCommissionFen(49_974, terms.idle), 999);
+  assert.equal(calculateCommissionFen(49_975, terms.idle), 1000);
+  assert.equal(calculateCommissionFen(50_000, terms.idle), 1000);
+  assert.equal(calculateCommissionFen(300_000, terms.idle), 1000);
+  assert.equal(calculateCommissionFen(0, terms.idle), 0);
+  assert.throws(() => calculateCommissionFen(undefined, terms.idle), RangeError);
+});
+
+test('recalculations use the original locked commission terms across a policy change', () => {
+  const lockedRepair = { rateBasisPoints: 1500, capFen: 3000 };
+  const lockedIdle = { rateBasisPoints: 100, capFen: 2000 };
+  assert.equal(calculateCommissionFen(100_000, lockedRepair), 3000);
+  assert.equal(calculateCommissionFen(300_000, lockedIdle), 2000);
+  assert.equal(calculateCommissionFen(100_000, lockedIdle), 1000);
+});
 
 test('repair application accepts optional estimate and bounded explanation without claiming a formal fee', () => {
   const result = parseRequestApplicationCommand(command('repair.apply', { explanation: '可周末上门', estimatedServiceFeeYuan: '0', acceptedTimeVersion: 2 }));
@@ -152,7 +181,11 @@ test('selection matcher requires active current application, future service wind
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'other' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'invalid' }), false);
   assert.match(REQUEST_SELECTION_BOUNDARY.evidence, /physical indexes/);
-  assert.match(REQUEST_SELECTION_BOUNDARY.commissionLock, /30 CNY per-service cap/);
+  assert.equal(REQUEST_SELECTION_BOUNDARY.commissionPolicyVersion, CURRENT_COMMISSION_POLICY.version);
+  assert.deepEqual(REQUEST_SELECTION_BOUNDARY.commissionTerms, {
+    repair: { rateBasisPoints: 500, capFen: null },
+    errand: { rateBasisPoints: 300, capFen: null },
+  });
 });
 
 test('publication, application and selection share the same demand terms locally', async (context) => {

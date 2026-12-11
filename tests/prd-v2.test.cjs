@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const read = p => new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(path.join(root, p)));
 const records = JSON.parse(read('docs/module-specs/decisions.json'));
 const prd = read('docs/prd.md');
-const monetization = JSON.parse(read('docs/monetization-decisions-20261015.json'));
+const commissionTerms = { '跑腿': [3, '不封顶'], '维修': [5, '不封顶'], '闲置': [2, '每笔交易10元'], '其它': [2, '不封顶'] };
 const archived = read(records.prdConsolidation.archive);
 const normalize = s => s.replaceAll('二手', '闲置').replaceAll('承接者', '接单员').replaceAll('期望完成时间', '服务到期时间').replaceAll('第15.2节', '第12.2节');
 const family = (text, prefix) => {
@@ -51,10 +51,10 @@ function validateCurrent(text) {
   const fees = section(text, '## 7.', '## 8.');
   terms(fees, ['服务费与材料/配件/商品等实际支出分开', '允许同名', '旧版本和待确认不重复加', '99,999.99元', '首份正式费用生效后留72小时', '窗口内改价不重置原截止', '不重开交易、不重锁费率/封顶、不二次封顶'], 'Fee contract');
   const commission = section(text, '## 8.', '## 9.');
-  for (const [business, config] of Object.entries(monetization.commission.currentConfiguration)) {
+  for (const [business, [rate, cap]] of Object.entries(commissionTerms)) {
     const row = commission.split('\n').find(l => l.startsWith('| ' + business + ' |'));
-    assert(row, business + ' fee row'); assert(row.includes((config.rateBasisPoints / 100) + '%'), 'Rate ' + business);
-    assert(row.includes(config.cap.kind === 'none' ? '不封顶' : (config.cap.amountCents / 100) + '元'), 'Cap ' + business);
+    assert(row, business + ' fee row'); assert.equal(row.split('|')[2].trim(), rate + '%', 'Rate ' + business);
+    assert.equal(row.split('|')[3].trim(), cap, 'Cap ' + business);
   }
   terms(commission, ['不每阶段收费封顶', '减少计佣基数另需运营核验批准', '实际出账成功起连续72小时', '争议应缴余额再给72小时', '无争议部分原期限不变', '不直接清零、不强制放弃', '不是只收费30天', '旧交易用锁定快照'], 'Commission contract');
   const personal = section(text, '### 9.1', '### 9.2');
@@ -112,8 +112,8 @@ const mutations = [
   ['extending the initial horizon', '最多720小时', '最多1440小时', /Expiry contract/],
   ['extending each extension', '最多延168小时', '最多延336小时', /Expiry contract/],
   ['reintroducing a completion grace', '已过到期按条件结束，不再额外等72小时', '已过到期还要额外等72小时', /Expiry contract/],
-  ['changing the runner rate', '| 跑腿 | 15% | 不封顶 |', '| 跑腿 | 5% | 不封顶 |', /Rate 跑腿/],
-  ['changing the repair cap', '| 维修 | 15% | 同次服务30元 |', '| 维修 | 15% | 同次服务50元 |', /Cap 维修/],
+  ['changing the runner rate', '| 跑腿 | 3% | 不封顶 |', '| 跑腿 | 5% | 不封顶 |', /Rate 跑腿/],
+  ['changing the repair cap', '| 维修 | 5% | 不封顶 |', '| 维修 | 5% | 同次服务30元 |', /Cap 维修/],
   ['merging duplicate stage names', '允许同名', '同名合并', /Fee contract/],
   ['using the schedule as payment start', '实际出账成功起连续72小时', '计划出账时间起连续72小时', /Commission contract/],
   ['automatically reducing commission', '减少计佣基数另需运营核验批准', '双方改价就自动减少计佣基数', /Commission contract/],

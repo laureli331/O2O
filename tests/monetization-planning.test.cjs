@@ -24,15 +24,15 @@ function validate(b) {
     '维修': {rateBasisPoints:1500,cap:{kind:'fixed',amountCents:3000,unit:'entire-service'}},
     '闲置': {rateBasisPoints:100,cap:{kind:'fixed',amountCents:2000,unit:'single-transaction'}},
     '其它': {rateBasisPoints:1000,trial:true,cap:{kind:'fixed',amountCents:2000,unit:'entire-service'}},
-  },'Current commission and caps');
+  },'October 15 commission and caps');
   assert.equal(r.commission.previousIdleRateBasisPoints,500);
   assert.equal(r.commission.reviewDaysAfterActualActivation,30);
   assert.equal(r.commission.existingLockedSnapshotsRetained,true);
   assert.equal(r.commission.customerFundsCollected,false);
-  assert(b.prd.includes('| 闲置 | 1% | 每笔交易20元 |'),'PRD idle rate');
-  assert(b.plan.includes('闲置1%每笔20'),'Plan idle rate');
-  assert(b.design.includes('闲置1%每笔20元'),'Design idle rate');
-  assert(b.ascii.includes('佣金：1%，单笔最多20元') && b.ascii.includes('闲置：1% / 每笔20元'),'ASCII idle rate');
+  assert(b.prd.includes('| 闲置 | 2% | 每笔交易10元 |'),'PRD idle rate');
+  assert(b.plan.includes('闲置2%每笔封顶10'),'Plan idle rate');
+  assert(b.design.includes('闲置2%每笔封顶10元'),'Design idle rate');
+  assert(b.ascii.includes('佣金：2%，单笔最多10元') && b.ascii.includes('闲置：2% / 每笔10元'),'ASCII idle rate');
   assert.equal(r.bundle.kind,'tools-membership-with-optional-purchases');
   assert.deepEqual(r.bundle.included,['basic-tools','basic-campaign-tools','defined-ai-allowance']);
   assert.equal(r.bundle.nonmemberSinglePurchase,true);
@@ -74,10 +74,10 @@ test('approved monetization scope, current commission, release boundaries and un
 const changes = [
   ['restore obsolete idle rate',b=>b.record.commission.currentConfiguration['闲置'].rateBasisPoints=500,/commission/],
   ['raise repair cap',b=>b.record.commission.currentConfiguration['维修'].cap.amountCents=5000,/commission/],
-  ['stale PRD idle rate',b=>b.prd=b.prd.replace('| 闲置 | 1% |','| 闲置 | 5% |'),/PRD idle rate/],
-  ['stale plan rate',b=>b.plan=b.plan.replace('闲置1%每笔20','闲置5%每笔20'),/Plan idle rate/],
-  ['stale design rate',b=>b.design=b.design.replace('闲置1%每笔20元','闲置5%每笔20元'),/Design idle rate/],
-  ['stale ASCII rate',b=>b.ascii=b.ascii.replace('佣金：1%，单笔最多20元','佣金：5%，单笔最多20元'),/ASCII idle rate/],
+  ['stale PRD idle rate',b=>b.prd=b.prd.replace('| 闲置 | 2% |','| 闲置 | 5% |'),/PRD idle rate/],
+  ['stale plan rate',b=>b.plan=b.plan.replaceAll('闲置2%每笔封顶10','闲置5%每笔20'),/Plan idle rate/],
+  ['stale design rate',b=>b.design=b.design.replaceAll('闲置2%每笔封顶10元','闲置5%每笔20元'),/Design idle rate/],
+  ['stale ASCII rate',b=>b.ascii=b.ascii.replace('佣金：2%，单笔最多10元','佣金：5%，单笔最多20元'),/ASCII idle rate/],
   ['fabricated membership price',b=>b.record.bundle.membershipPriceCents=990,/Pending/],
   ['fabricated AI allowance',b=>b.record.bundle.aiAllowance=100,/Pending/],
   ['charge twice for included tools',b=>b.record.bundle.includedEntitlementsChargedAgain=true,/Expected values/],

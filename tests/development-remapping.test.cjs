@@ -30,7 +30,7 @@ const mutations=[
  ['changing approved expected result',b=>b.plan=b.plan.replace('仅受影响平台故障暂停自动结束与主计佣','全部交易永久暂停自动结束与主计佣'),/Exact acceptance BX14/],
  ['manual completion returns',b=>b.plan=b.plan.replace('四类服务到期、有效交付异议/解除与双方取消：只在严格过有效到期/保护且无阻断时自动结束','接单员上报完成后客户确认完成'),/Automatic close/],
  ['six rating roles return',b=>b.plan=b.plan.replace('四业务八组被评角色汇总','六组被评角色汇总'),/Rating roles/],
- ['repair commission cap changes',b=>b.plan=b.plan.replace('维修15%整次30','维修15%整次50'),/Commission snapshot/],
+ ['repair commission cap changes',b=>b.plan=b.plan.replaceAll('维修5%不封顶','维修5%整次50'),/Commission snapshot/],
  ['deferred advertising is a production prerequisite',b=>{b.plan=b.plan.replace('| DP36 | G |', '| DP36 | G |');const r=rows(b.plan,'DP').get('DP36');b.plan=b.plan.replace(r[3],'DP02、DP03、DP29、DP48、DP56、DP30');b.meta.tasks.DP36.dependencies.push('DP30');},/Active dependency on deferred Banner/],
  ['task graph cycle',b=>{const r=rows(b.plan,'DP').get('DP51');b.plan=b.plan.replace(r[3]+' | '+r[4],r[3]+'、DP23 | '+r[4]);b.meta.tasks.DP51.dependencies.push('DP23');},/Dependency cycle/],
  ['billing prerequisite omitted',b=>{const r=rows(b.plan,'DP').get('DP36');b.plan=b.plan.replace(r[3]+' | '+r[4],r[3].replace('、DP56','')+' | '+r[4]);b.meta.tasks.DP36.dependencies=b.meta.tasks.DP36.dependencies.filter(t=>t!=='DP56');},/Required prerequisite DP36 DP56/],

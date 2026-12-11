@@ -66,7 +66,7 @@ test('FR00 maps first-release contracts to code, remaining evidence, and a gated
   assert.match(document, /#### FR00-03 跑腿需求发布契约增量/);
   assert.match(document, /本地 shared 契约 `errand\.publish`/);
   assert.match(document, /不代表SP08产品验收或FR01放行/);
-  assert.ok(document.includes('维修15%同次封顶30元、跑腿15%不封顶'));
+  assert.ok(document.includes('维修5%不封顶、跑腿3%不封顶'));
   assert.ok(document.includes('D03–D08候选不作全局前置'));
 });
 

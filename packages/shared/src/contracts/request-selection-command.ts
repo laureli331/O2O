@@ -1,5 +1,6 @@
 import { parseCommandEnvelope, type CommandEnvelope } from './command';
 import { parseErrandServiceFee } from './errand-service-fee';
+import { CURRENT_COMMISSION_POLICY } from './commission-policy';
 
 export interface RequestSelectionPayload {
   readonly applicationId: string;
@@ -90,5 +91,10 @@ export const REQUEST_SELECTION_BOUNDARY = {
   concurrency: 'unique constraint or conditional transaction allows one selected application per demand; parse/match functions do not establish this guarantee',
   unknownCommit: 'query by idempotency key and authoritative demand/transaction state before retry; never report failure or success from timeout alone',
   evidence: 'logical contract only; physical indexes/transaction limits, two-actor concurrency, authorization revocation, notification recovery, and unknown-commit recovery require SP18 platform evidence',
-  commissionLock: 'repair locks 15% and 30 CNY per-service cap on successful publisher selection; errand locks 15% uncapped on successful selection; no commission billing workflow is implemented here',
+  commissionLock: 'lock the trusted commission configuration version, rate, and cap on successful publisher selection',
+  commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version,
+  commissionTerms: {
+    repair: CURRENT_COMMISSION_POLICY.terms.repair,
+    errand: CURRENT_COMMISSION_POLICY.terms.errand,
+  },
 } as const;
