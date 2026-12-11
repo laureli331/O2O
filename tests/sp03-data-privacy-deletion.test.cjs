@@ -91,7 +91,8 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(markdown, /不进入项目数据库、普通日志、分析报表、草稿、分享/);
   assert.match(markdown, /不是合同 SLA/);
   assert.match(markdown, /腾讯云工单咨询内容[\s\S]*?最长保留期和起算点[\s\S]*?按 RequestId 申请删除/);
-  assert.match(markdown, /工单编号 `\d{12}`，并转发[\s\S]*?尚未独立核验/);
+  assert.match(markdown, /工单编号 `\d{12}`[^\n]*截图显示「已建单」[^\n]*「腾讯云工程师小助手」/);
+  assert.match(markdown, /截图未说明答复是否经产品工程师人工复核，条款适用范围仍待书面确认/);
   assert.match(markdown, /按单笔 RequestId 删除[^\n]*最长处理时限[^\n]*仍待确认/);
   assert.match(markdown, /E03 仍开放。项目侧留存期限未定，真实证件调用继续关闭。/);
   assert.match(markdown, /用合成标记覆盖一致、不一致、超时和异常[\s\S]*?真实证件调用继续关闭/);
