@@ -114,7 +114,8 @@ E03 仍开放。项目侧留存期限未定，真实证件调用继续关闭。�
 
 - 本地预检复用腾讯云响应适配器和 SP09 资格入口。合成成功响应含供应商 `RequestId`，适配后的资格记录经 JSON 往返不含该值。旧副本仍保留历史有效状态，资格入口读取当前已撤销状态时拒绝资格，读取不到当前账号绑定时拒绝身份。这个结果依赖恢复副本与当前资格及账号绑定来源隔离，尚未验证实际恢复流程会保留该隔离。
 - `o2o-f09-pg-test` 控制台显示 PostgreSQL 微型规格暂不提供备份能力。实际实例恢复仍按 QS09/SP35 验收。参见 [CloudBase 数据库回档](https://docs.cloudbase.net/database/backup)。
-- 云端合成预检通过。临时普通云函数 `e03QualificationProbe`（Node.js 20.19、CloudBase Node SDK 4.2.1）复用本地资格校验和腾讯云响应适配器，在独立集合 `e03_qualification_probe` 写入并读回 `snapshot`、`revoked`、`unbound`，三条记录在控制台可见。函数回执 `active`、`revoked`、`unbound`、`requestIdOmitted` 四项均为 `true`。本次函数返回和测试面板日志未出现合成供应商 RequestId，平台日志仍有自己的函数调用编号。探针使用合成绑定和资格记录，未调用真实证件接口，也未验证正式小程序链路、日志平台全量记录或 PostgreSQL 实例回档。临时函数和集合待经授权清理。
+- 云端合成预检通过。临时普通云函数 `e03QualificationProbe`（Node.js 20.19、CloudBase Node SDK 4.2.1）复用本地资格校验和腾讯云响应适配器，在独立集合 `e03_qualification_probe` 写入并读回 `snapshot`、`revoked`、`unbound`，三条记录在控制台可见。函数回执 `active`、`revoked`、`unbound`、`requestIdOmitted` 四项均为 `true`。本次函数返回和测试面板日志未出现合成供应商 RequestId，平台日志仍有自己的函数调用编号。探针使用合成绑定和资格记录，未调用真实证件接口，也未验证正式小程序链路、日志平台全量记录或 PostgreSQL 实例回档。
+- 用户确认清理后，依次删除 `o2o-f09-pg-test` 中的临时云函数 `e03QualificationProbe` 和集合 `e03_qualification_probe`（含三条合成记录），并在函数列表和集合管理各自回查，确认目标资源均已移除。
 
 ## 4. 横切数据与供应商
 
