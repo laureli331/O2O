@@ -111,6 +111,44 @@ test('SP09 resolves verified identity before reading the current qualification f
   assert.equal(calls.filter(value => Array.isArray(value) && value[0] === 'qualification').length, 2);
 });
 
+test('E03 isolated synthetic restore preserves current revocation and omits the supplier request ID', async () => {
+  const { resolveQualifiedAccount } = loadTypeScriptModule('index.ts');
+  const { resolveTencentIdentityVerification } = loadTypeScriptModule(
+    '../../../apps/cloud-functions/src/adapters/tencent-identity-verification.ts',
+  );
+  const accountId = 'e03-synthetic-account';
+  const principal = { appId: 'e03-synthetic-app', openId: 'e03-synthetic-user' };
+  const supplierRequestId = 'e03-synthetic-supplier-request';
+  const identity = await resolveTencentIdentityVerification(
+    async () => ({ Result: '0', RequestId: supplierRequestId }),
+    () => '2000-01-01',
+    '2026-12-11',
+  );
+  let currentFacts = { accountId, phoneVerification: 'verified', identity };
+  let currentBindings = [{ ...principal, accountId }];
+  const ports = {
+    expectedWechatAppId: principal.appId,
+    readVerifiedWechatIdentity: async () => principal,
+    findWechatAccountBindings: async () => currentBindings,
+    readAccountQualificationFacts: async () => currentFacts,
+  };
+
+  assert.deepEqual(await resolveQualifiedAccount(ports), { kind: 'qualified', accountId });
+  const snapshot = JSON.stringify(currentFacts);
+  assert.equal(snapshot.includes(supplierRequestId), false);
+  const isolatedRestore = JSON.parse(snapshot);
+  assert.deepEqual(isolatedRestore, currentFacts);
+
+  currentFacts = { ...currentFacts, identity: { state: 'expired' } };
+  assert.deepEqual(await resolveQualifiedAccount(ports), {
+    kind: 'qualification-denied', reason: 'identity-verification-required',
+  });
+  currentBindings = [];
+  const cancelled = await resolveQualifiedAccount(ports);
+  assert.equal(cancelled.kind, 'identity-denied');
+  assert.equal(isolatedRestore.identity.state, 'verified');
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
