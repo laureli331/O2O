@@ -149,6 +149,39 @@ test('E03 isolated synthetic restore preserves current revocation and omits the 
   assert.equal(isolatedRestore.identity.state, 'verified');
 });
 
+test('E03 cloud probe restricts writes to authorized runs and verifies synthetic records after readback', async () => {
+  const { outputFiles: [bundle] } = require('esbuild').buildSync({
+    entryPoints: [path.join(root, 'tools/e03-qualification-cloud-probe/index.ts')],
+    platform: 'node', format: 'cjs', bundle: true, write: false,
+  });
+  const probeModule = { exports: {} };
+  new Function('require', 'module', 'exports', bundle.text)(require, probeModule, probeModule.exports);
+  const { createProbe, environmentId } = probeModule.exports;
+  const token = 'a'.repeat(64);
+  const digest = createHash('sha256').update(token).digest('hex');
+  const rows = new Map();
+  const openCollection = () => ({
+    add: async (row) => {
+      assert.equal(rows.has(row._id), false);
+      rows.set(row._id, structuredClone(row));
+      return { id: row._id };
+    },
+    doc: (id) => ({ get: async () => ({ data: [structuredClone(rows.get(id))] }) }),
+  });
+  assert.deepEqual(await createProbe('other-environment', digest, openCollection)({ token }), {
+    ok: false, code: 'wrong-environment',
+  });
+  const probe = createProbe(environmentId, digest, openCollection);
+  assert.deepEqual(await probe({ token: 'b'.repeat(64) }), { ok: false, code: 'unauthorized' });
+  assert.equal(rows.size, 0);
+  assert.deepEqual(await probe({ token }), {
+    ok: true, checks: { active: true, revoked: true, unbound: true, requestIdOmitted: true },
+  });
+  assert.deepEqual([...rows.keys()], ['snapshot', 'revoked', 'unbound']);
+  assert.deepEqual(await probe({ token }), { ok: false, code: 'probe-unconfirmed', stage: 'persist' });
+  assert.equal(rows.size, 3);
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
