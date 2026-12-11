@@ -95,7 +95,8 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(markdown, /截图未说明答复是否经产品工程师人工复核，条款适用范围仍待书面确认/);
   assert.match(markdown, /按单笔 RequestId 删除[^\n]*最长处理时限[^\n]*仍待确认/);
   assert.match(markdown, /业务日志字段为请求时间、请求 `RequestId`、调用账号信息、接口名称、计费类型、返回码和用量/);
-  assert.match(markdown, /不支持申请删除，由系统自动删除。后续答复未给出自动删除的最长期限和起算点/);
+  assert.match(markdown, /上述业务日志[^\n]*不支持申请删除，由系统自动删除[^\n]*最长保留一年，自每笔请求发起时起算/);
+  assert.match(markdown, /仍未说明这组日志与前述脱敏排障日志、对账记录是否重叠/);
   assert.match(markdown, /无可提供的纯服务端接口专项数据处理说明或条款链接/);
   assert.match(markdown, /E03 仍开放。项目侧留存期限未定，真实证件调用继续关闭。/);
   assert.match(markdown, /用合成标记覆盖一致、不一致、超时和异常[\s\S]*?真实证件调用继续关闭/);
