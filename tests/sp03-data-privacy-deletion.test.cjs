@@ -99,7 +99,9 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.equal(withdrawal.postUnbindingQuery.retentionStartsAt, 'confirmed-cleanup-completion');
   assert.match(prd, /解绑后凭原操作编号[^\n]*自清理确认完成起保留 7 个自然日|解绑后凭原操作编号[^\n]*从清理确认完成起保留 7 个自然日/);
   assert.match(markdown, /五个集合拟设 \*\*无权限（ADMINONLY）\*\*，客户端直接读写均须拒绝/);
-  assert.match(markdown, /`e03_ix_bind_probe` 和 `e03_ix_receipt_probe`[^\n]*`e03_bind_pair_unique` 拒绝[^\n]*返回六项通过[^\n]*非管理员小程序客户端直读／直写[^\n]*尚未验证/);
+  assert.match(markdown, /`e03_ix_bind_probe` 和 `e03_ix_receipt_probe`[^\n]*`e03_bind_pair_unique` 拒绝[^\n]*返回六项通过/);
+  assert.match(markdown, /非管理员测试账号[^\n]*`e03_ix_bind_probe` 和 `e03_ix_receipt_probe` 各直读[^\n]*各尝试新增[^\n]*四次操作均被拒绝[^\n]*`-502003`[^\n]*绑定集合仍为 1 条、回执集合仍为 2 条/);
+  assert.match(markdown, /真实解绑入口、实际到期删除及生产恢复流程仍待验证/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
   assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');
