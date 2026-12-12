@@ -168,7 +168,9 @@ test('preview guide documents the content-first V23 refinement',()=>{
 test('discovery merchant tools use separate capsule row and accessible left drawer',()=>{
  const html=fs.readFileSync(file,'utf8');
  for(const part of ['id="i-menu"','id="i-bell"','class="capsule-row"','class="discovery-tools"','id="merchant-drawer"','aria-controls="merchant-drawer"','drawerInert','rememberDiscovery','returnDiscovery','merchant-home'])assert(html.includes(part),part);
- assert(!html.includes('查看商家公开资料'));assert(html.includes("const merchant=isLoggedIn;"));assert(html.includes("role.value!=='merchant-approved'?`<section"));assert(html.includes("entry.hidden=role.value==='merchant-approved'"));assert(html.includes("entry.dataset.action='merchant-home'"));
+ assert(!html.includes('查看商家公开资料'));assert(html.includes("const merchant=isLoggedIn;"));
+ assert.match(html, /joined\?stats\.subscriptions:0/);assert.match(html, /joined\?stats\.favorites:0/);assert.match(html, /joined\?stats\.posts:0/);
+ assert.match(html, /function drawerEmpty[\s\S]*?前往入驻/);assert.doesNotMatch(html, /entry\.dataset\.action='merchant-home'/);
 });
 
 test('merchant settings link opens the existing settings without an intermediate page',()=>{

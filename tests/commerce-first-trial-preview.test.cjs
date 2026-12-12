@@ -60,7 +60,7 @@ test('an unpaid expiry releases the offer and only a confirmed full service fail
 test('preview markup quotes before draft submission and only enables discovery submission for active members', () => {
   const v23 = readFileSync(path.join(__dirname, '../previews/v23.html'), 'utf8');
   assert.match(v23, /基础主页长期免费/);
-  assert.match(v23, /免费预览。发布到发现页需开通经营版/);
+  assert.match(v23, /草稿、预览免费。发布到发现页需经营版/);
   assert.match(v23, /if\(!hasMembership\(\)\)\{membership\(true\);return;\}/);
   assert.match(v23, /付款还在确认[\s\S]*?草稿已保存[\s\S]*?请勿重复付款/);
   assert.match(v23, /data-action="membership-open">开通发布/);
