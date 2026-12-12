@@ -71,3 +71,13 @@ test('preview markup quotes before draft submission and only enables discovery s
   assert.match(banner, /if\(!draft.publicPhone\)draft.phone='';if\(!draft.publicAddress\)draft.address='';/);
   assert.doesNotMatch(banner, /id="error-summary"|id="public-phone"|id="public-address"/);
 });
+
+test('Banner subpages retain entry context, order period and local cover fallback', () => {
+  const script = readFileSync(path.join(__dirname, '../previews/assets/banner-preview.js'), 'utf8');
+  assert.match(script, /if\(p==='next'\)q\.set\('period','next'\)/);
+  assert.match(script, /page==='12'&&sourcePage==='13'\?'13':'11'/);
+  assert.match(script, /merchantSource\?'v23\.html\?entry=return-ad'/);
+  assert.match(script, /localImages\.get\(form\.localImageId\)\|\|savedCover\(form\.localImageId\)/);
+  assert.match(script, /sessionStorage\.setItem\('o2o-banner-cover:'\+token,thumb\)/);
+  assert.match(script, /if\(a==='schedule-accept'\)\{M\.acceptSchedule\(s,pool,canFirst\(s\)\)/);
+});

@@ -186,6 +186,9 @@ test('merchant child screens use a left back button and unwind to the correct en
  assert.match(html,/setHead\(empty\[0\],'',headBack\('back-merchant-drawer'/);
  assert.match(html,/if\(action==='back-membership'\)\{if\(business.fromPreview\)renderPreview\(\);else merchantHome\(\)/);
  assert.match(html,/if\(action==='back-post-editor'\)\{saveMerchantDraft\(\)/);
+ assert.match(html,/location\.href='v11\.html\?merchant=discovery'/);
+ assert.match(html,/if\(noticesBack==='drawer'\)restoreMerchantDrawer\(\)/);
+ assert.match(html,/entry'\)==='return-ad'[\s\S]*?openDrawer\(menu\)/);
 });
 
 test('discovery tools share the centered content navigation row with quiet icons',()=>{
