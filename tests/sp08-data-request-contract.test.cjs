@@ -323,6 +323,50 @@ test('E03 cleanup and accepting work share write control for both commit orders'
   }
 });
 
+test('E03 uses the CloudBase transaction runner without retrying an unconfirmed commit', async () => {
+  const { runAccountIdentityCleanup } = loadTypeScriptModule('index.ts');
+  const { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } =
+    loadTypeScriptModule('../../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts');
+  const cleanup = { accountId: 'e03-account', operationId: 'e03-operation', kind: 'complete-account-closure' };
+
+  for (const terminal of ['confirmed', 'unknown', 'mutation-failed']) {
+    const calls = [];
+    const transaction = {
+      commited: false,
+      aborted: false,
+      getTransactionId: () => 'e03-transaction',
+      async commit() {
+        calls.push('commit');
+        this.commited = terminal === 'confirmed';
+        return {};
+      },
+      async rollback() {
+        calls.push('rollback');
+        this.aborted = true;
+        return {};
+      },
+    };
+    const runAtomic = createCloudBasePrivateAddressBookTransactionRunner({
+      async startTransaction() { calls.push('start'); return transaction; },
+    });
+    const run = runAccountIdentityCleanup(cleanup, {
+      runAtomic,
+      async claimCleanup(tx) { assert.equal(tx, transaction); calls.push('claim'); return 'claimed'; },
+      async readAccountControl(tx) { assert.equal(tx, transaction); return { accountId: cleanup.accountId, revision: 0 }; },
+      async updateAccountControlIfCurrent(tx) { assert.equal(tx, transaction); calls.push('control'); return 1; },
+      async applyCleanup(tx) { assert.equal(tx, transaction); calls.push('cleanup'); return terminal !== 'mutation-failed'; },
+    });
+    if (terminal === 'confirmed') {
+      assert.equal(await run, 'completed');
+    } else if (terminal === 'unknown') {
+      await assert.rejects(run, { code: CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN });
+    } else {
+      await assert.rejects(run, /ACCOUNT_IDENTITY_CLEANUP_UNCONFIRMED/);
+    }
+    assert.deepEqual(calls, ['start', 'claim', 'control', 'cleanup', terminal === 'mutation-failed' ? 'rollback' : 'commit']);
+  }
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
