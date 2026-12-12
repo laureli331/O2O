@@ -250,6 +250,79 @@ test('E03 primary cleanup shares account write control and reports completion on
   assert.equal(stored.qualified, false);
 });
 
+test('E03 cleanup and accepting work share write control for both commit orders', async () => {
+  const { runAccountIdentityCleanup, runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const accountId = 'e03-internal-account';
+  const principal = { appId: 'e03-app', openId: 'e03-user' };
+  const cleanup = { accountId, kind: 'withdraw-identity-consent', operationId: 'e03-withdraw' };
+  const application = { protocolVersion: 1, requestId: 'apply', objectId: 'repair', operation: 'repair.apply',
+    operationKey: 'apply-key', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+
+  for (const firstCommit of ['cleanup', 'application']) {
+    let stored = { revision: 1, active: true, cleanupCompleted: false, applications: [] };
+    const ports = {
+      async runAtomic(work) {
+        const transaction = structuredClone(stored);
+        const observedRevision = transaction.revision;
+        const result = await work(transaction);
+        if (transaction.revision !== observedRevision) {
+          if (stored.revision !== observedRevision) throw new Error('synthetic revision conflict');
+          stored = transaction;
+        }
+        return result;
+      },
+      readAccountControl: async (transaction) => ({ accountId, revision: transaction.revision }),
+      async updateAccountControlIfCurrent(transaction, id, expected, next) {
+        assert.equal(id, accountId);
+        assert.equal(transaction.revision, expected);
+        transaction.revision = next;
+        return 1;
+      },
+      claimCleanup: async (transaction) => transaction.cleanupCompleted ? 'already-completed' : 'claimed',
+      expectedWechatAppId: principal.appId,
+      readVerifiedWechatIdentity: async () => principal,
+      findWechatAccountBindingsForWrite: async () => [{ ...principal, accountId }],
+      readAccountQualificationForWrite: async (transaction) => ({ accountId, phoneVerification: 'verified',
+        identity: transaction.active ? { state: 'verified', completedYears: 25 } : { state: 'expired' } }),
+    };
+
+    const cleanupTask = (beforeCommit = async () => {}) => runAccountIdentityCleanup(cleanup, {
+      ...ports,
+      async applyCleanup(transaction) {
+        transaction.active = false;
+        transaction.cleanupCompleted = true;
+        await beforeCommit();
+        return true;
+      },
+    });
+    const applyTask = (beforeCommit = async () => {}) => runNewQualifiedRequestCommand(application, ports, async (transaction) => {
+      transaction.applications.push('repair');
+      await beforeCommit();
+      return 'accepted';
+    });
+    let markStaged;
+    let releaseCommit;
+    const staged = new Promise((resolve) => { markStaged = resolve; });
+    const canCommit = new Promise((resolve) => { releaseCommit = resolve; });
+    const holdCommit = async () => { markStaged(); await canCommit; };
+    const pending = firstCommit === 'cleanup' ? applyTask(holdCommit) : cleanupTask(holdCommit);
+    await Promise.race([staged, pending]);
+    try {
+      if (firstCommit === 'cleanup') {
+        assert.equal(await cleanupTask(), 'completed');
+      } else {
+        assert.deepEqual(await applyTask(), { kind: 'handled', result: 'accepted' });
+      }
+    } finally {
+      releaseCommit();
+    }
+    await assert.rejects(pending, /synthetic revision conflict/);
+    if (firstCommit === 'application') assert.equal(await cleanupTask(), 'completed');
+    assert.deepEqual(await applyTask(), { kind: 'qualification-denied', reason: 'identity-verification-required' });
+    assert.deepEqual(stored.applications, firstCommit === 'cleanup' ? [] : ['repair']);
+  }
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
