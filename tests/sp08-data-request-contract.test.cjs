@@ -380,6 +380,28 @@ test('E03 a cleanup receipt key is stable for the original account and distinct 
   assert.equal(receipts.has(derive('synthetic-original-account', 'complete-account-closure').documentId), false);
 });
 
+test('E03 post-unbinding query validates both proofs and expires after seven days', () => {
+  const { resolveIdentityCleanupReceipt } = loadTypeScriptModule('index.ts');
+  const query = { operationId: 'synthetic-operation-id', credential: 'a'.repeat(64) };
+  const verification = {
+    sha256Hex: (value) => createHash('sha256').update(value, 'utf8').digest('hex'),
+    equalDigest: (left, right) => left === right,
+  };
+  const completedAtMs = Date.parse('2026-12-28T22:30:00+08:00');
+  const expiresAtMs = Date.parse('2027-01-04T22:30:00+08:00');
+  const record = { operationId: query.operationId, status: 'completed', completedAtMs,
+    credentialDigest: verification.sha256Hex(query.credential), accountId: 'synthetic-account' };
+  const lookup = (input, data = record, nowMs = completedAtMs) => resolveIdentityCleanupReceipt(input, data, nowMs, verification);
+  assert.deepEqual(lookup(query), { status: 'completed' });
+  assert.deepEqual(lookup(query, record, expiresAtMs - 1), { status: 'completed' });
+  assert.deepEqual(lookup(query, record, expiresAtMs), { status: 'unavailable' });
+  assert.deepEqual(lookup(query, record, completedAtMs - 1), { status: 'unavailable' });
+  assert.deepEqual(lookup({ operationId: query.operationId }), { status: 'unavailable' });
+  assert.deepEqual(lookup({ ...query, credential: 'b'.repeat(64) }), { status: 'unavailable' });
+  assert.deepEqual(lookup({ ...query, operationId: 'another-operation' }), { status: 'unavailable' });
+  assert.deepEqual(lookup(query, null), { status: 'unavailable' });
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };

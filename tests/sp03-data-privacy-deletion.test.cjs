@@ -92,7 +92,12 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(prd, /主库同一次提交清理[^\n]*确认提交成功后才显示完成/);
   assert.match(markdown, /`sp09_wechat_bindings`[^\n]*`\(appId, openId\)` 组合唯一索引/);
   assert.match(markdown, /`sp09_identity_qualifications`[^\n]*实时派生核验标识，无独立公开集合/);
-  assert.match(markdown, /`sp09_identity_cleanup_results`[^\n]*解绑后凭据和结果保存期限待用户确认/);
+  assert.match(markdown, /`sp09_identity_cleanup_results`[^\n]*`operationId` 唯一索引和 `expiresAtMs` 清理索引/);
+  assert.deepEqual(withdrawal.postUnbindingQuery.responseFields, ['status']);
+  assert.equal(withdrawal.postUnbindingQuery.persistedCredential, 'digest-only');
+  assert.equal(withdrawal.postUnbindingQuery.retentionCalendarDays, 7);
+  assert.equal(withdrawal.postUnbindingQuery.retentionStartsAt, 'confirmed-cleanup-completion');
+  assert.match(prd, /解绑后凭原操作编号[^\n]*自清理确认完成起保留 7 个自然日|解绑后凭原操作编号[^\n]*从清理确认完成起保留 7 个自然日/);
   assert.match(markdown, /五个集合拟设 \*\*无权限（ADMINONLY）\*\*，客户端直接读写均须拒绝/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
