@@ -4,7 +4,7 @@ import { defineConfig } from '@tarojs/cli';
 export default defineConfig({
   projectName: 'xianglin-mini-program',
   sourceRoot: 'src',
-  outputRoot: 'dist',
+  outputRoot: process.env.TARO_APP_OUTPUT_ROOT ?? 'dist',
   framework: 'react',
   compiler: 'webpack5',
   designWidth: 750,
@@ -14,6 +14,8 @@ export default defineConfig({
     F04_ENV_ID: JSON.stringify(process.env.TARO_APP_F04_ENV_ID ?? ''),
     F04_FUNCTION_NAME: JSON.stringify(process.env.TARO_APP_F04_FUNCTION_NAME ?? ''),
     F04_COMMUNITIES: JSON.stringify(process.env.TARO_APP_F04_COMMUNITIES ?? '[]'),
+    IDENTITY_WITHDRAWAL_ENV: JSON.stringify(process.env.TARO_APP_IDENTITY_WITHDRAWAL_ENV ?? ''),
+    IDENTITY_WITHDRAWAL_FUNCTION: JSON.stringify(process.env.TARO_APP_IDENTITY_WITHDRAWAL_FUNCTION ?? ''),
   },
   mini: {
     compile: { include: [path.resolve(__dirname, '../../../packages/shared/src'), path.resolve(__dirname, '../../../packages/wechat-adapter/src')] },
