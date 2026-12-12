@@ -84,9 +84,12 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.match(withdrawal.trigger, /撤回生效或注销完成/);
   assert.match(withdrawal.qualification, /立即取消发布／接单资格并撤下公开核验标识/);
   assert.match(withdrawal.monthlyFreeAiDeduplication, /没有经核实的独立保留依据时清理身份去重标识.*同月重新注册并核验后可能无法识别已领次数/);
+  assert.match(withdrawal.primaryDatabaseCommit, /同一次服务端主库提交.*确认提交成功后才显示完成.*重复处理不得恢复资格或标识/);
   assert.match(markdown, /本规则的待验收场景[^\n]*①[^\n]*②[^\n]*③[^\n]*④[^\n]*⑤/);
+  assert.match(markdown, /主库提交的待验收场景[^\n]*提交失败[^\n]*没有部分提交[^\n]*重复重试[^\n]*撤回先提交[^\n]*业务先提交/);
   const prd = fs.readFileSync(path.join(path.dirname(markdownPath), 'prd.md'), 'utf8');
   assert.match(prd, /ID07／AI10 例外[^\n]*同月重新注册并核验后可能无法识别已领次数/);
+  assert.match(prd, /主库同一次提交清理[^\n]*确认提交成功后才显示完成/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
   assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');
