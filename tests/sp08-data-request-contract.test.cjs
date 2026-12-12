@@ -182,6 +182,74 @@ test('E03 cloud probe restricts writes to authorized runs and verifies synthetic
   assert.equal(rows.size, 3);
 });
 
+test('E03 primary cleanup shares account write control and reports completion only after commit', async () => {
+  const { runAccountIdentityCleanup } = loadTypeScriptModule('index.ts');
+  const cleanup = { accountId: 'e03-account', operationId: 'e03-withdrawal', kind: 'withdraw-identity-consent' };
+  const initial = { revision: 2, qualified: true, badge: true, deduplication: true, completed: [] };
+  let stored = structuredClone(initial);
+  let failAfterCleanup = true;
+  let loseCommitResponse = false;
+  let expectedRevision = 2;
+  let cleanupCalls = 0;
+  const ports = {
+    async runAtomic(work) {
+      const transaction = structuredClone(stored);
+      const result = await work(transaction);
+      stored = transaction;
+      if (loseCommitResponse) throw new Error('commit response lost');
+      return result;
+    },
+    async claimCleanup(transaction, command) {
+      if (command.operationId !== cleanup.operationId || command.accountId !== cleanup.accountId) return 'rejected';
+      if (transaction.completed.includes(command.operationId)) return 'already-completed';
+      transaction.completed.push(command.operationId);
+      return 'claimed';
+    },
+    async readAccountControl(transaction, accountId) {
+      return { accountId, revision: transaction.revision };
+    },
+    async updateAccountControlIfCurrent(transaction, accountId, revision, nextRevision) {
+      assert.equal(accountId, cleanup.accountId);
+      assert.equal(revision, expectedRevision);
+      transaction.revision = nextRevision;
+      return revision === stored.revision ? 1 : 0;
+    },
+    async applyCleanup(transaction) {
+      cleanupCalls += 1;
+      Object.assign(transaction, { qualified: false, badge: false, deduplication: false });
+      return !failAfterCleanup;
+    },
+  };
+
+  assert.equal(await runAccountIdentityCleanup({ ...cleanup, operationId: 'other' }, ports), 'rejected');
+  await assert.rejects(runAccountIdentityCleanup(cleanup, {
+    ...ports, updateAccountControlIfCurrent: async () => 0,
+  }), /ACCOUNT_WRITE_CONTROL_UNCONFIRMED/);
+  assert.deepEqual(stored, initial);
+  assert.equal(cleanupCalls, 0);
+  await assert.rejects(runAccountIdentityCleanup(cleanup, ports), /ACCOUNT_IDENTITY_CLEANUP_UNCONFIRMED/);
+  assert.deepEqual(stored, initial);
+
+  // A business write committed first. Cleanup uses the current revision and can still commit.
+  stored.revision = 3;
+  expectedRevision = 3;
+  failAfterCleanup = false;
+  loseCommitResponse = true;
+  await assert.rejects(runAccountIdentityCleanup(cleanup, ports), /commit response lost/);
+  assert.deepEqual(stored, {
+    revision: 4, qualified: false, badge: false, deduplication: false, completed: [cleanup.operationId],
+  });
+  loseCommitResponse = false;
+  assert.equal(await runAccountIdentityCleanup(cleanup, ports), 'already-completed');
+  assert.equal(stored.revision, 4);
+  assert.equal(cleanupCalls, 2);
+
+  stored = structuredClone(initial);
+  expectedRevision = initial.revision;
+  assert.equal(await runAccountIdentityCleanup(cleanup, ports), 'completed');
+  assert.equal(stored.qualified, false);
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
