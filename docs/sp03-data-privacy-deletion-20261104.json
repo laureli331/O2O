@@ -61,6 +61,13 @@
       "rawIdentity": "仅用于经授权且必要的本次服务端核验传递；禁止写入项目数据库、普通日志、分析报表、草稿、分享和运营日常界面。",
       "permittedProtectedDerivedCategories": ["核验状态", "核验时间", "供应商凭据（具体字段未定）", "年龄资格结论", "证件去重标识"],
       "requestIdPersistence": "项目侧默认不持久保存 RequestId，包括项目数据库、日志、分析记录及其备份。确需为申诉或排障保存时，先确认用途、保存期限和访问权限。",
+      "withdrawalAndClosure": {
+        "confirmedOn": "2026-12-12",
+        "trigger": "证件处理同意撤回生效或注销完成。",
+        "qualification": "立即取消发布／接单资格并撤下公开核验标识，清理已无必要的核验状态、核验时间和年龄资格。",
+        "monthlyFreeAiDeduplication": "没有经核实的独立保留依据时清理身份去重标识。接受同月重新注册并核验后可能无法识别已领次数。",
+        "openMatters": "未结订单、争议和依法必须留存的记录按各自用途处理。"
+      },
       "publicProjection": "最多展示 PRD ID10 的限定核验标识；不展示姓名、证件号、生日，不宣称刷脸或当前操作者已验证。",
       "openAccessDetails": "具体后台人工可见角色及核验失败时的用户反馈字段尚未在本映射中定案。"
     },

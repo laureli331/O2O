@@ -80,6 +80,13 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.ok(identity.purposes.some((purpose) => purpose.includes('每自然月免费 AI 次数')));
   assert.match(identity.projectDataRules.rawIdentity, /禁止写入项目数据库.*普通日志/);
   assert.match(identity.projectDataRules.requestIdPersistence, /默认不持久保存 RequestId.*数据库、日志、分析记录及其备份.*先确认用途、保存期限和访问权限/);
+  const withdrawal = identity.projectDataRules.withdrawalAndClosure;
+  assert.match(withdrawal.trigger, /撤回生效或注销完成/);
+  assert.match(withdrawal.qualification, /立即取消发布／接单资格并撤下公开核验标识/);
+  assert.match(withdrawal.monthlyFreeAiDeduplication, /没有经核实的独立保留依据时清理身份去重标识.*同月重新注册并核验后可能无法识别已领次数/);
+  assert.match(markdown, /本规则的待验收场景[^\n]*①[^\n]*②[^\n]*③[^\n]*④[^\n]*⑤/);
+  const prd = fs.readFileSync(path.join(path.dirname(markdownPath), 'prd.md'), 'utf8');
+  assert.match(prd, /ID07／AI10 例外[^\n]*同月重新注册并核验后可能无法识别已领次数/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
   assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');
