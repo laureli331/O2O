@@ -90,6 +90,10 @@ test('identity verification maps PRD purposes and separates vendor support claim
   const prd = fs.readFileSync(path.join(path.dirname(markdownPath), 'prd.md'), 'utf8');
   assert.match(prd, /ID07／AI10 例外[^\n]*同月重新注册并核验后可能无法识别已领次数/);
   assert.match(prd, /主库同一次提交清理[^\n]*确认提交成功后才显示完成/);
+  assert.match(markdown, /`sp09_wechat_bindings`[^\n]*`\(appId, openId\)` 组合唯一索引/);
+  assert.match(markdown, /`sp09_identity_qualifications`[^\n]*实时派生核验标识，无独立公开集合/);
+  assert.match(markdown, /`sp09_identity_cleanup_results`[^\n]*解绑后凭据和结果保存期限待用户确认/);
+  assert.match(markdown, /五个集合拟设 \*\*无权限（ADMINONLY）\*\*，客户端直接读写均须拒绝/);
   assert.equal(identity.projectRetention.period, null);
   assert.equal(identity.projectRetention.status, 'pending-evidence-or-confirmation');
   assert.equal(identity.realPersonalDataProcessing, 'disabled-until-applicable-evidence-is-complete');

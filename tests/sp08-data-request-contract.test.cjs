@@ -367,6 +367,19 @@ test('E03 uses the CloudBase transaction runner without retrying an unconfirmed 
   }
 });
 
+test('E03 a cleanup receipt key is stable for the original account and distinct after rebinding', () => {
+  const { createIdempotencyDocumentId } = loadTypeScriptModule('contracts/idempotency.ts');
+  const derive = (trustedScope, operation = 'withdraw-identity-consent') => createIdempotencyDocumentId({
+    trustedScope, operation, operationKey: 'synthetic-operation-id',
+  }, (value) => createHash('sha256').update(value, 'utf8').digest('hex'));
+  const original = derive('synthetic-original-account');
+  assert.equal(original.ok, true);
+  const receipts = new Map([[original.documentId, { state: 'completed' }]]);
+  assert.deepEqual(receipts.get(derive('synthetic-original-account').documentId), { state: 'completed' });
+  assert.equal(receipts.has(derive('synthetic-rebound-account').documentId), false);
+  assert.equal(receipts.has(derive('synthetic-original-account', 'complete-account-closure').documentId), false);
+});
+
 test('SP09 never reads qualification for an identity that cannot be mapped uniquely', async () => {
   const { resolveQualifiedAccount } = loadTypeScriptModule('application/resolve-qualified-account.ts');
   const principal = { appId: 'app', openId: 'user' };
