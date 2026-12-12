@@ -178,6 +178,16 @@ test('merchant settings link opens the existing settings without an intermediate
  assert(html.includes("location.href='v05.html?entry=settings'"));assert(profile.includes("entry==='settings'?settings()"));
 });
 
+test('merchant child screens use a left back button and unwind to the correct entry',()=>{
+ const html=fs.readFileSync(file,'utf8');
+ assert.match(html,/headBack=.*class="detail-back"/);
+ assert.match(html,/setHead\('商家主页','',headBack\('back-merchant-home'/);
+ assert.match(html,/if\(homeBackView==='empty'&&emptySource\)drawerEmpty\(emptySource\);else restoreMerchantDrawer\(\)/);
+ assert.match(html,/setHead\(empty\[0\],'',headBack\('back-merchant-drawer'/);
+ assert.match(html,/if\(action==='back-membership'\)\{if\(business.fromPreview\)renderPreview\(\);else merchantHome\(\)/);
+ assert.match(html,/if\(action==='back-post-editor'\)\{saveMerchantDraft\(\)/);
+});
+
 test('discovery tools share the centered content navigation row with quiet icons',()=>{
  const html=fs.readFileSync(file,'utf8');
  assert(html.includes('class="discovery-nav"><div class="discovery-tools"'));
