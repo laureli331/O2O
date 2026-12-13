@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
 const { buildSync } = require('esbuild');
@@ -9,6 +10,7 @@ const { buildSync } = require('esbuild');
 const { outputFiles: [bundle] } = buildSync({
   stdin: { resolveDir: join(__dirname, '..'), contents: `
     export * from './tools/sp09-withdrawal-cloud-verification/index.ts';
+    export * from './tools/sp09-withdrawal-cloud-verification/live-isolation.ts';
     export * from './apps/cloud-functions/src/entrypoints/sp09-identity-withdrawal-main.ts';
     export * from './apps/cloud-functions/src/entrypoints/sp09-identity-receipt-job.ts';
     export { sp09IdentityCollections, sp09BindingDocumentId } from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
@@ -18,7 +20,8 @@ const { outputFiles: [bundle] } = buildSync({
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
 const { createVerification, environmentId, collections, createSp09IdentityWithdrawalMain,
-  createSp09IdentityReceiptJob, sp09IdentityReceiptTrigger, sp09IdentityCollections, sp09BindingDocumentId } = loaded.exports;
+  createSp09IdentityReceiptJob, sp09IdentityReceiptTrigger, sp09IdentityCollections, sp09BindingDocumentId,
+  createLiveIsolation, cadenceCollection } = loaded.exports;
 const now = Date.UTC(2026, 11, 12);
 const token = 'a'.repeat(64);
 const config = { tokenDigest: createHash('sha256').update(token).digest('hex'), expiresAt: now + 60_000 };
@@ -170,4 +173,47 @@ test('SP09 job defines five-minute cadence and emits only aggregate metrics', as
   assert.deepEqual(await job(), { scanned: 1, deleted: 1, failed: 0, backlogMs: 0, alert: false });
   assert.deepEqual(await job(), { scanned: 0, deleted: 0, failed: 0, backlogMs: 0, alert: false });
   assert.deepEqual(reported.map(item => item.deleted), [1, 0]);
+});
+
+test('V05 settings link reaches the configured withdrawal page without replacing errand publishing', () => {
+  const root = join(__dirname, '../apps/mini-program/src');
+  const source = (target) => readFileSync(join(root, target), 'utf8');
+  assert.match(source('app.config.ts'), /'pages\/errand-publish\/index'[^\n]*'pages\/profile\/index'[^\n]*'pages\/identity-withdrawal\/index'/);
+  assert.match(source('pages/index/index.tsx'), /<Navigator url="\/pages\/profile\/index">我的/);
+  assert.match(source('pages/profile/index.tsx'), /设置[\s\S]*IDENTITY_WITHDRAWAL_ENV && IDENTITY_WITHDRAWAL_FUNCTION[\s\S]*url="\/pages\/identity-withdrawal\/index"/);
+});
+
+test('SP09 live isolation pseudonymizes one device session and emits only scoped backlog metrics', async () => {
+  const { database, state } = storage();
+  const appId = 'wx1234567890abcdef';
+  let context = {};
+  let time = now;
+  const events = [];
+  const isolated = createLiveIsolation(database, { environment: environmentId, appId, getWechatContext: () => context }, {
+    run: 'b'.repeat(32), operatorDigest: config.tokenDigest, signingKey: 'c'.repeat(64),
+    expiresAt: now + 30 * 60_000, releaseAt: now + 6 * 60_000,
+  }, event => events.push(event), () => time);
+  const trigger = { Type: 'Timer', TriggerName: 'sp09ReceiptCadence' };
+  await database.collection(cadenceCollection).add({ _id: 'other-run', run: 'other', status: 'completed', expiresAtMs: now - 1 });
+  assert.deepEqual(await isolated({ mode: 'seed-cadence', token }), { status: 'seeded' });
+  context = { APPID: appId, OPENID: 'synthetic-device-principal' };
+  assert.deepEqual(await isolated({ ...trigger }), { status: 'unavailable' });
+  assert.deepEqual(await isolated({ mode: 'enroll', token }), { status: 'enrolled' });
+  let prepared = await isolated({ mode: 'prepare' });
+  assert.equal(prepared.status, 'prepared');
+  context = { APPID: appId, OPENID: 'different-device-principal' };
+  assert.deepEqual(await isolated({ mode: 'prepare' }), { status: 'unavailable' });
+  assert.deepEqual(await isolated({ mode: 'enroll', token }), { status: 'unavailable' });
+  context = { APPID: appId, OPENID: 'synthetic-device-principal' };
+  assert.deepEqual(await isolated({ mode: 'submit', operationId: prepared.operationId, ticket: prepared.ticket }), { status: 'completed' });
+  assert.deepEqual(await isolated({ mode: 'query', operationId: prepared.operationId, credential: prepared.credential }), { status: 'completed' });
+  assert.equal(JSON.stringify([...state.values()]).includes(context.OPENID), false);
+  assert.equal(JSON.stringify([...state.values()]).includes(prepared.credential), false);
+  context = {};
+  time += 5 * 60_000;
+  assert.deepEqual(await isolated(trigger), { status: 'checked', scanned: 2, deleted: 1, failed: 1, backlogMs: 16 * 60_000, alert: true });
+  time += 5 * 60_000;
+  assert.deepEqual(await isolated(trigger), { status: 'checked', scanned: 1, deleted: 1, failed: 0, backlogMs: 0, alert: false });
+  assert.deepEqual(events.map(item => item.event), ['SP09_RECEIPT_CADENCE', 'SP09_RECEIPT_BACKLOG_OVER_10M', 'SP09_RECEIPT_CADENCE']);
+  assert.equal(state.has(`${cadenceCollection}/other-run`), true);
 });

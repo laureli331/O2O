@@ -12,7 +12,7 @@ export default function FoundationPage() {
       <Text className="foundation-note">{FOUNDATION_STAGE} · 开发占位页，不是产品页面</Text>
       <Navigator url="/pages/errand-publish/index">发布跑腿需求</Navigator>
       {IDENTITY_WITHDRAWAL_ENV && IDENTITY_WITHDRAWAL_FUNCTION &&
-        <Navigator url="/pages/identity-withdrawal/index">隐私／授权与数据请求</Navigator>}
+        <Navigator url="/pages/profile/index">我的</Navigator>}
     </View>
   );
 }

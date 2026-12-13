@@ -4,7 +4,7 @@ import { defineConfig } from '@tarojs/cli';
 export default defineConfig({
   projectName: 'xianglin-mini-program',
   sourceRoot: 'src',
-  outputRoot: process.env.TARO_APP_OUTPUT_ROOT ?? 'dist',
+  outputRoot: 'dist',
   framework: 'react',
   compiler: 'webpack5',
   designWidth: 750,

@@ -1,0 +1,26 @@
+.profile-settings {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 28px 28px calc(32px + env(safe-area-inset-bottom));
+  background: #edf2e8;
+  color: #263a31;
+}
+
+.profile-settings-panel {
+  padding: 26px;
+  border: 1px solid #dce4d6;
+  border-radius: 14px;
+  background: #fcfbf7;
+}
+
+.profile-settings-title { font-size: 34px; font-weight: 600; }
+.profile-settings-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  min-height: 88px;
+  margin-top: 12px;
+  border-top: 1px solid #dce4d6;
+  font-size: 28px;
+}
