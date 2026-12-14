@@ -245,10 +245,12 @@ test('CloudBase backup evidence is scoped to console observations, not a deletio
   }
 });
 
-test('SP09 alert evidence records one isolated send and retains the production log gate', () => {
+test('SP09 alert evidence records one isolated send, scoped cleanup, and the production log gate', () => {
   const markdown = fs.readFileSync(markdownPath, 'utf8');
   assert.match(markdown, /上海隔离环境[^\n]+上海专用 CLS 主题投递一条积压事件[^\n]+平台调用日志[^\n]+上线阻断/);
   assert.match(markdown, /通知发送成功，共发送 1 次，失败 0 次[^\n]+用户本人在腾讯云绑定的微信[^\n]+用户确认手机微信收到 1 条 SP09 测试告警[^\n]+停用了上海测试告警策略/);
+  assert.match(markdown, /清理上海和广州的临时 CLS 告警策略、通知组、日志主题和日志集[^\n]+两地回查的日志主题和日志集列表均为空/);
+  assert.match(markdown, /`sp09BacklogWechatOnce` 和 `e03_sp09_cadence_receipts` 中本轮剩余的 1 条合成记录已删除[^\n]+`sp09WithdrawalLive`、`sp09WithdrawalCheck` 仍在/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
