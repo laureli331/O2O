@@ -16,8 +16,13 @@ export default defineConfig({
     F04_COMMUNITIES: JSON.stringify(process.env.TARO_APP_F04_COMMUNITIES ?? '[]'),
     IDENTITY_WITHDRAWAL_ENV: JSON.stringify(process.env.TARO_APP_IDENTITY_WITHDRAWAL_ENV ?? ''),
     IDENTITY_WITHDRAWAL_FUNCTION: JSON.stringify(process.env.TARO_APP_IDENTITY_WITHDRAWAL_FUNCTION ?? ''),
+    IDENTITY_WITHDRAWAL_RSA_MODULUS: JSON.stringify(process.env.TARO_APP_IDENTITY_WITHDRAWAL_RSA_MODULUS ?? ''),
   },
   mini: {
+    webpackChain(chain, webpack) {
+      // Forge's browser utilities also run in the mini-program worker where `window` may be absent.
+      chain.plugin('weapp-worker-global').use(webpack.DefinePlugin, [{ self: 'globalThis' }]);
+    },
     compile: { include: [path.resolve(__dirname, '../../../packages/shared/src'), path.resolve(__dirname, '../../../packages/wechat-adapter/src')] },
     postcss: {
       pxtransform: { enable: true },

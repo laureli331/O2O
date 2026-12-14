@@ -43,3 +43,4 @@ export * from './repair-request-publication';
 export * from './request-application-command';
 export * from './request-selection-command';
 export * from './result';
+export * from './identity-withdrawal-envelope';

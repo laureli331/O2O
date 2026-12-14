@@ -1,10 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { createHash } = require('node:crypto');
+const { createHash, generateKeyPairSync, randomBytes } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const test = require('node:test');
+const { runInNewContext } = require('node:vm');
 const { buildSync } = require('esbuild');
 
 const { outputFiles: [bundle] } = buildSync({
@@ -21,10 +22,21 @@ const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
 const { createVerification, environmentId, collections, createSp09IdentityWithdrawalMain,
   createSp09IdentityReceiptJob, sp09IdentityReceiptTrigger, sp09IdentityCollections, sp09BindingDocumentId,
-  createLiveIsolation, cadenceCollection } = loaded.exports;
+  createProtectedLiveIsolation, cadenceCollection } = loaded.exports;
 const now = Date.UTC(2026, 11, 12);
 const token = 'a'.repeat(64);
 const config = { tokenDigest: createHash('sha256').update(token).digest('hex'), expiresAt: now + 60_000 };
+
+const browserBundle = buildSync({
+  entryPoints: [join(__dirname, '../packages/wechat-adapter/src/identity-withdrawal-envelope.ts')],
+  bundle: true, platform: 'browser', format: 'iife', globalName: 'wechat', define: { self: 'globalThis' }, write: false,
+});
+const worker = {};
+runInNewContext(browserBundle.outputFiles[0].text, worker);
+const envelopeKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const envelopePrivateKeyPem = envelopeKeys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+const envelopePublicModulus = Buffer.from(envelopeKeys.publicKey.export({ format: 'jwk' }).n, 'base64url').toString('hex');
+const secureRandom = { async getRandomValues({ length }) { return { randomValues: Uint8Array.from(randomBytes(length)).buffer }; } };
 
 function storage() {
   const state = new Map();
@@ -134,33 +146,65 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
   const principal = { appId: 'wx1234567890abcdef', openId: 'original' };
   let context = { APPID: principal.appId, OPENID: principal.openId };
   const main = createSp09IdentityWithdrawalMain(database, {
-    expectedWechatAppId: principal.appId, signingKey: '3'.repeat(64), getWXContext: () => context, clock: () => now,
+    expectedWechatAppId: principal.appId, signingKey: '3'.repeat(64), envelopePrivateKeyPem,
+    getWXContext: () => context, clock: () => now,
   });
+  const wire = [];
+  let alterRequest = data => data;
+  let alterResponse = data => data;
+  const transport = worker.wechat.createWechatIdentityWithdrawalTransport({
+    async callFunction({ data }) {
+      const result = await main(alterRequest(data));
+      wire.push([data, result]);
+      return { result: alterResponse(result) };
+    },
+  }, 'verified-function', environmentId, envelopePublicModulus, secureRandom);
+  async function invoke(event) { return JSON.parse(JSON.stringify(await transport.invoke(event))); }
+  function flipHex(value) { return `${value[0] === '0' ? '1' : '0'}${value.slice(1)}`; }
   const bindingId = sp09BindingDocumentId(principal);
   const qualification = { accountId: 'internal', identityVersion: 2, phoneVerification: 'verified',
     identity: { state: 'verified', completedYears: 26 }, verifiedAt: now };
   await database.collection(names.bindings).add({ _id: bindingId, ...principal, accountId: 'internal', active: true });
   await database.collection(names.controls).add({ _id: 'internal', accountId: 'internal', revision: 1 });
   await database.collection(names.qualifications).add({ _id: 'internal', ...qualification });
-  const prepared = await main({ mode: 'prepare', accountId: 'forged' });
+  assert.equal(await main({ mode: 'prepare' }), null);
+  alterResponse = () => ({ status: 'prepared', credential: 'unexpected plaintext' });
+  await assert.rejects(invoke({ mode: 'prepare' }), /INVALID_ENCRYPTED_RESPONSE/);
+  alterResponse = data => data;
+  const prepared = await invoke({ mode: 'prepare', accountId: 'forged' });
   assert.equal(prepared.status, 'prepared');
   const request = { mode: 'submit', operationId: prepared.operationId, ticket: prepared.ticket };
   context = { APPID: principal.appId, OPENID: 'unbound' };
-  assert.deepEqual(await main({ ...request, OPENID: principal.openId }), { status: 'rejected' });
+  assert.deepEqual(await invoke({ ...request, OPENID: principal.openId }), { status: 'rejected' });
   context = { APPID: principal.appId, OPENID: principal.openId };
   await database.collection(names.qualifications).doc('internal').update({ identityVersion: 3 });
-  assert.deepEqual(await main(request), { status: 'rejected' });
+  assert.deepEqual(await invoke(request), { status: 'rejected' });
   await database.collection(names.qualifications).doc('internal').update({ identityVersion: 2 });
-  assert.deepEqual(await main(request), { status: 'completed' });
-  assert.deepEqual(await main(request), { status: 'completed' });
+  assert.equal(await main(request), null);
+  alterRequest = data => ({ ...data, tag: flipHex(data.tag) });
+  await assert.rejects(invoke(request), /INVALID_ENCRYPTED_RESPONSE/);
+  alterRequest = data => data;
+  assert.equal(state.get(`${names.controls}/internal`).revision, 1);
+  assert.deepEqual(await invoke(request), { status: 'completed' });
+  assert.deepEqual(await invoke(request), { status: 'completed' });
   assert.equal(state.get(`${names.controls}/internal`).revision, 2);
   assert.equal(state.get(`${names.bindings}/${bindingId}`).active, true);
   context = {};
-  assert.deepEqual(await main({ mode: 'query', operationId: prepared.operationId, credential: prepared.credential }),
+  const query = { mode: 'query', operationId: prepared.operationId, credential: prepared.credential };
+  assert.equal(await main(query), null);
+  assert.deepEqual(await invoke(query),
     { status: 'completed' });
-  assert.deepEqual(await main({ mode: 'query', operationId: prepared.operationId, credential: 'f'.repeat(64) }),
+  assert.deepEqual(await invoke({ ...query, credential: 'f'.repeat(64) }),
     { status: 'unavailable' });
   assert.equal(JSON.stringify([...state.values()]).includes(prepared.credential), false);
+  const platformLog = JSON.stringify(wire);
+  for (const secret of [prepared.operationId, prepared.credential, prepared.ticket]) assert.ok(!platformLog.includes(secret));
+  assert.equal(new Set(wire.map(([data]) => data.wrappedKeys)).size, wire.length);
+  const [, previous] = wire.at(-1);
+  alterResponse = () => previous;
+  await assert.rejects(invoke(query), /RESPONSE_AUTHENTICATION_FAILED/);
+  alterResponse = data => ({ ...data, tag: flipHex(data.tag) });
+  await assert.rejects(invoke(query), /RESPONSE_AUTHENTICATION_FAILED/);
 });
 
 test('SP09 job defines five-minute cadence and emits only aggregate metrics', async () => {
@@ -183,30 +227,36 @@ test('V05 settings link reaches the configured withdrawal page without replacing
   assert.match(source('pages/profile/index.tsx'), /设置[\s\S]*IDENTITY_WITHDRAWAL_ENV && IDENTITY_WITHDRAWAL_FUNCTION[\s\S]*url="\/pages\/identity-withdrawal\/index"/);
 });
 
-test('SP09 live isolation pseudonymizes one device session and emits only scoped backlog metrics', async () => {
+test('SP09 live isolation protects device events and emits only scoped backlog metrics', async () => {
   const { database, state } = storage();
   const appId = 'wx1234567890abcdef';
   let context = {};
   let time = now;
   const events = [];
-  const isolated = createLiveIsolation(database, { environment: environmentId, appId, getWechatContext: () => context }, {
+  const isolated = createProtectedLiveIsolation(database, { environment: environmentId, appId, getWechatContext: () => context }, {
     run: 'b'.repeat(32), operatorDigest: config.tokenDigest, signingKey: 'c'.repeat(64),
-    expiresAt: now + 30 * 60_000, releaseAt: now + 6 * 60_000,
+    expiresAt: now + 30 * 60_000, releaseAt: now + 6 * 60_000, envelopePrivateKeyPem,
   }, event => events.push(event), () => time);
+  const transport = worker.wechat.createWechatIdentityWithdrawalTransport({
+    async callFunction({ data }) { return { result: await isolated(data) }; },
+  }, 'isolated-function', environmentId, envelopePublicModulus, secureRandom);
+  async function invoke(event) { return JSON.parse(JSON.stringify(await transport.invoke(event))); }
   const trigger = { Type: 'Timer', TriggerName: 'sp09ReceiptCadence' };
   await database.collection(cadenceCollection).add({ _id: 'other-run', run: 'other', status: 'completed', expiresAtMs: now - 1 });
-  assert.deepEqual(await isolated({ mode: 'seed-cadence', token }), { status: 'seeded' });
+  assert.equal(await isolated({ mode: 'seed-cadence', token }), null);
+  assert.deepEqual(await invoke({ mode: 'seed-cadence', token }), { status: 'seeded' });
+  assert.deepEqual(await invoke(trigger), { status: 'unavailable' });
   context = { APPID: appId, OPENID: 'synthetic-device-principal' };
   assert.deepEqual(await isolated({ ...trigger }), { status: 'unavailable' });
-  assert.deepEqual(await isolated({ mode: 'enroll', token }), { status: 'enrolled' });
-  let prepared = await isolated({ mode: 'prepare' });
+  assert.deepEqual(await invoke({ mode: 'enroll', token }), { status: 'enrolled' });
+  const prepared = await invoke({ mode: 'prepare' });
   assert.equal(prepared.status, 'prepared');
   context = { APPID: appId, OPENID: 'different-device-principal' };
-  assert.deepEqual(await isolated({ mode: 'prepare' }), { status: 'unavailable' });
-  assert.deepEqual(await isolated({ mode: 'enroll', token }), { status: 'unavailable' });
+  assert.deepEqual(await invoke({ mode: 'prepare' }), { status: 'unavailable' });
+  assert.deepEqual(await invoke({ mode: 'enroll', token }), { status: 'unavailable' });
   context = { APPID: appId, OPENID: 'synthetic-device-principal' };
-  assert.deepEqual(await isolated({ mode: 'submit', operationId: prepared.operationId, ticket: prepared.ticket }), { status: 'completed' });
-  assert.deepEqual(await isolated({ mode: 'query', operationId: prepared.operationId, credential: prepared.credential }), { status: 'completed' });
+  assert.deepEqual(await invoke({ mode: 'submit', operationId: prepared.operationId, ticket: prepared.ticket }), { status: 'completed' });
+  assert.deepEqual(await invoke({ mode: 'query', operationId: prepared.operationId, credential: prepared.credential }), { status: 'completed' });
   assert.equal(JSON.stringify([...state.values()]).includes(context.OPENID), false);
   assert.equal(JSON.stringify([...state.values()]).includes(prepared.credential), false);
   context = {};

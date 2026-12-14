@@ -2,19 +2,20 @@ import { Button, Text, Textarea, View } from '@tarojs/components';
 import Taro from '@tarojs/taro';
 import { useRef, useState } from 'react';
 import { createIdentityWithdrawalClient } from '@xianglin/shared';
-import { createWechatIdentityWithdrawalTransport } from '@xianglin/wechat-adapter';
+import { createWechatIdentityWithdrawalTransport } from '@xianglin/wechat-adapter/identity-withdrawal';
 import './index.css';
 
 declare const IDENTITY_WITHDRAWAL_ENV: string;
 declare const IDENTITY_WITHDRAWAL_FUNCTION: string;
+declare const IDENTITY_WITHDRAWAL_RSA_MODULUS: string;
 
 type Attempt = NonNullable<Awaited<ReturnType<ReturnType<typeof createIdentityWithdrawalClient>['prepare']>>>;
-const enabled = Boolean(IDENTITY_WITHDRAWAL_ENV && IDENTITY_WITHDRAWAL_FUNCTION);
+const enabled = Boolean(IDENTITY_WITHDRAWAL_ENV && IDENTITY_WITHDRAWAL_FUNCTION && IDENTITY_WITHDRAWAL_RSA_MODULUS);
 
 async function connect() {
   await Taro.cloud.init({ env: IDENTITY_WITHDRAWAL_ENV });
   return createIdentityWithdrawalClient(createWechatIdentityWithdrawalTransport(Taro.cloud,
-    IDENTITY_WITHDRAWAL_FUNCTION, IDENTITY_WITHDRAWAL_ENV));
+    IDENTITY_WITHDRAWAL_FUNCTION, IDENTITY_WITHDRAWAL_ENV, IDENTITY_WITHDRAWAL_RSA_MODULUS, Taro));
 }
 
 export default function IdentityWithdrawalPage() {

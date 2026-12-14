@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createIdentityWithdrawalEvent } from '../../apps/cloud-functions/src/entrypoints/identity-withdrawal-event';
+import { protectIdentityWithdrawal } from '../../apps/cloud-functions/src/adapters/identity-withdrawal-envelope';
 import { createCloudBaseIdentityReceiptSweep, createCloudBaseIdentityWithdrawal,
   sp09BindingDocumentId, type CloudBaseIdentityDatabase, type CloudBaseIdentityTransaction,
 } from '../../apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase';
@@ -10,6 +11,21 @@ import { collections, environmentId } from './index';
 const hex = /^[a-f0-9]{64}$/;
 const timer = 'sp09ReceiptCadence';
 export const cadenceCollection = 'e03_sp09_cadence_receipts';
+
+export function createProtectedLiveIsolation<T extends CloudBaseIdentityTransaction>(
+  db: CloudBaseIdentityDatabase<T>, runtime: Parameters<typeof createLiveIsolation<T>>[1],
+  config: Parameters<typeof createLiveIsolation<T>>[2] & { envelopePrivateKeyPem: string },
+  report: (aggregate: object) => void, clock = Date.now,
+) {
+  const handle = createLiveIsolation(db, runtime, config, report, clock);
+  const protectedEvent = protectIdentityWithdrawal(config.envelopePrivateKeyPem, async event => {
+    if (row(event) && event.Type === 'Timer') return { status: 'unavailable' };
+    return handle(event);
+  });
+  return async (event: unknown) => row(event) && event.Type === 'Timer' && event.TriggerName === timer
+    ? handle(event)
+    : protectedEvent(event);
+}
 
 export function createLiveIsolation<T extends CloudBaseIdentityTransaction>(
   db: CloudBaseIdentityDatabase<T>, runtime: {
