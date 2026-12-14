@@ -253,6 +253,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /`sp09BacklogWechatOnce` 和 `e03_sp09_cadence_receipts` 中本轮剩余的 1 条合成记录已删除[^\n]+`sp09WithdrawalLive`、`sp09WithdrawalCheck` 仍在/);
   assert.match(markdown, /「已撤回身份核验同意」和「清理已完成」[^\n]+微信绑定仍处于启用状态[^\n]+查询凭据只存摘要[^\n]+604,800,000 毫秒/);
   assert.match(markdown, /历史记录只显示 `Report`[^\n]+测试返回和平台 `RetMsg` 均显示密文与认证标签[^\n]+真机调用的完整入参、回包和异常日志仍缺少平台回查证据/);
+  assert.match(markdown, /`ListFunctions` 查到[^\n]+`GetFunctionLogs`[^\n]+`TotalCount: 0`[^\n]+`GetRequestStatus`[^\n]+也返回 0[^\n]+历史接口没有提供本批真机调用的入参、返回值或异常日志证据/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
