@@ -190,6 +190,8 @@ CLS 执行详情记录北京时间 12:33:46 通知发送成功，共发送 1 次
 
 同日通过腾讯云 API Explorer 复查。上海区域 `ListFunctions` 查到 `o2o-f09-pg-test` 命名空间中的同一个 Node.js 20.19 验证函数。`GetFunctionLogs` 对覆盖本轮三次真机调用的时段查询返回 `TotalCount: 0`，按提交请求编号精查仍为 0。`GetRequestStatus` 按提交请求编号和同一时段查询也返回 0。CloudBase 控制台的三个 `Report` 仍可查。历史接口没有提供本批真机调用的入参、返回值或异常日志证据。若继续补验，须先确认隔离环境单函数专用 CLS 投递，再用新的合成记录复跑一次真机流程并检查同一批日志。[获取函数运行日志](https://cloud.tencent.com/document/product/583/18583) · [获取函数单个请求运行状态](https://cloud.tencent.com/document/api/583/65348) · [CloudBase 函数级日志配置](https://cloud.tencent.com/document/api/876/137946)
 
+2026-12-16，用户用新的合成资格复跑真机撤回和回执查询，两处均显示成功。读取上海专用 CLS 主题 `sp09-envelope-verify-20261214` 的全字段导出，查询范围为北京时间 13:04–13:24。20 条日志属于 `sp09WithdrawalEnvelopeCheck` 的 4 个请求，依次对应合成登记、准备、提交和查询。4 条 `Response` 均为 200，`RetMsg` 均只包含密文、初始化向量和认证标签。全量导出未发现查询凭据、提交票据、原操作编号的明文字段，也未匹配本轮签名密钥或解密私钥。成功回包的日志验收通过。导出未包含请求正文或失败回包，相关日志验收仍待完成。原始日志保留在本地 Git 忽略目录。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
