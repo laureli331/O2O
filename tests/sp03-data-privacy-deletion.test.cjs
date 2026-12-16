@@ -262,6 +262,9 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /明文日志阻断可关闭[^\n]+专用 CLS 主题的 1 天保留[^\n]+环境内置日志和正式部署的实际配置仍须分别回查/);
   assert.match(markdown, /内置日志默认 7 天[^\n]+个人版 2 小时[^\n]+均未给出 `o2o-f09-pg-test` 当前配置[^\n]+专用 CLS 主题的 1 天为此前回查的独立配置/);
   assert.match(markdown, /正式部署准备需先确认目标环境[^\n]+没有找到已启用的正式部署配置/);
+  assert.match(markdown, /确认目标 EnvID、地域、绑定的小程序 AppID 和部署范围/);
+  assert.match(markdown, /Node SDK 固定为 `3\.18\.7`[^\n]+隔离探针使用 `4\.2\.1`[^\n]+证明正式打包版本/);
+  assert.match(markdown, /回滚时恢复到经验证的加密版本[^\n]+保留加密回执查询和受控清理能力/);
   assert.match(markdown, /环境内置日志的当前保存时长为 7 天[^\n]+专用 CLS 主题此前已核实为 1 天[^\n]+环境级采集开关未单独回查/);
 });
 
