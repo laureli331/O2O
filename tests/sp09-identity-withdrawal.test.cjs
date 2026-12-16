@@ -254,7 +254,7 @@ test('SP09 job defines five-minute cadence and emits only aggregate metrics', as
   assert.deepEqual(reported.map(item => item.deleted), [1, 0]);
 });
 
-test('SP09 release bundles scope requests to the configured environment and the job to the named timer', async () => {
+test('SP09 release bundles scope requests and retry timer failures with status-only logs', async () => {
   const [withdrawalDir, jobDir] = buildRelease(mkdtempSync(join(tmpdir(), 'sp09-release-')));
   const manifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
   assert.equal(manifest(withdrawalDir).dependencies['@cloudbase/node-sdk'], '3.18.7');
@@ -300,14 +300,42 @@ test('SP09 release bundles scope requests to the configured environment and the 
   assert.equal(principalReads, 2);
 
   const receipts = sp09IdentityCollections.receipts;
-  await database.collection(receipts).add({ _id: 'synthetic-expired', expiresAtMs: Date.now() - 11 * 60_000, status: 'completed' });
+  const expiredId = 'synthetic-expired';
+  const activeId = 'synthetic-active';
+  await database.collection(receipts).add({ _id: expiredId, expiresAtMs: Date.now() - 11 * 60_000, status: 'completed' });
+  await database.collection(receipts).add({ _id: activeId, expiresAtMs: Date.now() + 60_000, status: 'completed' });
   assert.deepEqual(await job({ ...trigger, TriggerName: 'another-timer' }), { status: 'rejected' });
-  assert.equal(state.has(`${receipts}/synthetic-expired`), true);
+  assert.equal(state.has(`${receipts}/${expiredId}`), true);
+
+  const originalCollection = database.collection;
+  database.collection = name => {
+    const collection = originalCollection(name);
+    return { ...collection, where(match) {
+      const query = collection.where(match);
+      if (match._id !== expiredId) return query;
+      return { ...query, async remove() { throw new Error(`synthetic delete failure for ${expiredId}`); } };
+    } };
+  };
+  await assert.rejects(job(trigger), error => error.message === 'SP09_RECEIPT_JOB_FAILED');
+  assert.equal(state.has(`${receipts}/${expiredId}`), true);
+  const [failedSweep, alert] = logs.map(line => JSON.parse(line));
+  assert.equal(failedSweep.failed, 1);
+  assert.equal(failedSweep.alert, true);
+  assert.equal(alert.event, 'SP09_RECEIPT_BACKLOG_OVER_10M');
+  assert.equal(alert.backlogMs >= 11 * 60_000, true);
+  assert.deepEqual(Object.keys(alert).sort(), ['backlogMs', 'event']);
+
+  database.collection = originalCollection;
   assert.equal((await job(trigger)).deleted, 1);
-  assert.equal(state.has(`${receipts}/synthetic-expired`), false);
-  assert.deepEqual(logs.map(line => JSON.parse(line).event), ['SP09_RECEIPT_CADENCE']);
-  assert.ok(!JSON.stringify(logs).includes('synthetic-expired'));
-  assert.deepEqual(calls, [config.SP09_ENV_ID, config.SP09_ENV_ID]);
+  assert.equal((await job(trigger)).deleted, 0);
+  assert.equal(state.has(`${receipts}/${expiredId}`), false);
+  assert.equal(state.has(`${receipts}/${activeId}`), true);
+  assert.deepEqual(logs.map(line => JSON.parse(line).event), [
+    'SP09_RECEIPT_CADENCE', 'SP09_RECEIPT_BACKLOG_OVER_10M', 'SP09_RECEIPT_CADENCE', 'SP09_RECEIPT_CADENCE',
+  ]);
+  assert.ok(!JSON.stringify(logs).includes(expiredId));
+  assert.ok(!JSON.stringify(logs).includes(activeId));
+  assert.deepEqual(calls, Array(4).fill(config.SP09_ENV_ID));
 });
 
 test('V05 settings link reaches the configured withdrawal page without replacing errand publishing', () => {
