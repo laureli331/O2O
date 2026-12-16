@@ -258,6 +258,8 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /无效协议请求[^\n]+按请求编号匹配 6 条系统记录[^\n]+`ret_msg` 与平台 `RetMsg` 均为 `null`[^\n]+平台完整请求正文和运行时异常路径仍缺少实测证据/);
   assert.match(markdown, /按请求编号命中 6 条记录[^\n]+固定的异常拦截标记[^\n]+平台 `RetMsg` 为 `null`[^\n]+未发现该合成凭据原值[^\n]+导出仍未呈现请求正文[^\n]+SHA-256，与备份一致/);
   assert.match(markdown, /CloudBase 云函数指南提到可查看调用入参[^\n]+主动输出 `event`[^\n]+`RetMsg` 记录返回值[^\n]+另行记录请求正文[^\n]+等待腾讯云书面答复/);
+  assert.match(markdown, /腾讯云书面回复确认[^\n]+系统日志与网关访问日志不含请求正文[^\n]+不可关闭的 `event` 与 `returnValue` 自动记录[^\n]+未直接看到单列的 `event` 自动记录/);
+  assert.match(markdown, /明文日志阻断可关闭[^\n]+专用 CLS 主题的 1 天保留[^\n]+环境内置日志和正式部署的实际配置仍须分别回查/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {

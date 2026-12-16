@@ -200,6 +200,10 @@ CLS 执行详情记录北京时间 12:33:46 通知发送成功，共发送 1 次
 
 公开资料复核显示，CloudBase 云函数指南提到可查看调用入参，微信小程序接入示例也会在应用代码中主动输出 `event`。SCF 日志结构明确说明 `RetMsg` 记录返回值，未给出默认保留请求正文的规则。以上资料未明确本项目的 `wx.cloud.callFunction` 链路是否会在 CloudBase 网关、平台日志或内部排障系统另行记录请求正文。该事项等待腾讯云书面答复，需确认触发条件、字段、保留期和读取权限，并区分加密入参和函数进程内解密后的数据。[CloudBase 云函数指南](https://cloud.tencent.com/document/product/876/121988) · [小程序接入示例](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram) · [SCF 日志结构](https://cloud.tencent.com/document/product/583/60336)
 
+用户转交的腾讯云书面回复确认，针对本项目使用的小程序 `wx.cloud.callFunction` 同步调用普通事件型云函数，系统日志与网关访问日志不含请求正文。事件型函数另有不可关闭的 `event` 与 `returnValue` 自动记录，且暂不支持按字段脱敏。它接触到的是调用边界的加密入参和返回值。腾讯云称，函数进程内解密后的数据不会被平台二次写入日志。此前 CLS 导出只验证了可见的系统及应用日志，未直接看到单列的 `event` 自动记录。[CloudBase SearchClsLog](https://cloud.tencent.com/document/product/876/128127)
+
+据腾讯云书面说明、本地加密边界测试及隔离环境的真机和异常日志证据，本轮 SP09 查询凭据与提交票据的明文日志阻断可关闭。隔离专用 CLS 主题的 1 天保留已在创建时回查。按腾讯云回复，留存时间从日志写入开始计算。环境内置日志和正式部署的实际配置仍须分别回查，正式部署验收沿用加密入参与回包和应用日志最小化规则。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
