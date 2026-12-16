@@ -199,12 +199,45 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
   assert.equal(JSON.stringify([...state.values()]).includes(prepared.credential), false);
   const platformLog = JSON.stringify(wire);
   for (const secret of [prepared.operationId, prepared.credential, prepared.ticket]) assert.ok(!platformLog.includes(secret));
+  for (const [requestBody, reply] of wire) {
+    assert.deepEqual(Object.keys(requestBody).sort(), ['ciphertext', 'iv', 'protocol', 'tag', 'wrappedKeys']);
+    if (reply !== null) assert.deepEqual(Object.keys(reply).sort(), ['ciphertext', 'iv', 'tag']);
+  }
   assert.equal(new Set(wire.map(([data]) => data.wrappedKeys)).size, wire.length);
   const [, previous] = wire.at(-1);
   alterResponse = () => previous;
   await assert.rejects(invoke(query), /RESPONSE_AUTHENTICATION_FAILED/);
   alterResponse = data => ({ ...data, tag: flipHex(data.tag) });
   await assert.rejects(invoke(query), /RESPONSE_AUTHENTICATION_FAILED/);
+});
+
+test('SP09 formal entry contains a server exception after decrypting a receipt query', async () => {
+  const { database, state } = storage();
+  const query = { mode: 'query', operationId: '1'.repeat(32), credential: '2'.repeat(64) };
+  let enteredHandler = false;
+  const main = createSp09IdentityWithdrawalMain(database, {
+    expectedWechatAppId: 'wx1234567890abcdef', signingKey: '3'.repeat(64), envelopePrivateKeyPem,
+    getWXContext: () => null,
+    clock() {
+      enteredHandler = true;
+      throw new Error(`Synthetic server exception carrying ${query.credential}`);
+    },
+  });
+  let serverResponse;
+  const transport = worker.wechat.createWechatIdentityWithdrawalTransport({
+    async callFunction({ data }) {
+      const wire = JSON.stringify(data);
+      assert.ok(!wire.includes(query.credential));
+      assert.ok(!wire.includes(query.operationId));
+      serverResponse = await main(data);
+      return { result: serverResponse };
+    },
+  }, 'verified-function', environmentId, envelopePublicModulus, secureRandom);
+
+  await assert.rejects(transport.invoke(query), error => error.message === 'SP09_INVALID_ENCRYPTED_RESPONSE');
+  assert.equal(enteredHandler, true);
+  assert.equal(serverResponse, null);
+  assert.equal(state.size, 0);
 });
 
 test('SP09 job defines five-minute cadence and emits only aggregate metrics', async () => {
