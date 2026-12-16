@@ -269,6 +269,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /`sp09Sdk318Check` 完成[^\n]+SDK `3\.18\.7`、运行时 `v20\.19\.3`[^\n]+提交、回滚、到期扫描及合成记录清理均通过[^\n]+未获取 PostgreSQL 执行计划/);
   assert.match(markdown, /用户确认正式部署方案沿用 Node\.js 20\.19 和仓库锁定的 SDK 3\.18\.7[^\n]+内置日志 7 天、受限函数专用 CLS 1 天[^\n]+回滚时保留加密回执查询能力[^\n]+正式发布单独授权/);
   assert.match(markdown, /自定义 OPA 策略为空[^\n]+`sp09IdentityWithdrawal` 和 `sp09IdentityReceiptJob` 均为 `Active`[^\n]+SHA-256 与本地候选包相应文件一致[^\n]+实际客户端拒绝行为仍待真机验证/);
+  assert.match(markdown, /`sp09_identity_cleanup_results` 为空[^\n]+`ADMINONLY`[^\n]+`operationId` 唯一升序索引和 `expiresAtMs` 非唯一升序索引[^\n]+非管理员测试账号[^\n]+「OPA 规则已命中」[^\n]+下一次调度删除数为 0/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
