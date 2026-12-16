@@ -267,7 +267,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /回滚时恢复到经验证的加密版本[^\n]+保留加密回执查询和受控清理能力/);
   assert.match(markdown, /环境内置日志的当前保存时长为 7 天[^\n]+专用 CLS 主题此前已核实为 1 天[^\n]+环境级采集开关未单独回查/);
   assert.match(markdown, /`sp09Sdk318Check` 完成[^\n]+SDK `3\.18\.7`、运行时 `v20\.19\.3`[^\n]+提交、回滚、到期扫描及合成记录清理均通过[^\n]+未获取 PostgreSQL 执行计划/);
-  assert.match(markdown, /待用户确认的正式部署方案沿用 Node\.js 20\.19 和仓库锁定的 SDK 3\.18\.7[^\n]+正式发布单独授权/);
+  assert.match(markdown, /用户确认正式部署方案沿用 Node\.js 20\.19 和仓库锁定的 SDK 3\.18\.7[^\n]+内置日志 7 天、受限函数专用 CLS 1 天[^\n]+回滚时保留加密回执查询能力[^\n]+正式发布单独授权/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
