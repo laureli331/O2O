@@ -2,11 +2,13 @@
 
 const assert = require('node:assert/strict');
 const { createHash, generateKeyPairSync, randomBytes } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const test = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { buildSync } = require('esbuild');
+const { buildRelease } = require('../tools/sp09-release/build.cjs');
 
 const { outputFiles: [bundle] } = buildSync({
   stdin: { resolveDir: join(__dirname, '..'), contents: `
@@ -250,6 +252,62 @@ test('SP09 job defines five-minute cadence and emits only aggregate metrics', as
   assert.deepEqual(await job(), { scanned: 1, deleted: 1, failed: 0, backlogMs: 0, alert: false });
   assert.deepEqual(await job(), { scanned: 0, deleted: 0, failed: 0, backlogMs: 0, alert: false });
   assert.deepEqual(reported.map(item => item.deleted), [1, 0]);
+});
+
+test('SP09 release bundles scope requests to the configured environment and the job to the named timer', async () => {
+  const [withdrawalDir, jobDir] = buildRelease(mkdtempSync(join(tmpdir(), 'sp09-release-')));
+  const manifest = directory => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+  assert.equal(manifest(withdrawalDir).dependencies['@cloudbase/node-sdk'], '3.18.7');
+  assert.equal(manifest(withdrawalDir).dependencies['wx-server-sdk'], '4.0.2');
+  assert.deepEqual(manifest(jobDir).dependencies, { '@cloudbase/node-sdk': '3.18.7' });
+  assert.deepEqual(JSON.parse(readFileSync(join(jobDir, 'config.json'), 'utf8')), { triggers: [sp09IdentityReceiptTrigger] });
+
+  const { database, state } = storage();
+  const calls = [];
+  let runtime = 'unconfigured';
+  let principalReads = 0;
+  const cloudSdk = {
+    getCloudbaseContext: () => ({ TCB_ENV: runtime }),
+    init({ env }) { calls.push(env); return { database: () => database }; },
+  };
+  const wxSdk = { init() {}, getWXContext() { principalReads++; return {}; } };
+  const modules = { '@cloudbase/node-sdk': cloudSdk, 'wx-server-sdk': wxSdk };
+  const config = { SP09_ENV_ID: 'verified-test-env', SP09_WECHAT_APP_ID: 'wx1234567890abcdef',
+    SP09_WITHDRAWAL_SIGNING_KEY: '3'.repeat(64), SP09_ENVELOPE_PRIVATE_KEY_B64: Buffer.from(envelopePrivateKeyPem).toString('base64') };
+  const logs = [];
+  function loadRelease(directory) {
+    const out = { exports: {} };
+    new Function('require', 'module', 'exports', 'process', 'console', readFileSync(join(directory, 'index.js'), 'utf8'))(
+      name => modules[name] ?? require(name), out, out.exports, { env: config }, { info: line => logs.push(line), warn: line => logs.push(line) },
+    );
+    return out.exports.main;
+  }
+  const withdrawal = loadRelease(withdrawalDir);
+  const job = loadRelease(jobDir);
+  const trigger = { Type: 'Timer', TriggerName: sp09IdentityReceiptTrigger.name };
+  assert.equal(await withdrawal({ mode: 'prepare' }), null);
+  assert.deepEqual(await job(trigger), { status: 'rejected' });
+  config.TRIGGER_SRC = 'timer';
+  assert.deepEqual(await job(trigger), { status: 'rejected' });
+  assert.deepEqual(calls, []);
+
+  runtime = config.SP09_ENV_ID;
+  const transport = worker.wechat.createWechatIdentityWithdrawalTransport({
+    async callFunction({ data }) { return { result: await withdrawal(data) }; },
+  }, 'withdrawal', runtime, envelopePublicModulus, secureRandom);
+  assert.equal((await transport.invoke({ mode: 'prepare' })).status, 'rejected');
+  assert.equal((await transport.invoke({ mode: 'prepare' })).status, 'rejected');
+  assert.equal(principalReads, 2);
+
+  const receipts = sp09IdentityCollections.receipts;
+  await database.collection(receipts).add({ _id: 'synthetic-expired', expiresAtMs: Date.now() - 11 * 60_000, status: 'completed' });
+  assert.deepEqual(await job({ ...trigger, TriggerName: 'another-timer' }), { status: 'rejected' });
+  assert.equal(state.has(`${receipts}/synthetic-expired`), true);
+  assert.equal((await job(trigger)).deleted, 1);
+  assert.equal(state.has(`${receipts}/synthetic-expired`), false);
+  assert.deepEqual(logs.map(line => JSON.parse(line).event), ['SP09_RECEIPT_CADENCE']);
+  assert.ok(!JSON.stringify(logs).includes('synthetic-expired'));
+  assert.deepEqual(calls, [config.SP09_ENV_ID, config.SP09_ENV_ID]);
 });
 
 test('V05 settings link reaches the configured withdrawal page without replacing errand publishing', () => {

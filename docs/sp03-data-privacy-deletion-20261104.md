@@ -221,6 +221,10 @@ SP09 正式部署前的核对顺序如下。执行云端写入前，由用户确
 
 用户确认正式部署方案沿用 Node.js 20.19 和仓库锁定的 SDK 3.18.7，分开部署加密撤回入口与回执清理作业。日志保留采用内置日志 7 天、受限函数专用 CLS 1 天。部署前留存代码和配置，回滚时保留加密回执查询能力。目标环境确定后先做只读回查，再按前述顺序用合成数据验收。正式发布单独授权。
 
+正式发布前的两个候选代码包由 `node tools/sp09-release/build.cjs` 生成到 `.local/sp09-release`。构建复用仓库的 SP09 服务端入口和清理作业，CloudBase Node SDK 沿用仓库锁定的 `3.18.7`。撤回入口继续使用隔离真机验证过的微信服务端 SDK `4.0.2`，每次调用读取可信微信上下文。代码包配置由部署环境注入，两个函数都要求 `SP09_ENV_ID` 与实际运行环境一致。撤回函数另需 `SP09_WECHAT_APP_ID`、`SP09_WITHDRAWAL_SIGNING_KEY` 和 `SP09_ENVELOPE_PRIVATE_KEY_B64`。小程序仍由目标环境、函数名称及公钥构建参数绑定。[CloudBase 云函数环境变量](https://docs.cloudbase.net/cloud-function/function-configuration/env)
+
+清理函数部署时只授权指定定时器触发。代码同时核对平台 `TRIGGER_SRC`、事件类型和触发器名，使用固定的正式回执集合，只记录汇总指标。本地打包测试覆盖环境错配、非定时调用拒绝、逐次读取微信上下文和到期删除。正式环境仍须验证平台注入的触发来源、客户端直调拒绝、5 分钟调度和积压告警。当前代码包未绑定云环境。[CloudBase 定时触发器](https://docs.cloudbase.net/cloud-function/timer-trigger)
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
