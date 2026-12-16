@@ -229,6 +229,8 @@ SP09 正式部署前的核对顺序如下。执行云端写入前，由用户确
 
 候选清理函数的客户端限权采用 PG 环境的 OPA 策略。官方文档说明，PG 模式的小程序原生调用经过 OPA，定时触发走平台内部调用，函数级 `invoke: false` 在 PG 模式不生效。仓库的 `tools/sp09-release/receipt-job-deny.rego` 只拒绝 `sp09IdentityReceiptJob` 的 CloudBase API 函数路径及其子路径。应用前只读备份现有环境策略，核对该函数没有额外的 HTTP 网关路由，并将规则合并至原有 `authz.user` 包。OPA 1.11.0 本地测试覆盖客户端拒绝、其他函数继续沿原策略授权及定时触发输入不匹配此规则。隔离环境的既有策略尚未回查，实际拒绝、调度和通知仍待部署后验收。[CloudBase 函数访问控制](https://docs.cloudbase.net/cloud-function/security-rules) · [PG OPA 策略编写](https://docs.cloudbase.net/database/postgresql/opa-policy) · [OPA 1.11.0](https://github.com/open-policy-agent/opa/releases/tag/v1.11.0)
 
+在 `o2o-f09-pg-test` 中，用户确认语法视图原有自定义 OPA 策略为空，随后确认已保存清理函数的限定拒绝规则。两项候选云函数已创建。命令行回查 `sp09IdentityWithdrawal` 和 `sp09IdentityReceiptJob` 均为 `Active`、Node.js 20.19。分别下载线上代码，两个 `index.js` 的 SHA-256 与本地候选包相应文件一致，包内 SDK 均为 3.18.7。规则的实际客户端拒绝行为仍待真机验证。启用清理定时器前须回查该隔离环境中的目标回执集合、权限和到期索引。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
