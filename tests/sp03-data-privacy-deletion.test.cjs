@@ -262,6 +262,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /明文日志阻断可关闭[^\n]+专用 CLS 主题的 1 天保留[^\n]+环境内置日志和正式部署的实际配置仍须分别回查/);
   assert.match(markdown, /内置日志默认 7 天[^\n]+个人版 2 小时[^\n]+均未给出 `o2o-f09-pg-test` 当前配置[^\n]+专用 CLS 主题的 1 天为此前回查的独立配置/);
   assert.match(markdown, /正式部署准备需先确认目标环境[^\n]+没有找到已启用的正式部署配置/);
+  assert.match(markdown, /环境内置日志的当前保存时长为 7 天[^\n]+专用 CLS 主题此前已核实为 1 天[^\n]+环境级采集开关未单独回查/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
