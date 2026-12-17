@@ -233,7 +233,9 @@ SP09 正式部署前的核对顺序如下。执行云端写入前，由用户确
 
 用户回查隔离环境的 `sp09_identity_cleanup_results` 为空，权限为 `ADMINONLY`，已创建 `operationId` 唯一升序索引和 `expiresAtMs` 非唯一升序索引。非管理员测试账号扫描真机预览码，调用候选清理函数时页面显示「OPA 规则已命中」。定时清理验收准备了两条合成回执，预期首次调度只删除已到期记录，下一次调度删除数为 0，未到期回执继续保留。以定时调用的日志和集合复查为验收证据。
 
-2026-12-16 隔离候选清理函数的两次定时调用均为 200。CloudBase 截图显示北京时间 18:50:12 `scanned=1`、`deleted=1`、`failed=0`，18:55:07 `scanned=0`、`deleted=0`、`failed=0`，间隔 4 分 55 秒。两次均记录 `SP09_RECEIPT_CADENCE`，积压为 0 且没有触发告警。定时触发和重复扫描结果符合预期，未到期回执仍需通过集合列表独立回查。
+2026-12-16 隔离候选清理函数的两次定时调用均为 200。CloudBase 截图显示北京时间 18:50:12 `scanned=1`、`deleted=1`、`failed=0`，18:55:07 `scanned=0`、`deleted=0`、`failed=0`，间隔 4 分 55 秒。两次均记录 `SP09_RECEIPT_CADENCE`，积压为 0 且没有触发告警。
+
+CloudBase 集合截图独立确认 `pgdoc_data.sp09_identity_cleanup_results` 仅剩 1 条合成回执，`_id` 末尾为 `0f0feeae6`，状态为 `completed`，到期时间与完成时间相差 7 天。隔离候选定时清理验收通过，覆盖到期删除、未到期保留和重复扫描。
 
 ## 4. 横切数据与供应商
 
