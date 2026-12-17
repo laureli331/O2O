@@ -274,7 +274,8 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /`pgdoc_data\.sp09_identity_cleanup_results` 仅剩 1 条合成回执[^\n]+`0f0feeae6`[^\n]+`completed`[^\n]+相差 7 天[^\n]+隔离候选定时清理验收通过/);
   assert.match(markdown, /正式环境 `o2o-pg-prod`[^\n]+五个 SP09 集合均为 `ADMINONLY`[^\n]+非管理员测试微信[^\n]+「10\/10 项明确被权限拒绝」[^\n]+直读与直写[^\n]+仍待部署与验收/);
   assert.match(markdown, /正式环境已创建普通云函数 `sp09IdentityWithdrawal`[^\n]+`Active`[^\n]+Node\.js 20\.19[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+`sp09IdentityReceiptJob` 等待先安装并回查限定拒绝规则/);
-  assert.match(markdown, /OPA 语法视图回查[^\n]+`sp09IdentityReceiptJob`[^\n]+`Active`[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+省略定时触发器配置[^\n]+待真机核验/);
+  assert.match(markdown, /OPA 语法视图回查[^\n]+`sp09IdentityReceiptJob`[^\n]+`Active`[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+省略定时触发器配置/);
+  assert.match(markdown, /正式环境 `o2o-pg-prod` 的清理函数权限预览[^\n]+非管理员测试微信真机直调 `sp09IdentityReceiptJob` 显示「OPA 规则已命中」[^\n]+定时触发、到期清理与微信告警送达仍待验收/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {

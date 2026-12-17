@@ -241,7 +241,9 @@ CloudBase 集合截图独立确认 `pgdoc_data.sp09_identity_cleanup_results` �
 
 同日，正式环境已创建普通云函数 `sp09IdentityWithdrawal`。开发者工具回查状态为 `Active`、运行时为 Node.js 20.19，下载的 `index.js` SHA-256 与候选包一致，包内 CloudBase Node SDK 为 `3.18.7`。正式密钥和运行环境变量尚未注入，V05 正式入口尚未开放。正式环境的自定义 OPA 策略回查为空，`sp09IdentityReceiptJob` 等待先安装并回查限定拒绝规则，清理定时器尚未启用。
 
-随后正式环境的 OPA 语法视图回查，已保存的两条拒绝规则只匹配 `sp09IdentityReceiptJob` 的 CloudBase API 函数路径及子路径。已创建普通云函数 `sp09IdentityReceiptJob`，状态为 `Active`，运行时为 Node.js 20.19。下载回查确认 `index.js` 的 SHA-256 与候选包一致，CloudBase Node SDK 为 `3.18.7`。本次上传省略定时触发器配置，正式客户端拒绝仍待真机核验，定时器与告警仍待验收。
+随后正式环境的 OPA 语法视图回查，已保存的两条拒绝规则只匹配 `sp09IdentityReceiptJob` 的 CloudBase API 函数路径及子路径。已创建普通云函数 `sp09IdentityReceiptJob`，状态为 `Active`，运行时为 Node.js 20.19。下载回查确认 `index.js` 的 SHA-256 与候选包一致，CloudBase Node SDK 为 `3.18.7`。本次上传省略定时触发器配置。
+
+用户使用正式环境 `o2o-pg-prod` 的清理函数权限预览，确认非管理员测试微信真机直调 `sp09IdentityReceiptJob` 显示「OPA 规则已命中」。本轮完成客户端直调拒绝验收，正式定时触发、到期清理与微信告警送达仍待验收。
 
 ## 4. 横切数据与供应商
 
