@@ -280,6 +280,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /正式专用 CLS 回查北京时间 15:50、15:55、16:00 和 16:05[^\n]+删除 1 条到期回执[^\n]+仅保留未到期对照回执/);
   assert.match(markdown, /导入成功 101 条、失败 0 条[^\n]+删除 100 条[^\n]+记录 1 条 `SP09_RECEIPT_BACKLOG_OVER_10M`[^\n]+922049 毫秒[^\n]+16:31:23 触发通知成功，总发送 1 次、失败 0 次/);
   assert.match(markdown, /16:35:08 下一轮扫描并删除剩余 1 条[^\n]+正式回执集合为空[^\n]+恢复原 3 秒[^\n]+实测满批耗时超过 3 秒/);
+  assert.match(markdown, /用户确认其绑定的微信实际收到 1 条「SP09 正式回执清理积压」告警，正式积压告警送达验收通过/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
