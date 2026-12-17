@@ -276,6 +276,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /正式环境已创建普通云函数 `sp09IdentityWithdrawal`[^\n]+`Active`[^\n]+Node\.js 20\.19[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+`sp09IdentityReceiptJob` 等待先安装并回查限定拒绝规则/);
   assert.match(markdown, /OPA 语法视图回查[^\n]+`sp09IdentityReceiptJob`[^\n]+`Active`[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+省略定时触发器配置/);
   assert.match(markdown, /正式环境 `o2o-pg-prod` 的清理函数权限预览[^\n]+非管理员测试微信真机直调 `sp09IdentityReceiptJob` 显示「OPA 规则已命中」[^\n]+定时触发、到期清理与微信告警送达仍待验收/);
+  assert.match(markdown, /`SP09_ENV_ID=env-d9gvgjzzu8f34092e`[^\n]+内置日志保留期回查为 7 天[^\n]+`sp09-prod-receipt-cleanup`[^\n]+保留 1 天[^\n]+`UpdateFunctionConfiguration`[^\n]+`sp09IdentityReceiptExpiry`[^\n]+`0 \*\/5 \* \* \* \* \*`/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {

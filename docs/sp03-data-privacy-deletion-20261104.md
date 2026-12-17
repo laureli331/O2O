@@ -245,6 +245,8 @@ CloudBase 集合截图独立确认 `pgdoc_data.sp09_identity_cleanup_results` �
 
 用户使用正式环境 `o2o-pg-prod` 的清理函数权限预览，确认非管理员测试微信真机直调 `sp09IdentityReceiptJob` 显示「OPA 规则已命中」。本轮完成客户端直调拒绝验收，正式定时触发、到期清理与微信告警送达仍待验收。
 
+同日，正式清理函数已保存 `SP09_ENV_ID=env-d9gvgjzzu8f34092e`，内置日志保留期回查为 7 天。上海专用 CLS 主题 `sp09-prod-receipt-cleanup` 已创建并回查为标准存储、保留 1 天。腾讯云 `UpdateFunctionConfiguration` 只提交清理函数名称及专用日志集、主题 ID，返回请求编号 `99244297-7b45-4aa6-9c4f-6579c1366f08`，未切换环境级投递。正式回执集合确认无文档后，已保存 `sp09IdentityReceiptExpiry`，配置为 `0 */5 * * * * *`，待按运行日志核对实际投递、清理和微信告警。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
