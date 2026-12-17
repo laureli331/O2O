@@ -277,6 +277,9 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /OPA 语法视图回查[^\n]+`sp09IdentityReceiptJob`[^\n]+`Active`[^\n]+SHA-256[^\n]+`3\.18\.7`[^\n]+省略定时触发器配置/);
   assert.match(markdown, /正式环境 `o2o-pg-prod` 的清理函数权限预览[^\n]+非管理员测试微信真机直调 `sp09IdentityReceiptJob` 显示「OPA 规则已命中」[^\n]+定时触发、到期清理与微信告警送达仍待验收/);
   assert.match(markdown, /`SP09_ENV_ID=env-d9gvgjzzu8f34092e`[^\n]+内置日志保留期回查为 7 天[^\n]+`sp09-prod-receipt-cleanup`[^\n]+保留 1 天[^\n]+`UpdateFunctionConfiguration`[^\n]+`sp09IdentityReceiptExpiry`[^\n]+`0 \*\/5 \* \* \* \* \*`/);
+  assert.match(markdown, /正式专用 CLS 回查北京时间 15:50、15:55、16:00 和 16:05[^\n]+删除 1 条到期回执[^\n]+仅保留未到期对照回执/);
+  assert.match(markdown, /导入成功 101 条、失败 0 条[^\n]+删除 100 条[^\n]+记录 1 条 `SP09_RECEIPT_BACKLOG_OVER_10M`[^\n]+922049 毫秒[^\n]+16:31:23 触发通知成功，总发送 1 次、失败 0 次/);
+  assert.match(markdown, /16:35:08 下一轮扫描并删除剩余 1 条[^\n]+正式回执集合为空[^\n]+恢复原 3 秒[^\n]+实测满批耗时超过 3 秒/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
