@@ -239,6 +239,8 @@ CloudBase 集合截图独立确认 `pgdoc_data.sp09_identity_cleanup_results` �
 
 2026-12-17 正式环境 `o2o-pg-prod`（`env-d9gvgjzzu8f34092e`）已开通 PG Document。控制台回查 `pgdoc_data` 中五个 SP09 集合均为 `ADMINONLY`，微信绑定 `(appId, openId)` 组合唯一升序索引、回执 `operationId` 唯一升序索引及 `expiresAtMs` 非唯一升序索引均已建立。用户报告，使用正式 AppID `wx2414399d423dfb65` 的真机预览与非管理员测试微信运行合成探针，页面显示「10/10 项明确被权限拒绝」，覆盖五个集合的直读与直写。此轮验收范围为客户端集合访问权限，正式撤回函数、回执清理函数和调度仍待部署与验收。
 
+同日，正式环境已创建普通云函数 `sp09IdentityWithdrawal`。开发者工具回查状态为 `Active`、运行时为 Node.js 20.19，下载的 `index.js` SHA-256 与候选包一致，包内 CloudBase Node SDK 为 `3.18.7`。正式密钥和运行环境变量尚未注入，V05 正式入口尚未开放。正式环境的自定义 OPA 策略回查为空，`sp09IdentityReceiptJob` 等待先安装并回查限定拒绝规则，清理定时器尚未启用。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
