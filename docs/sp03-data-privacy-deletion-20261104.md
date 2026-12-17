@@ -237,6 +237,8 @@ SP09 正式部署前的核对顺序如下。执行云端写入前，由用户确
 
 CloudBase 集合截图独立确认 `pgdoc_data.sp09_identity_cleanup_results` 仅剩 1 条合成回执，`_id` 末尾为 `0f0feeae6`，状态为 `completed`，到期时间与完成时间相差 7 天。隔离候选定时清理验收通过，覆盖到期删除、未到期保留和重复扫描。
 
+2026-12-17 正式环境 `o2o-pg-prod`（`env-d9gvgjzzu8f34092e`）已开通 PG Document。控制台回查 `pgdoc_data` 中五个 SP09 集合均为 `ADMINONLY`，微信绑定 `(appId, openId)` 组合唯一升序索引、回执 `operationId` 唯一升序索引及 `expiresAtMs` 非唯一升序索引均已建立。用户报告，使用正式 AppID `wx2414399d423dfb65` 的真机预览与非管理员测试微信运行合成探针，页面显示「10/10 项明确被权限拒绝」，覆盖五个集合的直读与直写。此轮验收范围为客户端集合访问权限，正式撤回函数、回执清理函数和调度仍待部署与验收。
+
 ## 4. 横切数据与供应商
 
 ### 技术日志（TECH-LOGS）
