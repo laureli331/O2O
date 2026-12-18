@@ -281,6 +281,10 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /导入成功 101 条、失败 0 条[^\n]+删除 100 条[^\n]+记录 1 条 `SP09_RECEIPT_BACKLOG_OVER_10M`[^\n]+922049 毫秒[^\n]+16:31:23 触发通知成功，总发送 1 次、失败 0 次/);
   assert.match(markdown, /16:35:08 下一轮扫描并删除剩余 1 条[^\n]+正式回执集合为空[^\n]+恢复原 3 秒[^\n]+实测满批耗时超过 3 秒/);
   assert.match(markdown, /用户确认其绑定的微信实际收到 1 条「SP09 正式回执清理积压」告警，正式积压告警送达验收通过/);
+  assert.match(markdown, /2026-12-18 正式环境回读[^\n]+超时为 30 秒[^\n]+单次导入 101 条/);
+  assert.match(markdown, /18:00:14，扫描并删除 100 条，失败 0 条，运行耗时 6\.401 秒[^\n]+1 条积压事件/);
+  assert.match(markdown, /18:05:09，扫描并删除剩余 1 条，失败 0 条，运行耗时 0\.367 秒[^\n]+集合回查为空/);
+  assert.match(markdown, /仅记录 18:01:23 一次告警通知发送成功[^\n]+唯一接收渠道为用户绑定的微信/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
