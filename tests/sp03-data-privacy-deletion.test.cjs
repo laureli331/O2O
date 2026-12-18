@@ -285,6 +285,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /18:00:14，扫描并删除 100 条，失败 0 条，运行耗时 6\.401 秒[^\n]+1 条积压事件/);
   assert.match(markdown, /18:05:09，扫描并删除剩余 1 条，失败 0 条，运行耗时 0\.367 秒[^\n]+集合回查为空/);
   assert.match(markdown, /仅记录 18:01:23 一次告警通知发送成功[^\n]+唯一接收渠道为用户绑定的微信/);
+  assert.match(markdown, /本轮微信实收 1 条「SP09 正式回执清理积压」告警，30 秒配置下的单条告警送达复测通过/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
