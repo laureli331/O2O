@@ -292,6 +292,7 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /身份资格已为 `expired`[^\n]+回执为 `completed`[^\n]+604,800,000 毫秒[^\n]+临时初始化入口已替换[^\n]+首发回退仍待验收/);
   assert.match(markdown, /正式 PG 集合对独立合成账号完成两种提交顺序[^\n]+两轮各有 17 项断言通过[^\n]+注入查询异常/);
   assert.match(markdown, /SP09_WITHDRAWAL_MODE=query-only[^\n]+已签发票据的提交均被拒绝[^\n]+正确凭据仍只返回 `completed` 状态/);
+  assert.match(markdown, /sp09IdentityWithdrawal` 通过微信开发者工具 CLI 做了代码文件增量更新[^\n]+34d40c8f-fb6b-11f1-b255-52540037dd0c[^\n]+小程序尚未提审/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
