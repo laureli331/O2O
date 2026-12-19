@@ -288,6 +288,8 @@ test('SP09 alert evidence records one isolated send, scoped cleanup, and the pro
   assert.match(markdown, /本轮微信实收 1 条「SP09 正式回执清理积压」告警，30 秒配置下的单条告警送达复测通过/);
   assert.match(markdown, /微信公众平台截图显示无线上版本、无待审版本[^\n]+首发前需验证暂停新增撤回并保留加密回执查询/);
   assert.match(markdown, /sp09IdentityWithdrawal` 已保存并回读[^\n]+四项环境变量[^\n]+V05 真机预览码[^\n]+撤回、回执查询和发布仍待完成/);
+  assert.match(markdown, /2026-12-19 正式环境复测前[^\n]+V05 查询到「清理已完成」[^\n]+三次成功调用/);
+  assert.match(markdown, /身份资格已为 `expired`[^\n]+回执为 `completed`[^\n]+604,800,000 毫秒[^\n]+临时初始化入口已替换[^\n]+首发回退仍待验收/);
 });
 
 test('Markdown and JSON expose the completed preparation scope, source conflict, open gates and unresolved terms', () => {
