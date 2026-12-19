@@ -160,6 +160,17 @@ test('FR00-06 separates F04 publication recovery layers from SP09 withdrawal evi
   assert.match(section, /原稳定请求键查询/);
 });
 
+test('FR00-07 defines selection acceptance and preserves the formal evidence gates', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### FR00-07 维修／跑腿选人确认验收方案')[1]?.split('沿用 [E03')[0];
+  assert.ok(section);
+  assert.match(section, /非发布者、跨需求申请、失效申请及换绑后的旧结果查询均被拒绝/);
+  assert.match(section, /两个请求从同一需求版本[^\n]+只有一笔成交[^\n]+通知意图只有一条/);
+  assert.match(section, /原键走只读查询[^\n]+同键同载荷返回原结果，同键异载荷拒绝[^\n]+不自动重发/);
+  assert.match(section, /尚缺正式选人处理器、物理唯一约束及可查询终态接线/);
+  assert.match(section, /云端写入及 A3-03 解除 HOLD 需用户确认，FR01 未放行/);
+});
+
 test('F04 transport candidates preserve the client compatibility and live trust gates', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = document.split('#### F04 私密附件的小程序传输候选')[1]

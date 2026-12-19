@@ -129,6 +129,12 @@ test('selection command accepts only chosen application and time version as clie
   const parsed = parseRequestSelectionCommand(input);
   assert.equal(parsed.ok, true);
   assert.equal(parseRequestSelectionCommand({ ...input, payload: { ...input.payload, applicantId: 'forged' } }).ok, false);
+  for (const field of ['accountId', 'demandOwnerId', 'contactAuthorization', 'commissionPolicyVersion', 'trustedNowEpochMs']) {
+    assert.deepEqual(parseRequestSelectionCommand({ ...input, [field]: 'client-value' }),
+      { ok: false, reason: 'command-unexpected-field' }, field);
+    assert.deepEqual(parseRequestSelectionCommand({ ...input, payload: { ...input.payload, [field]: 'client-value' } }),
+      { ok: false, reason: 'unexpected-payload-field' }, field);
+  }
   assert.equal(parseRequestSelectionCommand({ ...input, expectedVersion: undefined }).ok, false);
 });
 
