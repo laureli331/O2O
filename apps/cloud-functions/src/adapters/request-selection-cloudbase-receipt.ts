@@ -1,0 +1,22 @@
+import type { RequestSelectionWritePorts } from '../../../../packages/shared/src/application/request-selection-service';
+import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import type { CloudBaseF09Transaction } from './private-address-book-cloudbase-transaction-runner';
+
+type SelectionReceipt = Parameters<RequestSelectionWritePorts<CloudBaseF09Transaction>['insertOriginal']>[2];
+type ReceiptTransaction = CloudBaseF09Transaction & {
+  collection(name: string): { add(data: object): Promise<unknown> };
+};
+
+const FIELDS = ['accountId', 'objectId', 'requestId', 'digest', 'round', 'transactionId'] as const;
+
+export function createCloudBaseRequestSelectionReceiptInsert(collection: string) {
+  if (collection !== 'sp08_selection_receipts') throw new Error('SELECTION_INVALID_RECEIPT_COLLECTION');
+  return async (transaction: ReceiptTransaction, claimId: string, receipt: SelectionReceipt): Promise<void> => {
+    if (typeof claimId !== 'string' || claimId.trim().length === 0) throw new Error('SELECTION_INVALID_RECEIPT_KEY');
+    const record: Record<string, unknown> = { _id: claimId };
+    for (const field of FIELDS) record[field] = receipt[field];
+    const result: unknown = await transaction.collection(collection).add(record);
+    const confirmed = requireSingleDocumentAddReceipt(result, 'transaction');
+    if (confirmed.documentId !== claimId) throw new Error('SELECTION_RECEIPT_UNCONFIRMED');
+  };
+}

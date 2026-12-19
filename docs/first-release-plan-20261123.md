@@ -271,14 +271,18 @@ shared 新增 `createRequestSelectionRoundDocumentId`：以独立领域标签、
 
 合成存储适配器验证共享用例拒绝无权账号和不匹配的申请，条件冲突或提交前异常不会留下写入，并发竞争只提交一组写入，提交后丢响应可查回原结果。另测篡改回执、同键异载荷、无终态、需求重开和换绑。模拟事务使用进程内快照，正式物理唯一约束、锁定 SDK 的冲突与未知结果映射、云函数、真机及线上验收仍待实现或验证。A3-03 保持 HOLD，FR01 未放行，云端写入和解除 HOLD 需用户确认。
 
-#### FR00-13 选人成交与回执正式集合及唯一性候选（待确认）
+#### FR00-13 选人成交与回执正式集合及唯一性候选（已确认）
 
-**当前登记状态。** FR00-09—12确认了业务不变量、稳定轮次键与本地 create-only 适配，但没有证据表明成交或终态回执已登记为正式 PG/PGDoc 集合或已建立物理唯一索引。SP08 能力图仅记录 CloudBase 支持唯一索引及其缺字段按 null 处理；通用事务探针不证明本业务唯一性。以下名称与字段均为待用户确认的候选，不是正式映射或建索引授权。
+**当前登记状态。** 用户确认成交集合 `sp08_selection_trades`、回执集合 `sp08_selection_receipts`，成交唯一约束 `(objectId ASC, round ASC)`，回执只依赖稳定 `_id`；两集合客户端禁止直读写，写入须按确认规则执行。该决定不授权建集合/索引、云端读写、发布、解除 A3-03 HOLD 或放行 FR01。
 
 | 对象 | 候选集合 | 候选字段/访问 | 唯一性候选与作用 |
 |---|---|---|---|
-| 选人成交 | `sp08_selection_trades` | `_id`、`objectId`、`round`、`applicationId` 及共享用例要求的可信快照；`transactionId` 从 `_id` 派生并返回，不作为独立存储字段；仅服务端读写，客户端不得直读写 | `_id = createRequestSelectionRoundDocumentId(objectId, round)`，作为同一需求同一轮唯一文档身份并支持稳定定位。附加升序联合唯一索引 `(objectId, round)`，防止改用不同 `_id` 绕过一轮一笔不变量。二者保护同一约束但不互相替代：前者是确定性文档键，后者是数据库字段唯一约束。 |
-| 原命令终态回执 | `sp08_selection_receipts` | `_id`、`accountId`、`objectId`、`requestId`、`digest`、`round`、`transactionId`；仅服务端读写，客户端不得直读写 | `_id` 为现有幂等契约生成的稳定原键摘要，唯一文档身份用于同键查回和 create-only 防重复。无证据支持额外联合索引，不建议新增。 |
+| 选人成交 | `sp08_selection_trades` | `_id`、`objectId`、`round`、`applicationId` 及共享用例要求的可信快照；仅服务端读写 | 成交约束 `(objectId ASC, round ASC)`；云端索引仍须另行授权和验证。 |
+| 原命令终态回执 | `sp08_selection_receipts` | `_id`、`accountId`、`objectId`、`requestId`、`digest`、`round`、`transactionId`；仅服务端读写 | 只用稳定 `_id`，不添加其他唯一约束。 |
+
+#### FR00-14 回执事务 create-only 本地适配
+
+新增本地 `request-selection-cloudbase-receipt.ts`，仅允许指定已确认的回执集合，事务内单次 `add`，投影 `_id, accountId, objectId, requestId, digest, round, transactionId` 七字段，不传原操作键或额外字段；复用 `cloudbase-add-result.ts` 确认回执 ID 与稳定键一致。测试覆盖成功投影、SDK 错误回执、错 ID、异常及仅调用一次。事务内精确 `_id` 读口与权限尚未接线；本轮仅实现 create-only。Node SDK 3.18.7 stub 为离线序列化证据，不能证明云端冲突映射或提交语义。未连接/写云、建集合或索引、发布；A3-03 保持 HOLD，FR01 未放行。
 
 **冲突及恢复候选。** 成交和回执须与需求/申请条件更新、授权、通知意图在同一事务提交。明确唯一冲突或条件未命中且事务明确回滚后，先按原键只读查回：若已存在且载荷一致则返回原成交结果；否则提示用户重新确认选择，不自动重试、不覆盖记录。提交结果不明（超时、连接中断或 SDK 未能证明提交/回滚）：不得自动重试或覆盖，保持“结果确认中”，只调用独立只读原键查询；查到相同终态返回原结果，查到不同载荷拒绝并人工处理，授权范围内无终态仍返回未知。当前绑定/对象权限丢失时拒绝查回，不泄露是否存在记录。原键重试须保持原键且规范化载荷相同：相同终态只读返回原结果；载荷不同拒绝；原键查无终态不得据此自动重发。任何路径都不得改写已提交终态或产生“成功但无成交/回执”的终态。
 
