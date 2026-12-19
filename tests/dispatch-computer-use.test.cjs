@@ -10,6 +10,7 @@ test('dispatch instructions prioritize browser text and WeChat CLI with UI fallb
   assert.ok(section, '调度 Agent 的 Computer Use 使用规则缺失');
   assert.match(section, /腾讯云网页只读查询优先用内置浏览器/);
   assert.match(section, /先检查当前任务可用的浏览器/);
+  assert.match(section, /内置浏览器与 Edge 扩展同时可用时，即使 Edge 已打开目标页面，也先使用内置浏览器/);
   assert.match(section, /内置浏览器不可用时，优先通过 Edge 扩展访问目标页面/);
   assert.match(section, /两种方式都先用页面文字和控件读取必要字段，只有这些信息不足以定位控件或核实结果时才截图/);
   assert.match(section, /微信开发者工具优先复用项目现有 CLI/);
