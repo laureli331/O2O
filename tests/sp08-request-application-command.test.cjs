@@ -26,9 +26,24 @@ function load(relativePath, cache = new Map()) {
 const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
 const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELECTION_BOUNDARY } = load('contracts/request-selection-command.ts');
 const { calculateCommissionFen, CURRENT_COMMISSION_POLICY } = load('contracts/commission-policy.ts');
-const { createIdempotencyDocumentId, resolveIdempotencyReuse } = load('contracts/idempotency.ts');
+const { createIdempotencyDocumentId, createRequestSelectionRoundDocumentId, resolveIdempotencyReuse } = load('contracts/idempotency.ts');
 const { resolveAccountIdentity } = load('application/resolve-account-identity.ts');
 const { queryRequestSelection, submitRequestSelection } = load('application/request-selection-service.ts');
+
+test('selection round candidate document IDs are stable, domain-separated, and independent of operation keys', () => {
+  const digest = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+  const first = createRequestSelectionRoundDocumentId('demand-A', 1, digest);
+  assert.equal(first.ok, true);
+  assert.equal(first.documentId.length, 'selround_v1_'.length + 64);
+  assert.deepEqual(createRequestSelectionRoundDocumentId('demand-A', 1, digest), first);
+  assert.notEqual(createRequestSelectionRoundDocumentId('demand-B', 1, digest).documentId, first.documentId);
+  assert.notEqual(createRequestSelectionRoundDocumentId('demand-A', 2, digest).documentId, first.documentId);
+  assert.notEqual(createIdempotencyDocumentId({ trustedScope: 'publisher', operation: 'request.select', operationKey: 'k' }, digest).documentId, first.documentId);
+  assert.equal(createRequestSelectionRoundDocumentId(' ', 1, digest).reason, 'empty-object-id');
+  assert.equal(createRequestSelectionRoundDocumentId('d', 0, digest).reason, 'invalid-round');
+  assert.equal(createRequestSelectionRoundDocumentId('d', Number.MAX_SAFE_INTEGER + 1, digest).reason, 'invalid-round');
+  assert.equal(createRequestSelectionRoundDocumentId('d', 1, () => 'bad').reason, 'invalid-sha256-output');
+});
 
 test('selection use case rolls back partial writes and recovers a committed result through read-only ports', async () => {
   const demand = { objectId: 'd', ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true };

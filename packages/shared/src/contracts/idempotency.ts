@@ -14,6 +14,25 @@ export interface IdempotencyDocumentIdInput {
 
 export type IdempotencySha256Utf8Hex = (serializedInput: string) => string;
 
+export type RequestSelectionRoundDocumentIdResult =
+  | { readonly ok: true; readonly documentId: string }
+  | { readonly ok: false; readonly reason: 'empty-object-id' | 'invalid-round' | 'serialization-failed' | 'invalid-sha256-output' };
+
+/** Candidate deterministic create-only claim key; this does not prove a physical unique constraint. */
+export function createRequestSelectionRoundDocumentId(
+  objectId: string,
+  round: number,
+  sha256Utf8Hex: IdempotencySha256Utf8Hex,
+): RequestSelectionRoundDocumentIdResult {
+  if (objectId.trim().length === 0) return { ok: false, reason: 'empty-object-id' };
+  if (!Number.isSafeInteger(round) || round < 1) return { ok: false, reason: 'invalid-round' };
+  const serializedInput = JSON.stringify(['o2o.request-selection-round', 1, objectId, round]);
+  if (typeof serializedInput !== 'string') return { ok: false, reason: 'serialization-failed' };
+  const digest = sha256Utf8Hex(serializedInput);
+  if (!/^[a-f0-9]{64}$/.test(digest)) return { ok: false, reason: 'invalid-sha256-output' };
+  return { ok: true, documentId: `selround_v1_${digest}` };
+}
+
 export type IdempotencyDocumentIdResult =
   | { readonly ok: true; readonly documentId: string }
   | {
