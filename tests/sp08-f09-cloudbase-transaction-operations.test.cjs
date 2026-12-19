@@ -88,6 +88,33 @@ test('F09 CloudBase transaction operations confirm add, upsert, update, and dele
   ]);
 });
 
+test('FR00-12 selection trade insert is create-only and validates the transaction receipt', async () => {
+  const { createCloudBaseRequestSelectionTradeInsert } = loadTypeScriptModule(
+    'apps/cloud-functions/src/adapters/request-selection-cloudbase-trade.ts',
+  );
+  const trade = { objectId: 'object-a', round: 2, publisherAccountId: 'publisher-a', applicationId: 'application-a', applicantAccountId: 'applicant-a', commissionPolicyVersion: 'v1', commissionTerms: { rateBasisPoints: 500 } };
+  const hash = () => 'a'.repeat(64);
+  const calls = [];
+  const transaction = { collection(name) { return { async add(data) { calls.push({ name, data }); return { id: data._id, inserted: 1, ok: 1 }; } }; } };
+  const insert = createCloudBaseRequestSelectionTradeInsert('injected-trades', hash);
+  const id = await insert(transaction, trade);
+  assert.equal(id, calls[0].data._id);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'injected-trades');
+  assert.deepEqual(calls[0].data, { ...trade, _id: id });
+
+  for (const receipt of [{ code: 'DATABASE_DUPLICATE_WRITE' }, { id: 'wrong-id', inserted: 1, ok: 1 }]) {
+    let count = 0;
+    const tx = { collection() { return { async add() { count += 1; return receipt; } }; } };
+    await assert.rejects(insert(tx, trade));
+    assert.equal(count, 1);
+  }
+  let thrownCount = 0;
+  const throwingTx = { collection() { return { async add() { thrownCount += 1; throw new Error('synthetic conflict'); } }; } };
+  await assert.rejects(insert(throwingTx, trade), /synthetic conflict/);
+  assert.equal(thrownCount, 1);
+});
+
 test('F09 CloudBase transaction operations reject unconfirmed SDK results and invalid payloads', async (context) => {
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
