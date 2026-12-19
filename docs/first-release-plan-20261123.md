@@ -300,7 +300,7 @@ shared 新增 `createRequestSelectionRoundDocumentId`：以独立领域标签、
 
 #### FR00-17 提交端口离线组合准备
 
-新增本地 factory，把 shared 提交流程的 `insertTrade`、`insertOriginal`、`readOriginalForWrite` 固定接至 `sp08_selection_trades` 与 `sp08_selection_receipts` 的既有适配器；可信绑定、需求/申请事实、授权/通知、账号写控制与原子事务仍由调用方注入。未创建云函数入口，未连接或写云。离线 TypeScript 检查通过；端到端提交合成验收仍待补齐，不能据此认定已验证组合事务。
+新增本地 factory，把 shared 提交流程的 `insertTrade`、`insertOriginal`、`readOriginalForWrite` 固定接至 `sp08_selection_trades` 与 `sp08_selection_receipts` 的既有适配器；可信绑定、需求/申请事实、授权/通知、账号写控制与原子事务仍由调用方注入。合成集成测试覆盖首次写成交及回执、固定集合和 ID、同键回放只读原回执且不重复 add、所有事务读写使用同一 fake transaction，以及成交 add 抛错后不继续回执 add 且原错误传播。未创建云函数入口，未连接或写云。该 fake 验收不证明真实 SDK 回滚行为。
 
 后续隔离验收准备至少需先确认隔离环境、正式集合映射和可回退/清理边界，再以专用合成账号与需求、申请执行读写顺序与重放检查，保存每步事务 ID、SDK 原始结果/错误、最终可见性和清理后回查证据。当前正式需求/申请/授权/通知物理映射、一致快照行为、CloudBase 实际错误分类及冲突/提交语义均未核实；本单元不创建任何资源，也不申请写云或解除 HOLD。A3-03 保持 HOLD，FR01 未放行。
 

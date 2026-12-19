@@ -167,6 +167,59 @@ test('FR00-16 verifies demand ownership in the same view before reading the rece
   assert.deepEqual(events, []);
 });
 
+test('FR00-17 composes submit add/read adapters in one synthetic transaction and replays without adds', async () => {
+  const { createCloudBaseRequestSelectionSubmit } = loadTypeScriptModule('apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts');
+  const sha = (value) => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const input = { protocolVersion: 1, requestId: 'req-1', objectId: 'demand-1', operation: 'request.select', operationKey: 'op-key', expectedVersion: 1, payload: { applicationId: 'application-1', acceptedTimeVersion: 1 } };
+  const persisted = new Map();
+  const calls = [];
+  let transaction;
+  let failTrade = false;
+  const injected = {
+    expectedWechatAppId: 'app', sha256Utf8Hex: sha, nowMilliseconds: () => 100,
+    readVerifiedWechatIdentity: async () => ({ appId: 'app', openId: 'publisher' }),
+    async runAtomic(work) {
+      const tx = { getTransactionId: () => 'synthetic-selection-tx', commit: async () => ({}), rollback: async () => ({}), commited: false, aborted: false,
+        collection(name) { return { doc(id) { return { async get() { assert.equal(transaction, tx); calls.push(['get', name, id]); return { data: persisted.get(`${name}:${id}`) ?? null }; } }; }, async add(data) {
+          assert.equal(transaction, tx);
+          calls.push(['add', name, data]);
+          if (name === 'sp08_selection_trades' && failTrade) throw new Error('synthetic add failure');
+          if (name === 'sp08_selection_trades') persisted.set(`${name}:${data._id}`, data);
+          if (name === 'sp08_selection_receipts') persisted.set(`${name}:${data._id}`, data);
+          return { id: data._id, inserted: 1, ok: 1 };
+        } }; } };
+      transaction = tx;
+      return work(tx);
+    },
+    findBindingsForWrite: async (tx) => { assert.equal(tx, transaction); return [{ appId: 'app', openId: 'publisher', accountId: 'owner' }]; },
+    readDemandForWrite: async (tx, id) => { assert.equal(tx, transaction); return { objectId: id, ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true }; },
+    readSelectionFacts: async (tx, demand, applicationId) => { assert.equal(tx, transaction); return { demandId: demand.objectId, applicationDemandId: demand.objectId, demandVersion: 1, timeVersion: 1, applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, applicationId, applicationIsActive: true, applicationActorId: 'applicant', demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.30' }; },
+    readAccountControl: async (_tx, accountId) => ({ accountId, revision: 0 }),
+    updateAccountControlIfCurrent: async () => 1,
+    selectDemandIfCurrent: async () => 1,
+    selectApplicationIfCurrent: async () => 1,
+    insertAuthorization: async (tx) => { assert.equal(tx, transaction); },
+    insertNotificationIntent: async (tx) => { assert.equal(tx, transaction); },
+  };
+  const submit = createCloudBaseRequestSelectionSubmit(sha, injected);
+  assert.equal((await submit(input)).kind, 'selected');
+  const firstAdds = calls.filter(([kind]) => kind === 'add');
+  assert.deepEqual(firstAdds.map(([, name]) => name), ['sp08_selection_trades', 'sp08_selection_receipts']);
+  const { createRequestSelectionRoundDocumentId } = loadTypeScriptModule('packages/shared/src/contracts/idempotency.ts');
+  assert.equal(firstAdds[0][2]._id, createRequestSelectionRoundDocumentId('demand-1', 1, sha).documentId);
+  const tradeId = firstAdds[0][2]._id;
+  const receiptId = firstAdds[1][2]._id;
+  assert.equal(persisted.get(`sp08_selection_receipts:${receiptId}`).transactionId, tradeId);
+  const readsBeforeReplay = calls.filter(([kind]) => kind === 'get').length;
+  assert.equal((await submit(input)).kind, 'replayed');
+  assert.equal(calls.filter(([kind]) => kind === 'add').length, 2);
+  assert.equal(calls.filter(([kind]) => kind === 'get').length, readsBeforeReplay + 1);
+  calls.length = 0;
+  failTrade = true;
+  await assert.rejects(submit({ ...input, operationKey: 'another-key' }), /synthetic add failure/);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'add').map(([, name]) => name), ['sp08_selection_trades']);
+});
+
 test('F09 CloudBase transaction operations reject unconfirmed SDK results and invalid payloads', async (context) => {
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
