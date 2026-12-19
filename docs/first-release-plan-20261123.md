@@ -294,6 +294,10 @@ shared 新增 `createRequestSelectionRoundDocumentId`：以独立领域标签、
 
 新增事务内单文档读取适配，固定使用已确认集合 `sp08_selection_receipts` 和稳定 `_id`，结果仅投影 `_id, accountId, objectId, requestId, digest, round, transactionId`；缺失 data 为 `null`，SDK 错误形状、异常、坏数据及返回 `_id` 不匹配均拒绝，不降格为空记录。复用 F09 事务读取器的响应形状解析核心，F09 自身集合白名单保持不变。合成测试及 Node 20 TypeScript 检查通过。此单元未接入可信账号绑定/需求归属及先授权后查询的原子只读入口，因此不能作为用户查询功能或授权已完成的证据；该接线需后续单元完成。未连接/写云、建集合或索引、发布；A3-03 保持 HOLD，FR01 未放行。
 
+#### FR00-16 回执查询需求归属顺序的本地接线
+
+新增 CloudBase 风格查询适配，将 shared 查询编排接到注入的只读视图、账号绑定和需求读取端口。先在同一视图核验需求记录为对象且 `objectId`、`ownerAccountId` 精确匹配，再读取回执稳定 `_id`；权限不匹配时拒绝且不访问回执。合成测试验证视图对象相同、需求核验先于回执读取、无回执返回 unknown，以及错误归属拒绝。Node 20 定向测试 15/15 和 Cloud Functions TypeScript 检查通过。该适配不指定正式需求集合，也未证明 CloudBase 真实只读事务一致性、身份入口或运行时授权；调用方必须注入可信绑定和已核实的数据端口。未连接/写云、建集合或索引、发布；A3-03 保持 HOLD，FR01 未放行。
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)

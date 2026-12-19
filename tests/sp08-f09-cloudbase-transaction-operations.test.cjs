@@ -146,6 +146,27 @@ test('FR00-15 reads only the stable receipt document and rejects malformed SDK r
   await assert.rejects(readCloudBaseRequestSelectionReceipt({ ...tx, collection() { return { doc() { return { async get() { return { code: 'FAILED', data: null }; } }; } }; } }, 'stable-id'));
 });
 
+test('FR00-16 verifies demand ownership in the same view before reading the receipt', async () => {
+  const { queryCloudBaseRequestSelection } = loadTypeScriptModule('apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts');
+  const { createIdempotencyDocumentId } = loadTypeScriptModule('packages/shared/src/contracts/idempotency.ts');
+  const command = { protocolVersion: 1, objectId: 'obj', operation: 'request.select', operationKey: 'op', requestId: 'request-1', expectedVersion: 1, payload: { applicationId: 'app', acceptedTimeVersion: 1 } };
+  const sha = (value) => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const { documentId } = createIdempotencyDocumentId({ trustedScope: JSON.stringify(['acct', 'obj']), operation: 'request.select', operationKey: 'op' }, sha);
+  const events = [];
+  const view = { getTransactionId: () => 'view-tx', collection(name) { return { doc(id) { events.push(['receipt-read', name, id]); return { async get() { return { data: null }; } }; } }; } };
+  const ports = {
+    expectedWechatAppId: 'wx-test', sha256Utf8Hex: sha, runReadOnly: (work) => work(view),
+    readVerifiedWechatIdentity: async () => ({ appId: 'wx-test', openId: 'openid' }),
+    findBindingsForRead: async (sameView) => { assert.equal(sameView, view); return [{ accountId: 'acct', appId: 'wx-test', openId: 'openid' }]; },
+    readDemandForQuery: async (sameView, id) => { assert.equal(sameView, view); events.push(['demand', id]); return { objectId: id, ownerAccountId: 'acct' }; },
+  };
+  assert.deepEqual(await queryCloudBaseRequestSelection(command, ports), { kind: 'unknown', requestId: 'request-1' });
+  assert.deepEqual(events, [['demand', 'obj'], ['receipt-read', 'sp08_selection_receipts', documentId]]);
+  events.length = 0;
+  assert.deepEqual(await queryCloudBaseRequestSelection(command, { ...ports, readDemandForQuery: async () => ({ objectId: 'obj', ownerAccountId: 'other' }) }), { kind: 'forbidden' });
+  assert.deepEqual(events, []);
+});
+
 test('F09 CloudBase transaction operations reject unconfirmed SDK results and invalid payloads', async (context) => {
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',
