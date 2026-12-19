@@ -279,3 +279,16 @@ test('FR00-18 isolation acceptance card retains explicit approval, data isolatio
   assert.match(section, /正式需求、申请、授权、通知的集合\/字段\/索引映射/);
   assert.match(section, /不解除 A3-03 HOLD、不放行 FR01/);
 });
+
+test('FR00-19 records isolated environment snapshot limits and keeps cloud writes gated', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.match(/(#### FR00-19[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section, 'FR00-19 read-only preflight record must be present');
+  assert.match(section, /o2o-f09-pg-test-d2fdhy2c3aaa4c3a/);
+  assert.match(section, /2027-01-15 23:59:59/);
+  assert.match(section, /不是全局穷举查询/);
+  assert.match(section, /cloud1-d2gjahlq39bf141c7/);
+  assert.match(section, /尚未批准，不执行/);
+  assert.match(section, /不批量删除/);
+  assert.match(section, /保持 A3-03 HOLD/);
+});
