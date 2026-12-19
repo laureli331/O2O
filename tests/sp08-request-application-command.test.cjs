@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -25,6 +26,139 @@ function load(relativePath, cache = new Map()) {
 const { parseRequestApplicationCommand, matchesCurrentErrandApplicationTerms, REQUEST_APPLICATION_BOUNDARY } = load('contracts/request-application-command.ts');
 const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELECTION_BOUNDARY } = load('contracts/request-selection-command.ts');
 const { calculateCommissionFen, CURRENT_COMMISSION_POLICY } = load('contracts/commission-policy.ts');
+const { createIdempotencyDocumentId, resolveIdempotencyReuse } = load('contracts/idempotency.ts');
+const { resolveAccountIdentity } = load('application/resolve-account-identity.ts');
+
+test('FR00-09 selection model recovers the committed round and leaves competing writes out', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    for (const winner of ['a', 'b']) {
+      await context.test(`${kind}: ${winner} commits first`, async () => {
+        const appId = 'test-app';
+        const bindings = new Map([['publisher', 'owner'], ['visitor', 'outsider']]);
+        const demands = new Map([['d', { owner: 'owner', round: 1, version: 1, open: true }],
+          ['other-demand', { owner: 'owner', round: 1, version: 1, open: true }]]);
+        const applications = new Map([
+          ['a', { demandId: 'd', acceptedVersion: 1 }],
+          ['b', { demandId: 'd', acceptedVersion: 1 }],
+          ['other-application', { demandId: 'other-demand', acceptedVersion: 1 }],
+        ]);
+        const rounds = new Map();
+        const receipts = new Map();
+        let writeAttempts = 0;
+        const hash = (value) => createHash('sha256').update(value, 'utf8').digest('hex');
+        const intent = (applicationId, overrides = {}) => ({ protocolVersion: 1,
+          requestId: `request-${applicationId}`, objectId: 'd', operation: 'request.select',
+          operationKey: `key-${applicationId}`, expectedVersion: 1,
+          payload: { applicationId, acceptedTimeVersion: 1 }, ...overrides });
+
+        async function authorize(input, openId) {
+          const parsed = parseRequestSelectionCommand(input);
+          if (!parsed.ok) return null;
+          const { value: command } = parsed;
+          const account = await resolveAccountIdentity({ expectedWechatAppId: appId,
+            readVerifiedWechatIdentity: async () => ({ appId, openId }),
+            findWechatAccountBindings: async (identity) => bindings.has(identity.openId)
+              ? [{ ...identity, accountId: bindings.get(identity.openId) }] : [],
+          });
+          const demand = demands.get(command.objectId);
+          if (account.kind !== 'resolved' || demand?.owner !== account.accountId) return null;
+          const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([account.accountId, command.objectId]),
+            operation: command.operation, operationKey: command.operationKey }, hash);
+          assert.equal(claim.ok, true);
+          const digest = hash(JSON.stringify([command.expectedVersion, command.payload.applicationId,
+            command.payload.acceptedTimeVersion]));
+          return { command, demand, claimId: claim.documentId, digest };
+        }
+
+        function reuse(receipt, digest) {
+          const result = resolveIdempotencyReuse(receipt.digest === digest ? 'same' : 'different', receipt.result);
+          return result.outcome === 'replay' ? result.originalResult : result.reason;
+        }
+
+        async function lookup(input, openId) {
+          const scope = await authorize(input, openId);
+          if (!scope) return 'forbidden';
+          const receipt = receipts.get(scope.claimId);
+          return receipt ? reuse(receipt, scope.digest) : 'unknown';
+        }
+
+        // Stage competing writes from the same snapshot, then let the test choose commit order.
+        async function stage(input, openId) {
+          const scope = await authorize(input, openId);
+          if (!scope) return 'forbidden';
+          const { command, demand, claimId, digest } = scope;
+          const receipt = receipts.get(claimId);
+          if (receipt) return reuse(receipt, digest);
+          const { applicationId } = command.payload;
+          const application = applications.get(applicationId);
+          const matches = demand.open && application && matchesCurrentSelectionFacts(command, {
+            demandId: command.objectId, applicationDemandId: application.demandId,
+            demandVersion: demand.version, timeVersion: 1, applicationAcceptedDemandVersion: application.acceptedVersion,
+            applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300,
+            trustedNowEpochMs: 100, applicationId, applicationIsActive: applications.has(applicationId),
+            applicationActorId: 'provider', demandKind: kind,
+            errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3',
+          });
+          if (!matches) return 'stale-or-invalid';
+          const roundKey = JSON.stringify([command.objectId, demand.round]);
+          const result = { status: 'succeeded', requestId: command.requestId,
+            value: { transactionId: `trade-${demand.round}-${applicationId}`, round: demand.round } };
+          return (failure) => {
+            writeAttempts += 1;
+            if (rounds.has(roundKey) || demands.get(command.objectId) !== demand) return 'conflict';
+            const staged = { transactionId: result.value.transactionId, applicationId,
+              authorization: { applicationId }, commission: CURRENT_COMMISSION_POLICY.terms[kind],
+              notification: { transactionId: result.value.transactionId } };
+            if (failure === 'before-commit') return 'unknown';
+            rounds.set(roundKey, staged);
+            receipts.set(claimId, { digest, result });
+            demands.set(command.objectId, { ...demand, open: false, version: demand.version + 1 });
+            return failure === 'after-commit' ? 'unknown' : result;
+          };
+        }
+
+        assert.equal(await stage(intent(winner), 'visitor'), 'forbidden');
+        assert.equal(await stage(intent('other-application'), 'publisher'), 'stale-or-invalid');
+        assert.equal(writeAttempts, 0);
+        assert.equal((await stage(intent(winner), 'publisher'))('before-commit'), 'unknown');
+        assert.equal(await lookup(intent(winner), 'publisher'), 'unknown');
+        assert.deepEqual([rounds.size, receipts.size, demands.get('d').version], [0, 0, 1]);
+
+        const [first, second] = await Promise.all([stage(intent(winner), 'publisher'),
+          stage(intent(winner === 'a' ? 'b' : 'a'), 'publisher')]);
+        assert.equal(first('after-commit'), 'unknown');
+        assert.equal(second(), 'conflict');
+        const beforeLookup = writeAttempts;
+        const original = await lookup(intent(winner, { requestId: 'lookup' }), 'publisher');
+        assert.deepEqual(original, { status: 'succeeded', requestId: `request-${winner}`,
+          value: { transactionId: `trade-1-${winner}`, round: 1 } });
+        assert.deepEqual(await stage(intent(winner), 'publisher'), original);
+        assert.equal(await lookup(intent(winner, { objectId: 'other-demand' }), 'publisher'), 'unknown');
+        assert.equal(await lookup(intent(winner, { payload: { applicationId: 'different', acceptedTimeVersion: 1 } }),
+          'publisher'), 'payload-mismatch');
+        bindings.set('publisher', 'outsider');
+        assert.equal(await lookup(intent(winner), 'publisher'), 'forbidden');
+        bindings.set('publisher', 'owner');
+        assert.equal(writeAttempts, beforeLookup);
+        assert.deepEqual([...rounds.values()], [{ transactionId: `trade-1-${winner}`, applicationId: winner,
+          authorization: { applicationId: winner }, commission: CURRENT_COMMISSION_POLICY.terms[kind],
+          notification: { transactionId: `trade-1-${winner}` } }]);
+        assert.equal(receipts.size, 1);
+
+        demands.set('d', { owner: 'owner', round: 2, version: 3, open: true });
+        assert.deepEqual(await lookup(intent(winner), 'publisher'), original);
+        assert.equal(await stage(intent('stale', { payload: { applicationId: winner, acceptedTimeVersion: 1 } }),
+          'publisher'), 'stale-or-invalid');
+        assert.equal(await stage(intent(winner, { operationKey: 'new-round-key', expectedVersion: 3 }),
+          'publisher'), 'stale-or-invalid');
+        applications.set('new-application', { demandId: 'd', acceptedVersion: 3 });
+        const next = await stage(intent('new-application', { expectedVersion: 3 }), 'publisher');
+        assert.equal(next().value.round, 2);
+        assert.deepEqual([rounds.size, receipts.size], [2, 2]);
+      });
+    }
+  }
+});
 
 test('the shared launch commission trial matches the release acceptance plan', () => {
   const plan = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'first-release-plan-20261123.json'), 'utf8'));

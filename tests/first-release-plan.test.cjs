@@ -173,11 +173,21 @@ test('FR00-07 defines selection acceptance and preserves the formal evidence gat
 
 test('FR00-08 keeps selection persistence and recovery open after the local wiring checks', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
-  const section = document.split('#### FR00-08 选人执行接入核对')[1]?.split('沿用 [E03')[0];
+  const section = document.split('#### FR00-08 选人执行接入核对')[1]?.split('#### FR00-09')[0];
   assert.ok(section);
   assert.match(section, /需求和当前服务轮次保证唯一承接/);
   assert.match(section, /有权账号、操作、原需求和原键读取正式终态/);
   assert.match(section, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD/);
+});
+
+test('FR00-09 keeps the unique round and the original result lookup independent', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### FR00-09 选人入口、唯一成交和原键恢复接入方案')[1]?.split('沿用 [E03')[0];
+  assert.ok(section);
+  assert.match(section, /需求编号和服务轮次建立联合唯一约束/);
+  assert.match(section, /当前有权账号、原需求、`request.select` 与原键定位回执/);
+  assert.match(section, /查回时不从需求当前轮次推导键/);
+  assert.match(section, /A3-03 保持 HOLD，FR01 未放行，云端写入和解除 HOLD 需用户确认/);
 });
 
 test('F04 transport candidates preserve the client compatibility and live trust gates', () => {
