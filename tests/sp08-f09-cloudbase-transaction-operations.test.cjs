@@ -137,6 +137,15 @@ test('FR00-14 selection receipt insert projects seven fields and is create-only'
   assert.throws(() => createCloudBaseRequestSelectionReceiptInsert('other_collection'));
 });
 
+test('FR00-15 reads only the stable receipt document and rejects malformed SDK results', async () => {
+  const { readCloudBaseRequestSelectionReceipt } = loadTypeScriptModule('apps/cloud-functions/src/adapters/request-selection-cloudbase-receipt.ts');
+  const calls = [];
+  const tx = { getTransactionId: () => 'synthetic-tx', collection(name) { return { doc(id) { calls.push([name, id]); return { async get() { return { data: { _id: id, accountId: 'a', objectId: 'o', requestId: 'r', digest: 'd', round: 1, transactionId: 't', extra: 'drop' } }; } }; } }; } };
+  assert.deepEqual(await readCloudBaseRequestSelectionReceipt(tx, 'stable-id'), { _id: 'stable-id', accountId: 'a', objectId: 'o', requestId: 'r', digest: 'd', round: 1, transactionId: 't' });
+  assert.deepEqual(calls, [['sp08_selection_receipts', 'stable-id']]);
+  await assert.rejects(readCloudBaseRequestSelectionReceipt({ ...tx, collection() { return { doc() { return { async get() { return { code: 'FAILED', data: null }; } }; } }; } }, 'stable-id'));
+});
+
 test('F09 CloudBase transaction operations reject unconfirmed SDK results and invalid payloads', async (context) => {
   const { createCloudBasePrivateAddressBookTransactionOperations } = loadTypeScriptModule(
     'apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-operations.ts',

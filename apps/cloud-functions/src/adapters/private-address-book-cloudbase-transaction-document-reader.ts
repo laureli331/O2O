@@ -21,10 +21,19 @@ export async function readPrivateAddressBookDocumentInCloudBaseTransaction(
 ): Promise<unknown | null> {
   if (!isValidRead(transaction, collection, documentId)) throw new Error('INVALID_F09_TRANSACTION_DOCUMENT_READ');
 
+  return readCloudBaseTransactionDocument(transaction, collection, documentId);
+}
+
+export async function readCloudBaseTransactionDocument(
+  transaction: CloudBaseTransactionDocumentPort,
+  collection: string,
+  documentId: string,
+): Promise<Record<string, unknown> | null> {
   const result: unknown = await transaction.collection(collection).doc(documentId).get();
   if (!isRecord(result) || !Object.prototype.hasOwnProperty.call(result, 'data')) {
     throw new Error('INVALID_F09_TRANSACTION_DOCUMENT_READ_RESULT');
   }
+  if ('code' in result && result.code) throw new Error('INVALID_F09_TRANSACTION_DOCUMENT_READ_RESULT');
   const data: unknown = result.data;
   if (data === null) return null;
   if (!isRecord(data)) throw new Error('INVALID_F09_TRANSACTION_DOCUMENT_READ_RESULT');

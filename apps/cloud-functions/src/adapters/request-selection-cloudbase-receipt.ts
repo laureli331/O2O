@@ -1,5 +1,6 @@
 import type { RequestSelectionWritePorts } from '../../../../packages/shared/src/application/request-selection-service';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { readCloudBaseTransactionDocument, type CloudBaseTransactionDocumentPort } from './private-address-book-cloudbase-transaction-document-reader';
 import type { CloudBaseF09Transaction } from './private-address-book-cloudbase-transaction-runner';
 
 type SelectionReceipt = Parameters<RequestSelectionWritePorts<CloudBaseF09Transaction>['insertOriginal']>[2];
@@ -19,4 +20,24 @@ export function createCloudBaseRequestSelectionReceiptInsert(collection: string)
     const confirmed = requireSingleDocumentAddReceipt(result, 'transaction');
     if (confirmed.documentId !== claimId) throw new Error('SELECTION_RECEIPT_UNCONFIRMED');
   };
+}
+
+/** Read the stable receipt key exactly once in the caller's transaction. */
+export async function readCloudBaseRequestSelectionReceipt(
+  transaction: CloudBaseTransactionDocumentPort,
+  claimId: string,
+): Promise<unknown | null> {
+  if (typeof claimId !== 'string' || claimId.trim().length === 0) throw new Error('SELECTION_INVALID_RECEIPT_KEY');
+  const record = await readCloudBaseTransactionDocument(transaction, 'sp08_selection_receipts', claimId);
+  if (record === null) return null;
+  if (typeof record !== 'object' || record === null || Array.isArray(record)
+    || !Object.prototype.hasOwnProperty.call(record, '_id') || record._id !== claimId) {
+    throw new Error('SELECTION_INVALID_RECEIPT_READ_RESULT');
+  }
+  const projected: Record<string, unknown> = { _id: claimId };
+  for (const field of FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(record, field)) throw new Error('SELECTION_INVALID_RECEIPT_READ_RESULT');
+    projected[field] = record[field];
+  }
+  return projected;
 }
