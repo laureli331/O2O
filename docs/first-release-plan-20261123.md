@@ -298,6 +298,12 @@ shared 新增 `createRequestSelectionRoundDocumentId`：以独立领域标签、
 
 新增 CloudBase 风格查询适配，将 shared 查询编排接到注入的只读视图、账号绑定和需求读取端口。先在同一视图核验需求记录为对象且 `objectId`、`ownerAccountId` 精确匹配，再读取回执稳定 `_id`；权限不匹配时拒绝且不访问回执。合成测试验证视图对象相同、需求核验先于回执读取、无回执返回 unknown，以及错误归属拒绝。Node 20 定向测试 15/15 和 Cloud Functions TypeScript 检查通过。该适配不指定正式需求集合，也未证明 CloudBase 真实只读事务一致性、身份入口或运行时授权；调用方必须注入可信绑定和已核实的数据端口。未连接/写云、建集合或索引、发布；A3-03 保持 HOLD，FR01 未放行。
 
+#### FR00-17 提交端口离线组合准备
+
+新增本地 factory，把 shared 提交流程的 `insertTrade`、`insertOriginal`、`readOriginalForWrite` 固定接至 `sp08_selection_trades` 与 `sp08_selection_receipts` 的既有适配器；可信绑定、需求/申请事实、授权/通知、账号写控制与原子事务仍由调用方注入。未创建云函数入口，未连接或写云。离线 TypeScript 检查通过；端到端提交合成验收仍待补齐，不能据此认定已验证组合事务。
+
+后续隔离验收准备至少需先确认隔离环境、正式集合映射和可回退/清理边界，再以专用合成账号与需求、申请执行读写顺序与重放检查，保存每步事务 ID、SDK 原始结果/错误、最终可见性和清理后回查证据。当前正式需求/申请/授权/通知物理映射、一致快照行为、CloudBase 实际错误分类及冲突/提交语义均未核实；本单元不创建任何资源，也不申请写云或解除 HOLD。A3-03 保持 HOLD，FR01 未放行。
+
 沿用 [E03 已确认的 F04 规则](sp03-data-privacy-deletion-20261104.md)：任务结束且没有未结争议时立即撤销双方附件访问，有未结争议时仅允许访问处理该争议所需的已关联附件，结案后立即撤权。删除和留存期限仍待确认。
 
 CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node SDK 3.18.7 的 downloadFile 在服务端内部取得临时链接并下载，不能据此证明已返回给客户端的链接会在业务撤权时失效。候选方案是由服务端逐次鉴权后传送私密文件，沿用 shared 的附件规则，并先从可信持久数据验证附件属于本任务及当前授权轮次。若采用客户端直读或临时链接，还须实测此前取得的链接在撤权后无法继续获取内容。 [CloudBase 存储安全规则](https://docs.cloudbase.net/storage/security-rules) · [CloudBase SDK 文件管理](https://docs.cloudbase.net/storage/sdk)
