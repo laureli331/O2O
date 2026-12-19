@@ -9,7 +9,9 @@ test('dispatch instructions prioritize browser text and WeChat CLI with UI fallb
   const section = instructions.match(/^## 调度 Agent 的 Computer Use 使用规则\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1];
   assert.ok(section, '调度 Agent 的 Computer Use 使用规则缺失');
   assert.match(section, /腾讯云网页只读查询优先用内置浏览器/);
-  assert.match(section, /优先通过页面文字和控件读取目标字段。文字不足.*再按需截图/);
+  assert.match(section, /先检查当前任务可用的浏览器/);
+  assert.match(section, /内置浏览器不可用时，优先通过 Edge 扩展访问目标页面/);
+  assert.match(section, /两种方式都先用页面文字和控件读取必要字段，只有这些信息不足以定位控件或核实结果时才截图/);
   assert.match(section, /微信开发者工具优先复用项目现有 CLI/);
   assert.match(section, /`wechatide\.cmd -c Codex project_list` 可读取已登记工程的名称、路径和 AppID/);
   assert.match(section, /`wechatide\.cmd -c Codex cloud_env_list --appid <AppID>` 可读取该 AppID 可见的云环境 ID/);
