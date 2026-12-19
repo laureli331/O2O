@@ -270,6 +270,10 @@ test('FR00-18 isolation acceptance card retains explicit approval, data isolatio
   assert.match(section, /`o2o-f09-pg-test` 仅为候选/);
   assert.match(section, /不得触碰正式数据/);
   assert.match(section, /不同 `_id` 绕过单文档冲突不能绕过/);
+  assert.match(section, /同一有权发布者从两次请求分别选择两条不同合成申请/);
+  assert.match(section, /两个申请方本人作为越权调用者/);
+  assert.match(section, /具名 `sp08SelectionAcceptanceProbe`/);
+  assert.match(section, /TX02 `physicalMappingStatus`/);
   assert.match(section, /未知提交状态不得自动重试或覆盖/);
   assert.match(section, /不批量删除/);
   assert.match(section, /正式需求、申请、授权、通知的集合\/字段\/索引映射/);
