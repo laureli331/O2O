@@ -11,6 +11,7 @@ export function createSp09IdentityWithdrawalMain<T extends CloudBaseIdentityTran
     readonly envelopePrivateKeyPem: string;
     readonly getWXContext: () => unknown;
     readonly clock?: () => number;
+    readonly withdrawalsEnabled?: () => boolean;
   },
 ) {
   if (!/^wx[0-9a-f]{16}$/.test(config.expectedWechatAppId)) throw new Error('SP09_INVALID_WECHAT_APP_ID');
@@ -26,6 +27,9 @@ export function createSp09IdentityWithdrawalMain<T extends CloudBaseIdentityTran
         return { appId: context.APPID, openId: context.OPENID };
       },
     });
-    return createIdentityWithdrawalEvent(store.dependencies, config.signingKey)(event);
+    return createIdentityWithdrawalEvent({
+      ...store.dependencies,
+      withdrawalsEnabled: config.withdrawalsEnabled,
+    }, config.signingKey)(event);
   });
 }

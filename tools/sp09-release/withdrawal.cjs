@@ -23,6 +23,7 @@ exports.main = async event => {
         signingKey,
         envelopePrivateKeyPem: Buffer.from(privateKey, 'base64').toString('utf8'),
         getWXContext: () => wx.getWXContext(),
+        withdrawalsEnabled: () => (process.env.SP09_WITHDRAWAL_MODE ?? 'enabled') === 'enabled',
       });
     }
     return await handler(event);

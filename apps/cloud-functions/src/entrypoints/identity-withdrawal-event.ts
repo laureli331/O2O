@@ -21,6 +21,7 @@ export interface IdentityWithdrawalDependencies<T> extends ResolveAccountIdentit
   readonly readQualification: (accountId: string) => Promise<unknown>;
   readonly readReceiptByOperation: (operationId: string) => Promise<unknown>;
   readonly transactionPorts: (intent: IdentityWithdrawalIntent) => RunAccountIdentityCleanupPorts<T>;
+  readonly withdrawalsEnabled?: () => boolean;
 }
 
 /** Routes the verified-account mutation and the bearer-authorized status lookup. */
@@ -52,6 +53,7 @@ export function createIdentityWithdrawalEvent<T>(dependencies: IdentityWithdrawa
     if (event.mode !== 'prepare' && event.mode !== 'submit') return { status: 'rejected' } as const;
 
     try {
+      if (dependencies.withdrawalsEnabled?.() === false) return { status: 'rejected' } as const;
       const account = await resolveAccountIdentity(dependencies);
       if (account.kind !== 'resolved') return { status: 'rejected' } as const;
       const { accountId } = account;

@@ -147,9 +147,11 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
   const names = sp09IdentityCollections;
   const principal = { appId: 'wx1234567890abcdef', openId: 'original' };
   let context = { APPID: principal.appId, OPENID: principal.openId };
+  let withdrawalsEnabled = true;
   const main = createSp09IdentityWithdrawalMain(database, {
     expectedWechatAppId: principal.appId, signingKey: '3'.repeat(64), envelopePrivateKeyPem,
     getWXContext: () => context, clock: () => now,
+    withdrawalsEnabled: () => withdrawalsEnabled,
   });
   const wire = [];
   let alterRequest = data => data;
@@ -187,10 +189,16 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
   await assert.rejects(invoke(request), /INVALID_ENCRYPTED_RESPONSE/);
   alterRequest = data => data;
   assert.equal(state.get(`${names.controls}/internal`).revision, 1);
+  withdrawalsEnabled = false;
+  assert.deepEqual(await invoke({ mode: 'prepare' }), { status: 'rejected' });
+  assert.deepEqual(await invoke(request), { status: 'rejected' });
+  assert.equal(state.get(`${names.controls}/internal`).revision, 1);
+  withdrawalsEnabled = true;
   assert.deepEqual(await invoke(request), { status: 'completed' });
   assert.deepEqual(await invoke(request), { status: 'completed' });
   assert.equal(state.get(`${names.controls}/internal`).revision, 2);
   assert.equal(state.get(`${names.bindings}/${bindingId}`).active, true);
+  withdrawalsEnabled = false;
   context = {};
   const query = { mode: 'query', operationId: prepared.operationId, credential: prepared.credential };
   assert.equal(await main(query), null);
@@ -298,6 +306,12 @@ test('SP09 release bundles scope requests and retry timer failures with status-o
   assert.equal((await transport.invoke({ mode: 'prepare' })).status, 'rejected');
   assert.equal((await transport.invoke({ mode: 'prepare' })).status, 'rejected');
   assert.equal(principalReads, 2);
+  config.SP09_WITHDRAWAL_MODE = 'query-only';
+  assert.equal((await transport.invoke({ mode: 'prepare' })).status, 'rejected');
+  assert.equal((await transport.invoke({ mode: 'submit', operationId: '1'.repeat(32), ticket: 'unused' })).status, 'rejected');
+  assert.equal(principalReads, 2);
+  assert.equal((await transport.invoke({ mode: 'query', operationId: '1'.repeat(32), credential: '2'.repeat(64) })).status,
+    'unavailable');
 
   const receipts = sp09IdentityCollections.receipts;
   const expiredId = 'synthetic-expired';
