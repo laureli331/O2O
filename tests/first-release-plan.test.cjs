@@ -147,6 +147,19 @@ test('F04 records the live synthetic publication and preserves product acceptanc
   assert.equal(plan.productAcceptancePassed, false);
 });
 
+test('FR00-06 separates F04 publication recovery layers from SP09 withdrawal evidence', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.split('#### FR00-06 发布结果恢复证据与下一验收缺口')[1]
+    ?.split('#### F04 / SP10 私密附件读取与撤权验收')[0];
+  assert.ok(section);
+  for (const commit of ['8ac12192', '98e2c98e', 'a12a62b3', '9c2afb66', 'd3b39cfb', '8b4be72a']) assert.ok(section.includes(commit));
+  assert.match(section, /模拟绑定变化/);
+  assert.match(section, /资格存储故障/);
+  assert.match(section, /不证明 F04 需求对象授权、维修路径、选人并发或未知交易提交恢复/);
+  assert.match(section, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD/);
+  assert.match(section, /原稳定请求键查询/);
+});
+
 test('F04 transport candidates preserve the client compatibility and live trust gates', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = document.split('#### F04 私密附件的小程序传输候选')[1]
