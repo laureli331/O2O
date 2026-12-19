@@ -28,6 +28,134 @@ const { parseRequestSelectionCommand, matchesCurrentSelectionFacts, REQUEST_SELE
 const { calculateCommissionFen, CURRENT_COMMISSION_POLICY } = load('contracts/commission-policy.ts');
 const { createIdempotencyDocumentId, resolveIdempotencyReuse } = load('contracts/idempotency.ts');
 const { resolveAccountIdentity } = load('application/resolve-account-identity.ts');
+const { queryRequestSelection, submitRequestSelection } = load('application/request-selection-service.ts');
+
+test('selection use case rolls back partial writes and recovers a committed result through read-only ports', async () => {
+  const demand = { objectId: 'd', ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true };
+  let committed = { demand, writes: [], receipts: new Map(), revision: 0 };
+  let openId = 'publisher';
+  let internalAccount = 'owner';
+  let writeRuns = 0;
+  const identity = {
+    expectedWechatAppId: 'app',
+    readVerifiedWechatIdentity: async () => ({ appId: 'app', openId }),
+    sha256Utf8Hex: (value) => createHash('sha256').update(value, 'utf8').digest('hex'),
+  };
+  const findBindings = (_view, principal) => [{ ...principal, accountId: principal.openId === 'publisher' ? internalAccount : 'other' }];
+  const command = { protocolVersion: 1, requestId: 'original', objectId: 'd', operation: 'request.select',
+    operationKey: 'original-key', expectedVersion: 1, payload: { applicationId: 'a', acceptedTimeVersion: 1 } };
+  let differentApplication = false;
+  let failure;
+  const submit = (input = command, beforeCommit) => submitRequestSelection(input, {
+    ...identity,
+    nowMilliseconds: () => 100,
+    async runAtomic(work) {
+      writeRuns += 1;
+      const previous = committed;
+      const staged = structuredClone(committed);
+      const result = await work(staged);
+      if (failure === 'before-commit') throw new Error('simulated rollback');
+      await beforeCommit?.();
+      if (committed !== previous) throw new Error('simulated concurrent commit conflict');
+      committed = staged;
+      if (failure === 'after-commit') throw new Error('simulated response lost');
+      return result;
+    },
+    findBindingsForWrite: findBindings,
+    readDemandForWrite: (transaction) => transaction.demand,
+    readOriginalForWrite: (transaction, id) => transaction.receipts.get(id) ?? null,
+    readSelectionFacts: (_transaction, current, applicationId) => ({
+      demandId: 'd', applicationDemandId: 'd', demandVersion: current.version, timeVersion: 1,
+      applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200,
+      serviceExpiresAtEpochMs: 300, applicationId: differentApplication ? 'different' : applicationId,
+      applicationIsActive: true, applicationActorId: 'provider',
+      demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3',
+    }),
+    readAccountControl: (transaction, accountId) => ({ accountId, revision: transaction.revision }),
+    updateAccountControlIfCurrent(transaction, accountId, revision, next) {
+      assert.equal(transaction.revision, revision);
+      assert.equal(accountId, 'owner');
+      transaction.revision = next;
+      return 1;
+    },
+    selectDemandIfCurrent(transaction, snapshot) {
+      assert.equal(transaction.demand, snapshot);
+      transaction.demand = { ...snapshot, openForSelection: false, version: snapshot.version + 1 };
+      transaction.writes.push('demand');
+      return 1;
+    },
+    selectApplicationIfCurrent(transaction) {
+      if (failure === 'conflict') return 0;
+      transaction.writes.push('application');
+      return 1;
+    },
+    insertTrade(transaction, trade) {
+      assert.deepEqual(trade, { objectId: 'd', round: 1, publisherAccountId: 'owner', applicationId: input.payload.applicationId,
+        applicantAccountId: 'provider', commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version,
+        commissionTerms: CURRENT_COMMISSION_POLICY.terms.errand });
+      transaction.writes.push('trade');
+      return 'trade-1';
+    },
+    insertAuthorization: (transaction) => transaction.writes.push('authorization'),
+    insertNotificationIntent: (transaction) => transaction.writes.push('notification'),
+    insertOriginal(transaction, id, record) {
+      assert.equal(transaction.receipts.has(id), false);
+      transaction.receipts.set(id, record);
+    },
+  });
+  const query = (input = command) => queryRequestSelection(input, {
+    ...identity,
+    runReadOnly: (work) => work(structuredClone(committed)),
+    findBindingsForRead: findBindings,
+    readAuthorizedOriginal: (view, accountId, objectId, id) => view.demand.ownerAccountId === accountId && view.demand.objectId === objectId
+      ? { kind: 'allowed', original: view.receipts.get(id) ?? null } : { kind: 'forbidden' },
+  });
+
+  openId = 'visitor';
+  assert.deepEqual(await submit(), { kind: 'forbidden' });
+  openId = 'publisher';
+  differentApplication = true;
+  assert.deepEqual(await submit(), { kind: 'stale-or-invalid' });
+  differentApplication = false;
+  failure = 'conflict';
+  await assert.rejects(submit(), /SELECTION_WRITE_CONFLICT/);
+  failure = 'before-commit';
+  await assert.rejects(submit(), /simulated rollback/);
+  assert.deepEqual([committed.demand, committed.writes, committed.revision], [demand, [], 0]);
+  assert.deepEqual(await query(), { kind: 'unknown', requestId: 'original' });
+
+  let markReady;
+  let allowCommit;
+  const losingSnapshotReady = new Promise((resolve) => { markReady = resolve; });
+  const allowLosingCommit = new Promise((resolve) => { allowCommit = resolve; });
+  failure = undefined;
+  const losingCommand = { ...command, operationKey: 'competing-key', payload: { applicationId: 'b', acceptedTimeVersion: 1 } };
+  const losingSubmit = submit(losingCommand, () => { markReady(); return allowLosingCommit; });
+  await Promise.race([losingSnapshotReady, losingSubmit]);
+  failure = 'after-commit';
+  await assert.rejects(submit(), /simulated response lost/);
+  failure = undefined;
+  allowCommit();
+  await assert.rejects(losingSubmit, /simulated concurrent commit conflict/);
+  assert.deepEqual(await query(losingCommand), { kind: 'unknown', requestId: 'original' });
+  const result = { kind: 'replayed', requestId: 'original', round: 1, transactionId: 'trade-1' };
+  assert.deepEqual(await submit(), result);
+  const writesBeforeLookup = writeRuns;
+  assert.deepEqual(await query({ ...command, requestId: 'lookup' }), result);
+  assert.deepEqual(await query({ ...command, expectedVersion: 2 }), { kind: 'payload-mismatch' });
+  const [id, receipt] = committed.receipts.entries().next().value;
+  committed.receipts.set(id, { ...receipt, objectId: 'other' });
+  await assert.rejects(query(), /SELECTION_INVALID_ORIGINAL/);
+  committed.receipts.set(id, receipt);
+  committed.demand = { ...demand, round: 2, version: 3 };
+  assert.deepEqual(await query(), result);
+  internalAccount = 'other';
+  assert.deepEqual(await query(), { kind: 'forbidden' });
+  assert.equal(writeRuns, writesBeforeLookup);
+  assert.deepEqual(committed.writes, ['demand', 'application', 'trade', 'authorization', 'notification']);
+  assert.equal(committed.receipts.size, 1);
+  assert.equal(committed.revision, 1);
+});
 
 test('FR00-09 selection model recovers the committed round and leaves competing writes out', async (context) => {
   for (const kind of ['repair', 'errand']) {

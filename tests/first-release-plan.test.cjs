@@ -182,7 +182,7 @@ test('FR00-08 keeps selection persistence and recovery open after the local wiri
 
 test('FR00-09 keeps the unique round and the original result lookup independent', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
-  const section = document.split('#### FR00-09 选人入口、唯一成交和原键恢复接入方案')[1]?.split('沿用 [E03')[0];
+  const section = document.split('#### FR00-09 选人入口、唯一成交和原键恢复接入方案')[1]?.split('#### FR00-10')[0];
   assert.ok(section);
   assert.match(section, /需求编号和服务轮次建立联合唯一约束/);
   assert.match(section, /当前有权账号、原需求、`request.select` 与原键定位回执/);

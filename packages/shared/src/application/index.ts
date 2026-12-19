@@ -1,6 +1,7 @@
 export * from './errand-publication-client';
 export * from './errand-publication-form';
 export * from './errand-publication-service';
+export * from './request-selection-service';
 export * from './identity-withdrawal-client';
 export * from './private-address-book-atomic-command';
 export * from './private-address-book-command-query';
