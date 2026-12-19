@@ -514,6 +514,27 @@ test('SP09 routes qualified repair and errand publications and applications thro
   }, unexpected), { kind: 'invalid-command', reason: 'errand-attachments-disabled' });
 });
 
+test('a valid selection command cannot enter the publication and application write path', async () => {
+  const { parseRequestSelectionCommand, runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
+  const command = {
+    protocolVersion: 1,
+    requestId: 'selection-request',
+    objectId: 'demand-1',
+    operation: 'request.select',
+    operationKey: 'selection-key',
+    expectedVersion: 1,
+    payload: { applicationId: 'application-1', acceptedTimeVersion: 1 },
+  };
+  const unexpected = () => assert.fail('selection reached the publication and application write path');
+
+  assert.equal(parseRequestSelectionCommand(command).ok, true);
+  assert.deepEqual(await runNewQualifiedRequestCommand(command, {
+    expectedWechatAppId: 'app',
+    readVerifiedWechatIdentity: unexpected,
+    runAtomic: unexpected,
+  }, unexpected), { kind: 'invalid-command', reason: 'invalid-operation' });
+});
+
 test('SP09 blocks spoofed and unqualified requests before the handler and does not retry a failing handler', async () => {
   const { runNewQualifiedRequestCommand } = loadTypeScriptModule('index.ts');
   const command = { protocolVersion: 1, requestId: 'request', objectId: 'object', operation: 'repair.apply',

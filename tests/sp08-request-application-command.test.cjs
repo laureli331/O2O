@@ -180,6 +180,7 @@ test('selection matcher requires active current application, future service wind
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationAcceptedTimeVersion: 2 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandVersion: 7, applicationAcceptedDemandVersion: 5 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationDemandId: 'another-demand' }), false);
+  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationId: 'another-application' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandId: 'another-demand' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 721 * 60 * 60 * 1000 + 1_000_000 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 720 * 60 * 60 * 1000 + 1_000_000 }), true);
