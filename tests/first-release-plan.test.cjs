@@ -261,3 +261,17 @@ test('FR00-13 confirmed repository mapping preserves cloud-approval and conflict
   assert.match(section, /不得自动重试或覆盖/);
   assert.match(section, /当前不创建集合\/索引、不写云/);
 });
+
+test('FR00-18 isolation acceptance card retains explicit approval, data isolation, and cleanup gates', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.match(/(#### FR00-18[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section, 'FR00-18 approval card must be present');
+  assert.match(section, /不是云写授权/);
+  assert.match(section, /`o2o-f09-pg-test` 仅为候选/);
+  assert.match(section, /不得触碰正式数据/);
+  assert.match(section, /不同 `_id` 绕过单文档冲突不能绕过/);
+  assert.match(section, /未知提交状态不得自动重试或覆盖/);
+  assert.match(section, /不批量删除/);
+  assert.match(section, /正式需求、申请、授权、通知的集合\/字段\/索引映射/);
+  assert.match(section, /不解除 A3-03 HOLD、不放行 FR01/);
+});
