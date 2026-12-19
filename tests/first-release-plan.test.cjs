@@ -249,10 +249,11 @@ test('F04 phone verification gates the same-address download and revocation chec
 
 test('FR00-13 schema proposal stays a candidate and preserves conflict versus unknown-result gates', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  assert.equal(document.match(/^#### FR00-13/gm)?.length, 1);
   assert.match(document, /#### FR00-13 选人成交与回执正式集合及唯一性候选/);
   assert.match(document, /`\(objectId, round\)`/);
   assert.match(document, /`requestId`、`digest`、`round`、`transactionId`/);
-  assert.match(document, /只有事务明确回滚且冲突原因已确认/);
+  assert.match(document, /明确唯一冲突或条件未命中且事务明确回滚后，先按原键只读查回/);
   assert.match(document, /不得自动重试或覆盖/);
   assert.match(document, /当前不创建集合\/索引、不写云/);
 });
