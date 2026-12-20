@@ -195,3 +195,22 @@ test('PRD technical navigation points to existing release, privacy and business 
     assert(guide.includes(`](${reference})`), reference);
   }
 });
+
+test('PRD integrates product journeys, launch scope, operations and commercial boundaries', () => {
+  const scope = section(prd, '### 2.4 ', '## 3.');
+  terms(scope, ['维修和跑腿', '跑腿附件上传和下载首发暂缓', '免费试用基础展示', '付费经营版、续购、券、Banner', '结束和到期内容处理另行确认', '多收退款'], 'First launch scope');
+
+  const journeys = section(prd, '### 4.1 ', '### 4.2 ');
+  terms(journeys, ['首页浏览居民需求', '发现浏览商家内容', '一个有效轮次最多一位承接人', '断网后查原结果', '闲置买卖与其它服务（延后）', '争议暂缓'], 'Product journeys');
+
+  const operations = section(prd, '### 9.4 ', '## 10.');
+  terms(operations, ['当前候选版本', '首次回应', '独立渠道付款事实', '分别看维修、跑腿', '新标准适用于生效后新确认的交易'], 'Operations handoff');
+
+  const merchant = section(prd, '### 11.4 ', '## 12.');
+  terms(merchant, ['免费试用不生成付款、付费有效期或自动续费', '99元／30天', '权益实际开通后起算', '保留合规旧主页和旧帖', '标准制作与广告位费用、交付和退款独立'], 'Merchant milestones');
+
+  const launch = section(prd, '### 14.6 ', '## 15.');
+  for (const stage of ['FR00', 'FR01', 'FR02', 'FR03', 'FR04', 'FR05', 'FR06', 'FR07']) assert(launch.includes(stage), stage);
+  terms(launch, ['真实闭环', '查单、分次缴纳与退款', '真机、交接与上线', '原型、契约测试、隔离环境和真机入口各自记录'], 'Launch evidence');
+  terms(section(prd, '### 14.1 ', '| 编号 | 场景 | 应观察结果 |'), ['T12 时取第8.1节现行费率', 'T21 首批仅核对免费基础展示'], 'Acceptance decision precedence');
+});
