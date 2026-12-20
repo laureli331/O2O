@@ -26,7 +26,15 @@ const config = {
 
 function buildCase(options = {}) {
   const calls = [];
-  const db = {};
+  const logs = [];
+  const db = options.db ?? {};
+  const mockExecute = async (receivedDb, receivedRunId) => {
+    assert.equal(receivedDb, db);
+    assert.equal(receivedRunId, runId);
+    calls.push(['run']);
+    if (options.resultError) throw options.resultError;
+    return { ok: true };
+  };
   const main = createEntry({
     config: options.config ?? config,
     now: () => options.time ?? 1000,
@@ -42,16 +50,188 @@ function buildCase(options = {}) {
         },
       };
     },
-    async execute(receivedDb, receivedRunId) {
-      assert.equal(receivedDb, db);
-      assert.equal(receivedRunId, runId);
-      calls.push(['run']);
-      if (options.resultError) throw options.resultError;
-      return { ok: true };
-    },
+    execute: options.db ? undefined : mockExecute,
+    log: line => logs.push(JSON.parse(line)),
   });
-  return { main, calls };
+  return { main, calls, logs };
 }
+
+const requestId = '3dfaa720-76be-4bb4-9397-fa1b0dccf8d0';
+const unknownCode = 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN';
+const privatePayload = 'private connection string and document payload';
+
+function backendReply(code, id = requestId) {
+  return { code, requestId: id, body: { token, data: privatePayload } };
+}
+
+function backendError(code) {
+  return Object.assign(new Error(privatePayload), backendReply(code));
+}
+
+function scenario(respond = () => undefined, { commitFlag = true } = {}) {
+  const events = [];
+  let rows = new Map();
+  let transactionNumber = 0;
+  function respondTo(operation, detail, normalResult) {
+    events.push([operation, detail]);
+    return respond(operation, detail) ?? normalResult();
+  }
+  const db = {
+    env: ENVIRONMENT_ID,
+    collection() {
+      return { doc: id => ({
+        get: async () => respondTo('read', id, () => ({ data: rows.has(id) ? [rows.get(id)] : [], requestId })),
+        remove: async () => respondTo('remove', id, () => ({ deleted: Number(rows.delete(id)), requestId })),
+      }) };
+    },
+    async startTransaction() {
+      const number = ++transactionNumber;
+      return respondTo('start', number, () => {
+        const pending = new Map(rows);
+        return {
+          commited: false,
+          aborted: false,
+          getTransactionId: () => 'private-transaction-id',
+          collection() {
+            return { add: async row => respondTo('add', row.kind, () => {
+              if (row.kind === 'duplicate') return backendReply('DATABASE_DUPLICATE_WRITE');
+              pending.set(row._id, row);
+              return { id: row._id, ok: 1, inserted: 1, requestId };
+            }) };
+          },
+          async commit() {
+            rows = pending;
+            this.commited = commitFlag;
+            return respondTo('commit', number, () => ({ requestId }));
+          },
+          async rollback() {
+            return respondTo('rollback', number, () => {
+              this.aborted = true;
+              return { requestId };
+            });
+          },
+        };
+      });
+    },
+  };
+  return { ...buildCase({ db }), events };
+}
+
+test('FR00-20 diagnoses the exact failed write for both SDK error forms and confirms rollback', async () => {
+  for (const form of ['throw', 'return']) {
+    const { main, logs, events } = scenario((operation, detail) => {
+      if (operation !== 'add' || detail !== 'duplicate') return undefined;
+      if (form === 'throw') throw backendError('DATABASE_PERMISSION_DENIED');
+      return backendReply('DATABASE_PERMISSION_DENIED');
+    });
+    assert.deepEqual(await main({ token }), { ok: false, code: 'probe-outcome-unconfirmed' });
+    assert.deepEqual(events.at(-1), ['rollback', 2]);
+    assert.deepEqual(logs[0].operations.find(step => step.record === 'duplicate' && step.operation === 'database.insertDocument'), {
+      phase: 'same-round-conflict', operation: 'database.insertDocument', collection: 'sp08_selection_trades',
+      record: 'duplicate', status: 'failed', cloudBaseCode: 'DATABASE_PERMISSION_DENIED', requestId,
+      transactionOutcome: 'rolled-back',
+    });
+  }
+});
+
+test('FR00-20 distinguishes a bad add receipt from a reported CloudBase error', async () => {
+  const { main, logs, events } = scenario((operation, detail) => operation === 'add' && detail === 'receipt'
+    ? { id: token, requestId, ok: 0, inserted: 0 } : undefined);
+  assert.equal((await main({ token })).ok, false);
+  assert.deepEqual(events.at(-1), ['rollback', 1]);
+  const failure = logs[0].operations.find(step => step.status === 'failed');
+  assert.equal(failure.record, 'receipt');
+  assert.equal(failure.phase, 'first-round');
+  assert.equal(failure.probeCode, 'CLOUDBASE_ADD_UNCONFIRMED');
+  assert.equal(failure.cloudBaseCode, undefined);
+  assert.equal(failure.requestId, requestId);
+  assert.equal(failure.transactionOutcome, 'rolled-back');
+});
+
+test('FR00-20 stops immediately on unknown start, commit or rollback and preserves the terminal operation', async () => {
+  for (const [action, operation, tx] of [
+    ['start', 'database.startTransaction', 1],
+    ['commit', 'database.commitTransaction', 1],
+    ['rollback', 'database.abortTransaction', 2],
+  ]) {
+    for (const form of ['throw', 'return']) {
+      const { main, logs, events } = scenario((name, detail) => {
+        if (name !== action || detail !== tx) return undefined;
+        if (form === 'throw') throw backendError('DATABASE_TRANSACTION_FAIL');
+        return backendReply('DATABASE_TRANSACTION_FAIL');
+      });
+      assert.deepEqual(await main({ token }), { ok: false, code: unknownCode });
+      assert.deepEqual(events.at(-1), [action, tx]);
+      const terminal = logs[0].operations.at(-1);
+      assert.equal(terminal.operation, operation);
+      assert.equal(terminal.status, 'failed');
+      assert.equal(terminal.transactionOutcome, 'unknown');
+      assert.equal(terminal.cloudBaseCode, 'DATABASE_TRANSACTION_FAIL');
+      assert.equal(terminal.requestId, requestId);
+    }
+  }
+});
+
+test('FR00-20 captures passed checkpoints, including real duplicate classification and planned rollback', async () => {
+  for (const throwDuplicate of [false, true]) {
+    const { main, logs } = scenario((action, value) => {
+      if (throwDuplicate && action === 'add' && value === 'duplicate') throw backendError('DATABASE_DUPLICATE_WRITE');
+    });
+    const result = await main({ token });
+    assert.equal(result.ok, true);
+    assert.equal(result.cleanedCount, 4);
+    const terminal = logs[0].operations.filter(step => /commitTransaction|abortTransaction/.test(step.operation));
+    assert.deepEqual(terminal.map(step => [step.phase, step.transactionOutcome]), [
+      ['first-round', 'committed'], ['same-round-conflict', 'rolled-back'],
+      ['second-round', 'committed'], ['planned-rollback', 'rolled-back'],
+    ]);
+    assert.equal(logs[0].operations.find(step => step.cloudBaseCode)?.cloudBaseCode, 'DATABASE_DUPLICATE_WRITE');
+    assert(!JSON.stringify(logs).includes(runId));
+  }
+});
+
+test('FR00-20 keeps a success-shaped commit with an unset terminal flag unknown', async () => {
+  const { main, logs, events } = scenario(undefined, { commitFlag: false });
+  assert.deepEqual(await main({ token }), { ok: false, code: unknownCode });
+  assert.deepEqual(events.at(-1), ['commit', 1]);
+  assert.deepEqual(logs[0].operations.at(-1), {
+    phase: 'first-round', operation: 'database.commitTransaction', status: 'failed', requestId,
+    transactionOutcome: 'unknown', probeCode: unknownCode,
+  });
+});
+
+test('FR00-20 preserves both the write error and the unfinished rollback error', async () => {
+  const { main, logs, events } = scenario((action, detail) => {
+    if (action === 'add' && detail === 'duplicate') throw backendError('DATABASE_DUPLICATE_WRITE');
+    if (action === 'rollback' && detail === 2) return backendReply('DATABASE_TRANSACTION_FAIL');
+  });
+  assert.deepEqual(await main({ token }), { ok: false, code: unknownCode });
+  assert.deepEqual(events.at(-1), ['rollback', 2]);
+  assert.deepEqual(logs[0].operations.slice(-2).map(step => [step.operation, step.cloudBaseCode, step.transactionOutcome]), [
+    ['database.insertDocument', 'DATABASE_DUPLICATE_WRITE', 'unknown'],
+    ['database.abortTransaction', 'DATABASE_TRANSACTION_FAIL', 'unknown'],
+  ]);
+});
+
+test('FR00-20 logs only agreed diagnostic metadata and omits tokens, payloads and unrecognized values', async () => {
+  const { main, logs, events } = scenario((operation, detail) => {
+    if (operation === 'read' && detail.endsWith('_fixture')) {
+      return backendReply('DATABASE_' + token, token);
+    }
+  });
+  const result = await main({ token, tcbContext: { privatePayload } });
+  assert.deepEqual(result, { ok: false, code: 'read-unconfirmed' });
+  assert.equal(events.length, 1);
+  assert.deepEqual(logs[0].operations, [{
+    phase: 'preflight', operation: 'database.getDocument', collection: 'sp08_selection_acceptance_fixture',
+    record: 'fixture', status: 'failed', probeCode: 'read-unconfirmed', cloudBaseCode: 'unrecognized',
+    transactionOutcome: 'not-applicable',
+  }]);
+  const serialized = JSON.stringify({ result, logs });
+  for (const secret of [token, config.tokenDigest, runId, privatePayload, 'private-transaction-id', 'stack', 'body']) {
+    assert(!serialized.includes(secret));
+  }
+});
 
 test('FR00-20 bundled function fails closed before loading SDK on invalid, expired or out-of-scope authorization', async () => {
   for (const [options, event] of [

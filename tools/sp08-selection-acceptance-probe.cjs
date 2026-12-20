@@ -20,9 +20,8 @@ function requireResult(value, errorCode) {
   return value;
 }
 
-async function read(db, record) {
-  const reply = requireResult(await db.collection(record.collection).doc(record.data._id).get(), 'read-unconfirmed');
-  const rows = reply.data;
+function readRecord(reply, record) {
+  const rows = requireResult(reply, 'read-unconfirmed').data;
   if (rows === null || Array.isArray(rows) && rows.length === 0) return null;
 
   const data = Array.isArray(rows) && rows.length === 1 ? rows[0] : rows;
@@ -48,29 +47,6 @@ function fixtureManifest(runId) {
   };
 }
 
-async function requireAbsent(db, record, errorCode) {
-  if (await read(db, record) !== null) throw new Error(errorCode);
-}
-
-async function requireOwned(db, record, errorCode) {
-  const actual = await read(db, record);
-  if (!actual || !Object.entries(record.data).every(([key, value]) => actual[key] === value)) {
-    throw new Error(errorCode);
-  }
-}
-
-async function cleanup(db, committed) {
-  for (const record of [...committed].reverse()) {
-    await requireOwned(db, record, 'cleanup-ownership-unconfirmed');
-    const result = requireResult(
-      await db.collection(record.collection).doc(record.data._id).remove(),
-      'cleanup-remove-unconfirmed',
-    );
-    if (result.deleted !== 1) throw new Error('cleanup-remove-unconfirmed');
-    await requireAbsent(db, record, 'cleanup-readback-present');
-  }
-}
-
 /**
  * Narrow database scenario. The caller supplies a transaction runner, a receipt validator
  * and a conflict classifier. This module has no CloudBase SDK or entrypoint.
@@ -81,62 +57,97 @@ async function run(db, runId, ports) {
   if (typeof ports?.runAtomic !== 'function' || typeof ports?.requireAddReceipt !== 'function'
       || typeof ports?.isLogicalConflict !== 'function') throw new Error('local-driver-required');
 
+  const inspect = ports.inspect ?? ((_details, work) => work(reply => reply));
+  const normalizeAddError = ports.normalizeAddError ?? (error => error);
+  const target = (phase, operation, { collection, data }) => ({ phase, operation, collection, record: data.kind });
+  const document = record => db.collection(record.collection).doc(record.data._id);
+
+  async function checkRecord(record, phase, errorCode, matches) {
+    await inspect(target(phase, 'database.getDocument', record), async capture => {
+      const actual = readRecord(capture(await document(record).get()), record);
+      if (!matches(actual)) throw new Error(errorCode);
+    });
+  }
+  const requireAbsent = (record, phase, errorCode) => checkRecord(record, phase, errorCode, actual => actual === null);
+  const requireOwned = (record, phase, errorCode) => checkRecord(record, phase, errorCode, actual =>
+    actual && Object.entries(record.data).every(([key, value]) => actual[key] === value));
+
+  async function cleanup(records) {
+    for (const record of [...records].reverse()) {
+      await requireOwned(record, 'cleanup-ownership', 'cleanup-ownership-unconfirmed');
+      await inspect(target('cleanup', 'database.removeDocument', record), async capture => {
+        const result = requireResult(capture(await document(record).remove()), 'cleanup-remove-unconfirmed');
+        if (result.deleted !== 1) throw new Error('cleanup-remove-unconfirmed');
+      });
+      await requireAbsent(record, 'cleanup-readback', 'cleanup-readback-present');
+    }
+  }
+
   const manifest = fixtureManifest(runId);
-  for (const record of Object.values(manifest)) await requireAbsent(db, record, 'run-id-collision');
+  for (const record of Object.values(manifest)) await requireAbsent(record, 'preflight', 'run-id-collision');
 
   const { fixture, trade, receipt, duplicate, secondTrade, secondReceipt, rollback, rollbackReceipt } = manifest;
   const committed = [];
-  async function stage(transaction, records) {
-    for (const { collection, data } of records) {
-      const result = await transaction.collection(collection).add({ ...data });
-      const { documentId } = ports.requireAddReceipt(result, 'transaction');
-      if (documentId !== data._id) throw new Error('insert-id-mismatch');
+  async function stage(transaction, phase, records) {
+    for (const record of records) {
+      const { collection, data } = record;
+      await inspect(target(phase, 'database.insertDocument', record), async capture => {
+        const collectionRef = transaction.collection(collection);
+        let result;
+        try {
+          result = await collectionRef.add({ ...data });
+        } catch (error) {
+          throw normalizeAddError(capture(error));
+        }
+        const { documentId } = ports.requireAddReceipt(capture(result), 'transaction');
+        if (documentId !== data._id) throw new Error('insert-id-mismatch');
+      });
     }
   }
-  async function insert(...records) {
-    await ports.runAtomic(transaction => stage(transaction, records));
+  async function insert(phase, ...records) {
+    await ports.runAtomic(transaction => stage(transaction, phase, records), phase);
     committed.push(...records);
   }
   const removable = () => ports.retainRunMarker === true ? committed.filter(record => record !== fixture) : committed;
 
-  await insert(fixture, trade, receipt);
-  for (const record of committed) await requireOwned(db, record, 'commit-readback-unconfirmed');
+  await insert('first-round', fixture, trade, receipt);
+  for (const record of committed) await requireOwned(record, 'first-round-readback', 'commit-readback-unconfirmed');
 
   let duplicateCommitted = false;
   try {
-    await insert(duplicate);
+    await insert('same-round-conflict', duplicate);
     duplicateCommitted = true;
   } catch (error) {
     if (!ports.isLogicalConflict(error)) throw error;
   }
   if (duplicateCommitted) {
-    await cleanup(db, removable());
+    await cleanup(removable());
     throw new Error('logical-unique-index-not-enforced');
   }
-  await requireAbsent(db, duplicate, 'logical-unique-index-not-enforced');
-  await requireOwned(db, trade, 'winning-trade-changed');
+  await requireAbsent(duplicate, 'same-round-readback', 'logical-unique-index-not-enforced');
+  await requireOwned(trade, 'same-round-readback', 'winning-trade-changed');
 
-  await insert(secondTrade, secondReceipt);
-  await requireOwned(db, secondTrade, 'second-round-unconfirmed');
-  await requireOwned(db, secondReceipt, 'second-round-unconfirmed');
+  await insert('second-round', secondTrade, secondReceipt);
+  await requireOwned(secondTrade, 'second-round-readback', 'second-round-unconfirmed');
+  await requireOwned(secondReceipt, 'second-round-readback', 'second-round-unconfirmed');
 
   const plannedRollback = new Error('planned-rollback');
   try {
     await ports.runAtomic(async transaction => {
-      await stage(transaction, [rollback, rollbackReceipt]);
+      await stage(transaction, 'planned-rollback', [rollback, rollbackReceipt]);
       throw plannedRollback;
-    });
+    }, 'planned-rollback');
     throw new Error('rollback-unconfirmed');
   } catch (error) {
     if (error !== plannedRollback) throw error;
   }
-  await requireAbsent(db, rollback, 'rollback-readback-present');
-  await requireAbsent(db, rollbackReceipt, 'rollback-readback-present');
+  await requireAbsent(rollback, 'rollback-readback', 'rollback-readback-present');
+  await requireAbsent(rollbackReceipt, 'rollback-readback', 'rollback-readback-present');
 
   // A deployed, expiring probe retains its single-use marker until the function is
   // removed. The operator cleans up that exact marker after verifying the deletion.
   const cleanupRecords = removable();
-  await cleanup(db, cleanupRecords);
+  await cleanup(cleanupRecords);
   return {
     ok: true,
     environmentId: ENVIRONMENT_ID,

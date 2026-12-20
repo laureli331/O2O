@@ -366,6 +366,14 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行。后续排查需定位失败操作并取得可核实的 CloudBase 错误分类和事务终态。竞争、发布者权限、重放与原键恢复仍以本地证据为限。
 
+##### FR00-20 诊断与待确认的隔离复验
+
+探针用 `fr00-20-database-diagnostics` 记录阶段、数据库操作、临时集合、合成记录类型、操作状态、可识别的 CloudBase 错误码、有效格式的数据库请求 ID 和事务终态。错误码采用 [CloudBase 公布的数据库错误码](https://docs.cloudbase.net/error-code/basic) 白名单，未知值记为 `unrecognized`。日志不记录触发事件、令牌、文档内容、事务 ID 或异常正文。SDK 及原事务运行器继续复用，库版本、联合唯一约束和事务判定均沿用原配置。通过本地打包入口覆盖 SDK 抛错与返回错误对象、回执异常、提交应答失败、回滚未确认、终态标志未设置、停止后续操作和日志脱敏。
+
+1. 获批后先只读核对 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 与 `postgres-72kxqvre`、同名资源不存在、已有资源基线和套餐余额。新增现金支出上限 ¥0。仅创建 `sp08_selection_acceptance_fixture`、`sp08_selection_trades`、`sp08_selection_receipts`，均设置客户端无权限。只在成交表新增 `fr00_20_object_round_unique`，字段为 `(objectId ASC, round ASC)`，属性为唯一。使用现有运行时凭据部署临时 `sp08SelectionAcceptanceProbe`，使用新的合成批次与短时令牌调用一次。
+2. 按函数请求 ID 对照数据库操作及子请求 ID。首轮三条提交并独立读回。同一 `objectId`、同一 `round`、不同 `_id` 的新增须明确因唯一性冲突被拒且回滚确认，之后重复记录不存在，原成交保留。不同轮次两条须提交并读回。主动回滚须有确认，且两条待回滚记录均不存在。若任何事务终态未知，停在该步，保留证据并停止重跑和清理写入。
+3. 终态明确后，先删除临时函数并回查。逐项回查探针已删除的两轮成交与回执，以及重复和回滚记录均不存在。对仍存在的夹具标记或其他已确认提交的残留，逐条匹配 `_id`、`runId` 和 `synthetic: true` 后删除并回查。单独删除自建索引并回查。确认集合为空后，逐个删除成交、回执、夹具集合。最后核对清单与基线、套餐与按量计费状态。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
