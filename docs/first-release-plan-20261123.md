@@ -374,6 +374,20 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 2. 按函数请求 ID 对照数据库操作及子请求 ID。首轮三条提交并独立读回。同一 `objectId`、同一 `round`、不同 `_id` 的新增须明确因唯一性冲突被拒且回滚确认，之后重复记录不存在，原成交保留。不同轮次两条须提交并读回。主动回滚须有确认，且两条待回滚记录均不存在。若任何事务终态未知，停在该步，保留证据并停止重跑和清理写入。
 3. 终态明确后，先删除临时函数并回查。逐项回查探针已删除的两轮成交与回执，以及重复和回滚记录均不存在。对仍存在的夹具标记或其他已确认提交的残留，逐条匹配 `_id`、`runId` 和 `synthetic: true` 后删除并回查。单独删除自建索引并回查。确认集合为空后，逐个删除成交、回执、夹具集合。最后核对清单与基线、套餐与按量计费状态。
 
+##### 2026-12-20 隔离复验结果
+
+使用 `712be0da` 的诊断探针，58 项相关本地测试通过。仅在 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 的 `postgres-72kxqvre` 创建原清单中的三个集合、一个联合唯一索引和临时函数。函数实例 `lam-h756mhb9` 使用新合成批次 `16f0eb4dc258008a8134ad32629e33d4` 调用一次。平台报告时间为北京时间 18:40:30，函数请求 ID 为 `c6a74df7-fc61-11f1-a90c-525400983976`，耗时 3,056 毫秒，平台重试次数为 0。函数业务结果为 `probe-outcome-unconfirmed`。
+
+| 验收点 | 复验证据 |
+| --- | --- |
+| 首轮三条记录 | `database.commitTransaction` 返回成功且终态 `committed`。夹具、成交和回执的独立读回通过。 |
+| 同轮不同 `_id` 的重复写入 | `sp08_selection_trades` 的 `database.insertDocument` 返回 `DATABASE_REQUEST_FAILED`。随后 `database.abortTransaction` 成功，终态 `rolled-back`。该错误码是数据库通用错误，诊断日志未包含此次操作的数据库子请求 ID，仍缺少后端确认的唯一冲突证据。 [CloudBase 错误码说明](https://docs.cloudbase.net/error-code/DATABASE_REQUEST_FAILED) |
+| 第二轮及主动回滚 | 同轮检查后探针停止，这两个阶段均未执行。 |
+| 资源清理与回查 | 先删除临时函数，确认原有 8 个函数。独立逐表读回仅有本轮 `_trade`、`_receipt` 和 `_fixture` 各一条，核对 `_id`、`runId`、`synthetic: true` 后逐条删除并回查为空。单独删除 `fr00_20_object_round_unique` 并回查仅余默认索引，再分别删除成交、回执和夹具集合。开发者工具回查原有 10 个集合及 8 个函数，集合回查请求 ID 为 `ca97a3a6-1fe9-4144-ad84-1685320ad35c`。 |
+| 费用 | 清理后套餐仍显示已用约 1.43 万点／4 万点、按量计费 0 点、自动续费关闭。未开通按量、购买或续费。 |
+
+诊断已定位失败操作并确认已执行事务的终态，FR00-20 云端验收仍未通过。A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行。通用错误码保持原有处理，后续需按函数请求 ID、环境、实例和时刻向平台核对数据库拒绝原因或取得结构化唯一冲突证据。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
