@@ -353,6 +353,19 @@ CloudBase 云存储客户端安全规则不覆盖服务端 SDK。锁定的 Node 
 
 **下一步审批材料。** 仅以 FR00-19 的历史隔离环境为候选。复核环境 ID、计费与配额余额、同名集合和索引、访问边界和必要时的临时探针，再提交 FR00-18 已列的三集合、唯一索引、合成发布者及两名申请方、逐项写入和清理清单。目标环境费用与可用性尚未复核，暂不填写金额。完成复核并逐项批准后才安排隔离操作。A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行。
 
+##### 2026-12-20 隔离实测与清理
+
+按用户批准的范围在 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 的 PGDoc 实例 `postgres-72kxqvre` 执行。创建三个临时集合，客户端权限为无权限。成交集合回查显示 `fr00_20_object_round_unique` 为 `(objectId ASC, round ASC)` 联合唯一索引。控制台创建表单限制名称最长 30 字符，夹具集合通过开发者工具的结构操作以批准的原名创建。临时普通云函数 `sp08SelectionAcceptanceProbe` 使用 [隔离入口](../tools/sp08-selection-acceptance-cloud-entry.cjs)、CloudBase Node SDK `3.18.7` 和数据库包 `1.4.3`，继续复用手动事务运行器及新增回执检查。入口包验证覆盖令牌失效、运行环境与 SDK 版本校验、错误脱敏，以及探针单次运行标记。部署使用现有环境运行时凭据，未配置 HTTP 入口、触发器或新密钥。
+
+| 验收点 | 云端证据 |
+| --- | --- |
+| 同一事务提交及独立读回 | 单次调用结束后，分别读回首轮夹具、成交和回执各一条。核对记录 ID、`runId` 和 `synthetic: true`。 |
+| 同轮冲突、不同轮次、主动回滚 | 请求 `1f89b3af-fc59-11f1-b0cd-5254002d9280` 已结束，业务结果为 `probe-outcome-unconfirmed`。后续记录未出现在三张表的读回结果中。探针返回值未保留失败步骤及可识别的 SDK 冲突码，无法确认本轮停在哪一步，也无法证明不同轮次提交或主动回滚已执行。未重放。 |
+| 逐项清理 | 先删除临时函数并回查，再逐条删除三条本轮记录，回查各集合为空。随后单独删除自建联合唯一索引，回查成交集合仅有默认 `_id_` 和 `_openid_1` 索引，再分别删除 `sp08_selection_trades`、`sp08_selection_receipts` 和 `sp08_selection_acceptance_fixture`。最终只列出原有 10 个集合和 8 个函数。 |
+| 费用边界 | 清理后套餐显示已用约 1.43 万点／4 万点、按量计费 0 点、自动续费关闭。未发起购买、续费或开通按量。 |
+
+FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行。后续排查需定位失败操作并取得可核实的 CloudBase 错误分类和事务终态。竞争、发布者权限、重放与原键恢复仍以本地证据为限。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

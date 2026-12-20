@@ -143,6 +143,18 @@ test('FR00-20 checks all planned ids before issuing writes, including the receip
   assert.deepEqual(rows(), [occupied]);
 });
 
+test('FR00-20 deployed mode retains its run marker and refuses replay before a write', async () => {
+  const { db, ports, events, rows } = createDatabase();
+  const guardedPorts = { ...ports, retainRunMarker: true };
+  const result = await run(db, RUN_ID, guardedPorts);
+  assert.equal(result.cleanedCount, 4);
+  assert.equal(result.retainedRunMarker, RUN_ID + '_fixture');
+  assert.deepEqual(rows().map(record => record._id), [RUN_ID + '_fixture']);
+  const beforeReplay = events.length;
+  await assert.rejects(run(db, RUN_ID, guardedPorts), /run-id-collision/);
+  assert(events.slice(beforeReplay).every(([action]) => action === 'read'));
+});
+
 test('FR00-20 rolls back partial staging if an insert receipt does not identify the requested row', async () => {
   const { db, ports, events, rows } = createDatabase({ invalidReceipt: true });
   await assert.rejects(run(db, RUN_ID, ports), /insert-id-mismatch/);

@@ -72,8 +72,8 @@ async function cleanup(db, committed) {
 }
 
 /**
- * Offline database scenario. The caller supplies a transaction runner, a receipt validator
- * and the local model's conflict classifier. This module has no CloudBase SDK or entrypoint.
+ * Narrow database scenario. The caller supplies a transaction runner, a receipt validator
+ * and a conflict classifier. This module has no CloudBase SDK or entrypoint.
  * An unexpected or unknown outcome stops the run without further reads or cleanup.
  */
 async function run(db, runId, ports) {
@@ -97,6 +97,7 @@ async function run(db, runId, ports) {
     await ports.runAtomic(transaction => stage(transaction, records));
     committed.push(...records);
   }
+  const removable = () => ports.retainRunMarker === true ? committed.filter(record => record !== fixture) : committed;
 
   await insert(fixture, trade, receipt);
   for (const record of committed) await requireOwned(db, record, 'commit-readback-unconfirmed');
@@ -109,7 +110,7 @@ async function run(db, runId, ports) {
     if (!ports.isLogicalConflict(error)) throw error;
   }
   if (duplicateCommitted) {
-    await cleanup(db, committed);
+    await cleanup(db, removable());
     throw new Error('logical-unique-index-not-enforced');
   }
   await requireAbsent(db, duplicate, 'logical-unique-index-not-enforced');
@@ -132,12 +133,16 @@ async function run(db, runId, ports) {
   await requireAbsent(db, rollback, 'rollback-readback-present');
   await requireAbsent(db, rollbackReceipt, 'rollback-readback-present');
 
-  await cleanup(db, committed);
+  // A deployed, expiring probe retains its single-use marker until the function is
+  // removed. The operator cleans up that exact marker after verifying the deletion.
+  const cleanupRecords = removable();
+  await cleanup(db, cleanupRecords);
   return {
     ok: true,
     environmentId: ENVIRONMENT_ID,
     checks: ['commit-readback', 'logical-duplicate-absent', 'separate-round-committed', 'rollback-absent', 'cleanup-confirmed'],
-    cleanedCount: committed.length,
+    cleanedCount: cleanupRecords.length,
+    ...(ports.retainRunMarker === true ? { retainedRunMarker: fixture.data._id } : {}),
   };
 }
 
