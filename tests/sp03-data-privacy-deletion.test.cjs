@@ -97,7 +97,7 @@ test('identity verification maps PRD purposes and separates vendor support claim
   assert.equal(withdrawal.postUnbindingQuery.persistedCredential, 'digest-only');
   assert.equal(withdrawal.postUnbindingQuery.retentionCalendarDays, 7);
   assert.equal(withdrawal.postUnbindingQuery.retentionStartsAt, 'confirmed-cleanup-completion');
-  assert.match(prd, /解绑后凭原操作编号[^\n]*自清理确认完成起保留 7 个自然日|解绑后凭原操作编号[^\n]*从清理确认完成起保留 7 个自然日/);
+  assert.match(prd, /撤回证件核验同意保留微信登录绑定[^\n]*原操作编号和随机查询凭据[^\n]*从清理确认完成起保留 7 个自然日/);
   assert.match(markdown, /五个集合拟设 \*\*无权限（ADMINONLY）\*\*，客户端直接读写均须拒绝/);
   assert.match(markdown, /`e03_ix_bind_probe` 和 `e03_ix_receipt_probe`[^\n]*`e03_bind_pair_unique` 拒绝[^\n]*返回六项通过/);
   assert.match(markdown, /非管理员测试账号[^\n]*`e03_ix_bind_probe` 和 `e03_ix_receipt_probe` 各直读[^\n]*各尝试新增[^\n]*四次操作均被拒绝[^\n]*`-502003`[^\n]*绑定集合仍为 1 条、回执集合仍为 2 条/);

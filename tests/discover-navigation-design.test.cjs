@@ -14,7 +14,7 @@ const basis = fs.readFileSync(path.join(root, 'docs/module-specs/current-develop
 const structuredDesign = fs.readFileSync(path.join(root, 'docs/structured-design.md'), 'utf8');
 const previewGuide = fs.readFileSync(path.join(root, 'docs/v23-html-preview.md'), 'utf8');
 
-test('approved first-release navigation and notification placement are explicit', () => {
+test('historical navigation approval retains its original placement and boundary', () => {
   for (const phrase of [
     '首页 / 发现 / 发布 / 服务 / 我的',
     '“服务”页右上角提供通知入口',
@@ -74,7 +74,8 @@ test('current context and development basis point back to the approved design an
 test('current design and preview guide contain no stale bottom navigation contract', () => {
   assert.ok(structuredDesign.includes('首页/发现/发布/服务/我的导航关系'));
   assert.ok(structuredDesign.includes('底栏不再保留消息'));
-  assert.ok(structuredDesign.includes('通知从服务页右下角悬浮按钮进入二级通知中心'));
+  assert.ok(structuredDesign.includes('通知从服务页标题下固定行进入二级通知中心'));
+  assert.ok(!structuredDesign.includes('通知从服务页右下角悬浮按钮进入二级通知中心'));
   assert.ok(!structuredDesign.includes('服务入口资料只含维修/跑腿目录'));
   assert.ok(!structuredDesign.includes('首页/服务/发布/消息/我的导航关系'));
 

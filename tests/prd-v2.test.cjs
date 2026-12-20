@@ -212,5 +212,33 @@ test('PRD integrates product journeys, launch scope, operations and commercial b
   const launch = section(prd, '### 14.6 ', '## 15.');
   for (const stage of ['FR00', 'FR01', 'FR02', 'FR03', 'FR04', 'FR05', 'FR06', 'FR07']) assert(launch.includes(stage), stage);
   terms(launch, ['真实闭环', '查单、分次缴纳与退款', '真机、交接与上线', '原型、契约测试、隔离环境和真机入口各自记录'], 'Launch evidence');
-  terms(section(prd, '### 14.1 ', '| 编号 | 场景 | 应观察结果 |'), ['T12 时取第8.1节现行费率', 'T21 首批仅核对免费基础展示'], 'Acceptance decision precedence');
+  const acceptance = section(prd, '### 14.1 ', '### 14.2 ');
+  terms(family(acceptance, 'T').get('T12'), ['跑腿3%', '维修5%', '闲置2%每笔封顶10元', '其它2%不封顶'], 'Current rates in acceptance');
+  terms(family(acceptance, 'T').get('T21'), ['首批验免费基础展示', '新增营销主帖送审核对有效经营版'], 'Current merchant scope in acceptance');
+});
+
+test('source analysis is connected to current business rules for all API groups', () => {
+  const reconciliation = section(prd, '### 17.2 ', '### 17.3 ');
+  const groups = [...reconciliation.matchAll(/^\| (\d\d) [^|]+\|(.+) \|$/gm)];
+  assert.deepEqual(groups.map(match => Number(match[1])), Array.from({ length: 15 }, (_, i) => i + 1));
+  for (const [, group, rule] of groups) {
+    assert.match(rule, /\]\(#(?:t-|op-)/, group);
+  }
+  terms(reconciliation, ['repair.publish', 'errand.publish', 'request.select', '金额改回同值', 'SP09', '七日最小回执', 'FR00-18、FR00-19'], 'Existing contracts and evidence');
+
+  const decisions = section(prd, '### 17.3 ', '<a id="prd-historical-guide">');
+  terms(decisions, ['首发计划 D01/D02', '试用结束且付费权益尚未就绪', '是否延长', '优惠名额', '待取证的实施项', 'SP13 真实收退款能力'], 'Decisions and evidence');
+
+  const api = section(prd, '<a id="prd-api-design">', '<a id="prd-source-tree">');
+  terms(section(api, '<a id="op-demand-publish">', '<a id="op-demand-update">'), ['普通需求不逐帖人工预审'], 'Resident publication');
+  terms(section(api, '<a id="op-post-create">', '<a id="op-post-withdraw">'), ['可保存草稿', '须有效经营版'], 'Merchant API scope');
+  terms(section(api, '<a id="op-admin-restrict">', '<a id="op-admin-liftrestriction">'), ['1／3／7／30天', '封禁须经运营核准解除'], 'Operations API scope');
+  const snapshot = prd.match(/^\| 地址快照 \| .+$/m)?.[0];
+  assert(snapshot);
+  terms(snapshot, ['`contact:String`', '`phone:String`', '`community:String`', '`detailAddress:String`'], 'Task address snapshot');
+  assert(!snapshot.includes('`remark'));
+
+  terms(family(prd, 'T').get('T19'), ['标题下固定通知行', '返回原通知筛选和阅读位置'], 'Service notification navigation');
+  terms(family(prd, 'N').get('N10'), ['标题下固定通知行'], 'Merchant notification navigation');
+  terms(section(prd, '### 3.1 ', '### 3.2 '), ['撤回证件核验同意保留微信登录绑定', '7 个自然日'], 'Withdrawal scope');
 });
