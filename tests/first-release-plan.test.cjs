@@ -311,3 +311,16 @@ test('FR00-19 records isolated environment snapshot limits and keeps cloud write
   assert.match(section, /不批量删除/);
   assert.match(section, /保持 A3-03 HOLD/);
 });
+
+test('FR00-20 keeps the accepted local evidence distinct from the cloud approval and release gates', () => {
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = document.match(/(#### FR00-20[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section, 'FR00-20 local preparation must be recorded');
+  assert.match(section, /进程内模型/);
+  assert.match(section, /非预期错误不能称作逻辑冲突/);
+  assert.match(section, /停止后续读回、重试和清理/);
+  assert.match(section, /逐条核对归属、删除回执和最终消失/);
+  assert.match(section, /未纳入交付/);
+  assert.match(section, /费用与可用性尚未复核/);
+  assert.match(section, /A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行/);
+});
