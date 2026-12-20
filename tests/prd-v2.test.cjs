@@ -146,3 +146,52 @@ test('current and archived documents retain valid links, UTF-8, table widths and
     }
   }
 });
+
+test('PRD technical chapters retain source inventory and resolvable links', () => {
+  const technical = prd.slice(prd.indexOf('<a id="prd-technical-guide"></a>'));
+  const headings = [...technical.matchAll(/^## (\d+)\. /gm)].map(match => Number(match[1]));
+  assert.deepEqual(headings, [17, 18, 19, 20, 21]);
+
+  const anchors = [...technical.matchAll(/<a id="([^"\n]+)"><\/a>/g)].map(match => match[1]);
+  const distinctAnchors = new Set(anchors);
+  assert.equal(distinctAnchors.size, anchors.length);
+  for (const [prefix, count] of [['t-', 82], ['op-', 173], ['dto-', 72]]) {
+    assert.equal(anchors.filter(anchor => anchor.startsWith(prefix)).length, count, prefix);
+  }
+
+  const zones = [
+    ['prd-database-design', 'prd-api-design', [8, 9, 5, 8, 8, 5, 5, 6, 4, 7, 10, 7]],
+    ['prd-api-design', 'prd-source-tree', [9, 13, 16, 17, 11, 12, 9, 6, 12, 9, 15, 18, 7, 6, 13]],
+  ];
+  for (const [start, end, expected] of zones) {
+    const chapter = section(technical, `<a id="${start}">`, `<a id="${end}">`);
+    const groups = expected.map(() => 0);
+    for (const entry of chapter.matchAll(/^#### (\d{2})\.\d{2} .+ · `/gm)) groups[Number(entry[1]) - 1]++;
+    assert.deepEqual(groups, expected, start);
+  }
+
+  for (const match of prd.matchAll(/\]\(#((?:prd-|t-|op-|dto-)[^\s)]+)\)/g)) {
+    assert(distinctAnchors.has(match[1]), `Missing document anchor ${match[1]}`);
+  }
+  const diagrams = ['architecture', 'errand', ...Array.from({ length: 13 }, (_, i) => `ER-${String(i).padStart(2, '0')}`)];
+  for (const name of diagrams) {
+    assert.match(read(`docs/prd-technical-diagrams/${name}.svg`), /<svg\b/);
+    assert(prd.includes(`](prd-technical-diagrams/${name}.svg)`), `Missing diagram link for ${name}`);
+  }
+  assert.equal(new Set([...technical.matchAll(/\]\(prd-technical-diagrams\/([^)]+)\)/g)].map(match => match[1])).size, diagrams.length);
+  assert.match(technical, /TX01[\s\S]+TX12/);
+  assert.match(technical, /O2O\/\n[\s\S]+└── tsconfig\.json/);
+});
+
+test('PRD technical navigation points to existing release, privacy and business decisions', () => {
+  const guide = section(prd, '<a id="prd-technical-guide">', '<a id="prd-backend-design">');
+  terms(guide, [
+    '首批跑腿 3% 与维修 5% 均不封顶', '每笔封顶 10 元', '为 0.36 元',
+    '商家首批免费试用基础展示', '99 元／30 天', 'F04 首发已确认暂缓附件上传和下载',
+    'sp08_selection_trades', 'sp08_selection_receipts', '云写仍待审批',
+    '积压告警送达', '候选设计评审',
+  ], 'Technical adoption');
+  for (const reference of ['first-release-plan-20261123.md', 'sp03-data-privacy-deletion-20261104.md', 'merchant-commerce-preview-confirmed-20261211.md']) {
+    assert(guide.includes(`](${reference})`), reference);
+  }
+});

@@ -1,0 +1,295 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="2022" viewBox="0 0 1760 2022" role="img"><title>湘邻湘友 ER 00 · 交易与资金主线</title><g font-family="Microsoft YaHei, Microsoft YaHei UI, sans-serif">
+<rect x="0" y="0" width="1760" height="2022" rx="0" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<rect x="50" y="40" width="8" height="76" rx="4" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="82" y="70" font-size="36" fill="#122f48" font-weight="700" text-anchor="start">交易与资金主线  ·  ER 图</text>
+<text x="82" y="114" font-size="21" fill="#4e6477" font-weight="400" text-anchor="start">湘邻湘友   /   逻辑模型     ·     箭头从引用字段指向目标主键。两端数字表示对应记录的数量，N 表示多条。</text>
+<rect x="1488" y="44" width="212" height="58" rx="29" fill="#122f48" stroke="none" stroke-width="2"/>
+<text x="1594" y="82" font-size="24" fill="#ffffff" font-weight="700" text-anchor="middle">O2O    /    00</text>
+<rect x="50" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="163" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="50" y="207" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="70" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">需求主表</text>
+<text x="70" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">demands</text>
+<text x="70" y="274" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">kind</text>
+<text x="70" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">state</text>
+<rect x="676" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="163" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="676" y="207" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="696" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">服务轮次</text>
+<text x="696" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">rounds</text>
+<text x="696" y="274" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">demandId</text>
+<text x="696" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">roundNo</text>
+<rect x="1302" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="163" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="1302" y="207" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="1322" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">申请主记录</text>
+<text x="1322" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">applications</text>
+<text x="1322" y="274" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">roundId</text>
+<text x="1322" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">rankAt</text>
+<rect x="50" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="50" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="70" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">需求条件版本</text>
+<text x="70" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">demandRevisions</text>
+<text x="70" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="146" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">demandId</text>
+<text x="70" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">revision</text>
+<rect x="676" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="676" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="696" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">正式交易</text>
+<text x="696" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">trades</text>
+<text x="696" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">roundId</text>
+<text x="696" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">kind</text>
+<rect x="1302" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="1302" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="1322" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">交易约定版本</text>
+<text x="1322" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">tradeTerms</text>
+<text x="1322" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">tradeId</text>
+<text x="1322" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">revision</text>
+<rect x="50" y="791" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="791" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="50" y="835" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="70" y="824" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">佣金标准版本</text>
+<text x="70" y="853" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">commissionPolicies</text>
+<text x="70" y="902" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="902" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="938" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="938" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">kind</text>
+<text x="70" y="974" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="974" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">revision</text>
+<rect x="676" y="791" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="791" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="676" y="835" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="696" y="824" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">主计佣记录</text>
+<text x="696" y="853" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">commissions</text>
+<text x="696" y="902" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="902" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="938" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="938" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">tradeId</text>
+<text x="696" y="974" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="974" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">policyId</text>
+<rect x="1302" y="791" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="791" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="1302" y="835" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="1322" y="824" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">佣金更正</text>
+<text x="1322" y="853" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">commissionAdjustments</text>
+<text x="1322" y="902" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="902" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="938" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="938" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">commissionId</text>
+<text x="1322" y="974" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="974" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">seq</text>
+<rect x="50" y="1105" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="1105" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="50" y="1149" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="70" y="1138" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">月账单</text>
+<text x="70" y="1167" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">bills</text>
+<text x="70" y="1216" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="1216" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="1252" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="1252" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">month</text>
+<text x="70" y="1288" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="1288" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">batchRef</text>
+<rect x="676" y="1105" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="1105" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="676" y="1149" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="696" y="1138" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">账单来源项</text>
+<text x="696" y="1167" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">billItems</text>
+<text x="696" y="1216" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="1216" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="1252" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">REF</text>
+<text x="772" y="1252" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">source</text>
+<text x="696" y="1288" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="1288" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">billId</text>
+<rect x="1302" y="1105" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="1105" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="1302" y="1149" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="1322" y="1138" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">分段应缴</text>
+<text x="1322" y="1167" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">dues</text>
+<text x="1322" y="1216" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="1216" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="1252" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="1252" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">itemId</text>
+<text x="1322" y="1288" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="1288" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">originalFen</text>
+<rect x="50" y="1419" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="1419" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="50" y="1463" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="70" y="1452" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">平台收费单</text>
+<text x="70" y="1481" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">chargeOrders</text>
+<text x="70" y="1530" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="1530" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="1566" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">REF</text>
+<text x="146" y="1566" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">target</text>
+<text x="70" y="1602" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="1602" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">orderNo</text>
+<rect x="676" y="1419" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="1419" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="676" y="1463" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="696" y="1452" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">渠道实收流水</text>
+<text x="696" y="1481" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">payments</text>
+<text x="696" y="1530" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="1530" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="1566" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="1566" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">orderId</text>
+<text x="696" y="1602" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="1602" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">channel</text>
+<rect x="1302" y="1419" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="1419" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="1302" y="1463" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="1322" y="1452" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">抵付分配明细</text>
+<text x="1322" y="1481" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">allocations</text>
+<text x="1322" y="1530" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="1530" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="1566" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="1566" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">dueId</text>
+<text x="1322" y="1602" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">REF</text>
+<text x="1398" y="1602" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">source</text>
+<rect x="50" y="1733" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="1733" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="50" y="1777" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="70" y="1766" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">渠道通知与查询记录</text>
+<text x="70" y="1795" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">channelEvents</text>
+<text x="70" y="1844" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="1844" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="1880" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="146" y="1880" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">orderId</text>
+<text x="70" y="1916" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="146" y="1916" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">refundId ?</text>
+<rect x="676" y="1733" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="1733" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="676" y="1777" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="696" y="1766" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">退款操作</text>
+<text x="696" y="1795" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">refunds</text>
+<text x="696" y="1844" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="1844" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="1880" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="1880" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">paymentId</text>
+<text x="696" y="1916" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="1916" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">refundNo</text>
+<path d="M676 264 L458 264" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="676" cy="264" r="4" fill="#466a86"/><path d="M458 264 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="567" y="249" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">demandId</text>
+<text x="642" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="492" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M254 477 L254 365" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="254" cy="477" r="4" fill="#466a86"/><path d="M254 365 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="103" y="404" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="254" y="428" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">demandId</text>
+<text x="290" y="463" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="290" y="391" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1302 264 L1084 264" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="264" r="4" fill="#466a86"/><path d="M1084 264 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="249" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">roundId</text>
+<text x="1268" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M880 477 L880 365" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="477" r="4" fill="#466a86"/><path d="M880 365 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="729" y="404" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="428" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">roundId</text>
+<text x="916" y="463" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<text x="916" y="391" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1302 578 L1084 578" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="578" r="4" fill="#466a86"/><path d="M1084 578 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="563" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">tradeId</text>
+<text x="1268" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M880 791 L880 679" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="791" r="4" fill="#466a86"/><path d="M880 679 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="729" y="718" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="742" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">tradeId</text>
+<text x="916" y="777" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<text x="916" y="705" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M676 892 L458 892" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="676" cy="892" r="4" fill="#466a86"/><path d="M458 892 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="567" y="877" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">policyId</text>
+<text x="642" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="492" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1302 892 L1084 892" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="892" r="4" fill="#466a86"/><path d="M1084 892 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="877" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">commissionId</text>
+<text x="1268" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M880 1105 L880 993" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="1105" r="4" fill="#466a86"/><path d="M880 993 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="729" y="1032" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="1056" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">source.id</text>
+<text x="916" y="1091" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<text x="916" y="1019" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<path d="M676 1206 L458 1206" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="676" cy="1206" r="4" fill="#466a86"/><path d="M458 1206 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="567" y="1191" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">billId</text>
+<text x="642" y="1235" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="492" y="1235" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M254 1419 L254 1307" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="254" cy="1419" r="4" fill="#466a86"/><path d="M254 1307 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="103" y="1346" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="254" y="1370" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">target.id</text>
+<text x="290" y="1405" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="290" y="1333" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<path d="M1302 1206 L1084 1206" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="1206" r="4" fill="#466a86"/><path d="M1084 1206 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="1191" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">itemId</text>
+<text x="1268" y="1235" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="1235" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1506 1419 L1506 1307" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1506" cy="1419" r="4" fill="#466a86"/><path d="M1506 1307 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="1355" y="1346" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="1506" y="1370" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">dueId</text>
+<text x="1542" y="1405" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1542" y="1333" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M676 1520 L458 1520" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="676" cy="1520" r="4" fill="#466a86"/><path d="M458 1520 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="567" y="1505" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">orderId</text>
+<text x="642" y="1549" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="492" y="1549" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M254 1733 L254 1621" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="254" cy="1733" r="4" fill="#466a86"/><path d="M254 1621 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="103" y="1660" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="254" y="1684" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">orderId</text>
+<text x="290" y="1719" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="290" y="1647" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1302 1520 L1084 1520" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="1520" r="4" fill="#466a86"/><path d="M1084 1520 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="1505" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">source.id</text>
+<text x="1268" y="1549" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="1549" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<path d="M880 1733 L880 1621" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="1733" r="4" fill="#466a86"/><path d="M880 1621 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="729" y="1660" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="1684" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">paymentId</text>
+<text x="916" y="1719" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="916" y="1647" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M458 1834 L676 1834" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="458" cy="1834" r="4" fill="#466a86"/><path d="M676 1834 l-13 7 l0 -14 Z" fill="#466a86"/>
+<text x="567" y="1819" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">refundId</text>
+<text x="492" y="1863" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="642" y="1863" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<text x="50" y="1992" font-size="19" fill="#4e6477" font-weight="400" text-anchor="start">PK 主键    ·    FK 逻辑引用    ·    REF 按类型选择目标    ·    ? 可空或有条件必填    ·    仅展示关键字段与关系，完整定义见数据字典</text>
+<text x="1705" y="1992" font-size="19" fill="#4e6477" font-weight="500" text-anchor="end">568a0e8   /   设计稿</text>
+</g></svg>

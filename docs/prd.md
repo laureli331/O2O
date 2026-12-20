@@ -210,6 +210,8 @@ AI增购商业确认（2026-10-16）：用户本组回复“全A”。100次文�
 
 ## 0. 依据、版本与验证方案
 
+技术正文从[第 17 节](#prd-technical-guide)进入。涉及已确认规则与来源快照的差异，查第 17.1 节，并沿对应首批计划或专项验收记录核对。
+
 当前入口更正（2026-10-21）：[服务订单中心确认](service-order-center-confirmed-20261021.md)优先。服务页统一承载“我发布的 / 我承接的”四业务订单、申请与历史，通知使用右下角悬浮按钮；人员目录、找人及服务资料/时段/忙碌入口不再保留，也不迁往其它页。下文M05/F07/V10及V17等旧目录专属条目只留历史索引，不再作为新功能实施依据，不扩大为删除合法历史或迁移真实数据的授权。当前入口为`services.html`，聚合V06/V07；发现与商家主帖使用`v23.html`，旧`v06.html`仅兼容跳转。
 
 本版把已确认规则写入正文，作为当前开发业务基线，不再要求开发者从旧版本和多轮问答推导冲突处理。[完整v1.5归档](prd-v1.5-archive-20261015.md)保存整合前v1.5全文；其中手动完成、维修仅联系、不抽佣和旧优选套餐均不能恢复为当前规则。产品发布第一版、PRD文档2.1、选定视觉版本是不同概念。
@@ -270,6 +272,8 @@ AI增购商业确认（2026-10-16）：用户本组回复“全A”。100次文�
 不建设独立申请返修/质保流程，保留原交易异议、投诉与申诉；不设统一质保天数或自动免费返修。无站内自由聊天、客户款平台支付/自动扣佣、客户钱包、刷脸、监护人代发、许可服务绕行、公众自由话题。发现首版不含评论、点赞、关注、视频、热榜、个性化推荐或内容加热。商家Banner已于2026-10-26明确纳入首版，按本轮九档价格和排期／制作规则实施；不恢复旧9.9/29.9元或15分钟占位。第二版目标见第15节，未授权新功能不得因名称被默认纳入。
 
 ## 3. 身份、角色和数据权限
+
+与本节配套的可信身份、角色矩阵和字段裁剪见[后端设计](#prd-backend-design)、[API 权限与联调](#prd-api-design)及[运营访问权字段](#t-adminaccess)。身份核验撤回及回执见[SP03 记录](sp03-data-privacy-deletion-20261104.md)。
 
 ### 3.1 身份、年龄和电话
 
@@ -332,6 +336,8 @@ AI增购商业确认（2026-10-16）：用户本组回复“全A”。100次文�
 
 ## 5. 发布、申请、选人与重开
 
+发布、申请和选人的设计可沿[需求](#t-demands)、[轮次](#t-rounds)、[申请版本](#t-applicationrevisions)与[选人操作](#op-trade-selectapplicant)核对。实际首批仓库映射和云验收状态见[首批计划](first-release-plan-20261123.md)。
+
 ### 5.1 发布与公开列表
 
 四类业务按真实区域配置公开内容。维修/其它公开发布，申请前不强制正式报价；其它不强制细分，运营后整理数据，不因此扩大私密原文AI用途。普通内容发布不新增逐帖人工预审，但必须执行已确认的内容安全规则及巡查/举报。原未选人维修/其它不设置自动帖子到期，发布者可主动关闭；服务到期时间不等于另一个找人有效期。
@@ -365,6 +371,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 取消后重新申请、重新选人，形成独立新次服务、独立费率/封顶快照与一次上限；旧申请、旧费用、旧垫付/联系/地址权限均不恢复。闲置双方取消后须卖家主动重新开放，不自动在售；已售后再次出售发新帖，可复制本人公开内容为草稿，不复活旧交易或授权。
 
 ## 6. 服务起止、自动结束、延期和异议
+
+技术对应为[交易约定](#t-tradeterms)、[交易故障保护](#t-tradeprotections)、[到期作业](#op-job-expiretrade)和[异议操作](#op-trade-raiseobjection)。
 
 ### 6.1 时间与事前同意
 
@@ -403,6 +411,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 ## 7. 费用、垫付、变更和凭据
 
+费用变更、阶段明细和费用结论见[阶段费用方案](#t-feeversions)、[费用结论](#t-feesettlements)与[费用确认操作](#op-fee-decide)。
+
 ### 7.1 维修/其它分阶段费用
 
 选定成功后仅当前双方可发起正式费用；上门/检查如收费，发生收费前先确认该阶段，后续未知费用分阶段补。上门费/检查费归服务费并单列；服务费与材料/配件/商品等实际支出分开。明确免费服务费或确定实际支出为0可填0；未知不填0、不加入正式方案。单项名称1—30、金额必填、类别为服务费/实际支出、备注选填≤300；每份1—20项。
@@ -430,6 +440,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 此特定窗口内普通改价请求从提交成功起24小时未确认关闭，原有效费用保留；24小时截止瞬间确认仍有效，过截止关闭。原补费窗口已过且无阻断时按原有效费用处理；未知首次费用或真实费用异议不得绕过。已有主记录的费用更正按计佣差额规则，不再造第二条主记录。
 
 ## 8. 计佣、月账单、缴纳与注销
+
+从[主计佣](#t-commissions)、[月账单](#t-bills)到[实收](#t-payments)、[抵付](#t-allocations)和[退款](#t-refunds)，可按第 19 节的跨表规则逐步核对。
 
 ### 8.1 标准、基数和锁定
 
@@ -488,6 +500,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 ## 9. 个人金额、消息、运营看板
 
+对应技术记录为[站内消息](#t-notifications)、[待投递事件](#t-outbox)及[运营汇总](#t-metricsnapshots)。
+
 ### 9.1 个人页
 
 卡包入口确认：“我的功能”的地址、申请、评价、卡包四项同排，入口与页面统一叫“卡包”。收藏使用其后的独立三图预览，草稿从发布流程进入。AI整理卡主入口为“查看详情”，详情内可补充次数；余额详情显示充值、提现及明细。提现仅申请退回未消费充值本金，提交后单列处理中、不视为到账，不将跑腿服务费统计作可提现余额。购买次数与充值本金有效期分别说明，不提前展示未开放权益。
@@ -538,6 +552,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 - AI统计R/S/U/B/E与用量沿本版AM规则，样本不足、分母0标暂无样本，不伪称因果提升。DG01前只允许授权合成演示，不采集真实新增分析数据。
 
 ## 10. 评分、图文和实际经历
+
+评价资格、数值与图文分别对照[评价资格](#t-revieweligibility)、[评分](#t-ratings)、[图文版本](#t-ratingversions)与[评价操作](#op-rating-submit)。
 
 ### 10.1 当前资格与角色
 
@@ -599,6 +615,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 ## 11. 私人工具、视觉与交互
 
+先看[地址簿保存与恢复的设计](#prd-backend-design)，再对照[地址更新](#op-addressbook-update)及[原结果查询](#op-operation-getresult)。
+
 ### 11.1 私人工具与服务资料
 
 - TOOL01 收藏仅“需求／作品”两个标签栏，作品为商家发布的内容；仅本人可看，不公开收藏关系、不解码。失效需求和作品保持原公开卡片图片、标题与摘要，在原分类列表原位用蒙层/置灰禁用查看，仍可取消收藏；不单列失效分类，不从收藏读取旧私密内容。
@@ -630,6 +648,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 - HTML预览只使用合成内容。真实商家主体、代表授权、准入、内容处理依据、服务端鉴权、审核和通知通道须先完成DP58核实；本文不声称已经启用。
 
 ## 12. 文字AI发布助手
+
+次数包及扣次见[次数批次](#t-aiquotas)、[扣次明细](#t-aidebits)和[文字整理操作](#op-ai-organize)。
 
 ### 12.1 输入、候选与确认规则
 
@@ -692,6 +712,8 @@ AG01统一见第14.5节。必须核实本项目模型/通道、预算/限额/超
 
 
 ## 13. 字段、页面与数据对象
+
+完整技术字段、索引和关联见[数据库字典](#prd-database-design)，请求、响应和权限见[逻辑 API](#prd-api-design)。
 
 ### 13.1 逻辑字段合同
 
@@ -759,6 +781,8 @@ AG01统一见第14.5节。必须核实本项目模型/通道、预算/限额/超
 状态、费用生效、计佣、客户线下付款、平台佣金实缴、评分资格和审核是不同事实；不能一列“已完成”替代。服务端校验对象/角色/版本，重试/回调/扫描幂等；选择/关闭/延期/取消/异议竞态不按客户端点击时间决定。未知结果先核对，重复请求不重复权益/记录/通知。数据用途、期限、合法保留和删除均须E03有依据，不默认永久。
 
 ## 14. 当前验收与启用门槛
+
+下文业务验收结合[后端事务用例](#prd-backend-design)和[联调用例](#prd-api-design)使用。分别记录本地逻辑、目标环境和真实入口的证据。
 
 ### 14.1 核心业务验收
 
@@ -879,6 +903,8 @@ AG01统一见第14.5节。必须核实本项目模型/通道、预算/限额/超
 
 ## 15. 第二版与延后事项
 
+延期设计按[商家权益](#t-merchantrights)、[优惠活动](#t-campaigns)、[广告排期](#t-adreservations)和[AI 次数包](#t-aipurchases)索引回查。启用条件依当前范围和各专项任务确认。
+
 第二版与本文档2.1不是同一概念。VP01—VP07保留历史编号，其中VP04的免费基础能力已迁入第一版M15/F22/V23/N10；2026-12-11确认基础主页长期免费、草稿与预览免费，向发现页提交营销主帖要求有效经营版，发帖不按篇收费。经营版到期保留旧合规主页及帖子，暂停新增营销内容；评论、点赞、关注、视频、推荐和商业加热仍不进入第一版。VP05其它商业方向、PF08收费组合及VP06/VP07版本归属保留，具体价格、额度、交付、权限和退款尚未定稿，见[盈利确认](monetization-decisions-20261015.md)。面向全部居民的通用主帖广场未获本轮批准。首页Banner已按2026-10-26用户明确要求纳入首版；活动免费券随入驻基础权益进入首版，真实售卖／支付和统计仍须独立验证。对外SaaS只[单独保留](saas-reserve.md)，第一版和第二版均不纳入。
 
 | 编号 | 第二版目标 | 开发前必须补齐 |
@@ -979,3 +1005,7265 @@ V11-B首图入口改“定制/上传”，隐藏原生文件框；删除在首�
 AI定制流程：填写标题/短句/宣传重点/风格、可选参考图→生成→预览→免费编辑文字/排版→用作首图。返回原表单保留文字、日期、授权和阅读位置；未选用不替换首图。生成记录独立于广告草稿，成功成图可在本次临时会话重新选用，不重复计费；刷新中断的请求转未知，先查询而非自动重发。生成前主操作标出2.90元，旁边固定提示成功生成即计费；二次生成再次显示金额。
 
 方案、来源、边界及验证顺序见[本轮设计](superpowers/specs/2026-10-26-banner-ai-custom-and-schedule-design.md)。官方价格是基础模型调用价，不是本项目实测总成本；0.60元预算是假设，不是供应商报价。
+
+<a id="prd-technical-guide"></a>
+
+## 17. 项目导览与技术阅读入口
+
+### 17.1 正文导航与采用规则
+
+本节及第 18—21 节吸收《O2O-项目分析》2026-12-20 评审稿。资料自述基于仓库快照 568a0e8。导览、后端设计、数据库字典、API 和完整目录在下列正文位置可逐项回查。原 HTML 将这些材料合并浏览，图片的 PNG 和 SVG 为同图两种格式，正文使用可缩放的 SVG。
+
+| 来源内容 | 正文入口 | 使用方式 |
+| --- | --- | --- |
+| 01 项目导览 | [17.2 来源快照导览](#prd-historical-guide) | 对照项目入口、原型和历史源码范围 |
+| 02 后端设计 | [第 18 节](#prd-backend-design) | 复用分工、地址簿和跑腿案例、12 组事务及验收顺序 |
+| 04 数据库字典 | [第 19 节](#prd-database-design) | 核对 12 组 82 张逻辑表、字段、引用、索引候选和 13 张 ER 图 |
+| 05 API 设计 | [第 20 节](#prd-api-design) | 核对 15 组 173 个逻辑操作、权限、参数、联调与缺口 |
+| 03 完整目录树 | [第 21 节](#prd-source-tree) | 回查资料包所引用的历史路径 |
+
+第 0—16 节及专项已确认记录定义现行业务。已存在的 shared 契约、[后端架构合同](backend-architecture-contract-20261103.md)、[对象归属表](sp08-object-ownership-map-20261105.md)、[数据库能力图](sp08-database-capability-map-20261105.md)和[首批计划](first-release-plan-20261123.md)是实现与验收依据。第 18—20 节的新路径、字段、索引、状态枚举和接口错误码用于候选设计评审。采用某项候选前，回查对应业务条款、任务卡和实际证据。
+
+| 资料包与当前仓库的交叉项 | 按当前依据使用 |
+| --- | --- |
+| 首批范围与历史排期 | 现行范围以[首批上线执行计划](first-release-plan-20261123.md)为准。首批覆盖维修、跑腿及其佣金账单、缴纳和退款闭环，商家首批免费试用基础展示。闲置、其它、收费商家权益、优惠券、广告、AI 和复杂看板留在后续范围。 |
+| 费率与示例 | 首批跑腿 3% 与维修 5% 均不封顶。闲置 2% 每笔封顶 10 元，其它 2% 不封顶，两类保留至后续交付。首批维修、跑腿的 30 天试运营在正式交易开放且账单可用时起算，正式费率另行确认。已成立交易沿用原锁定快照。 跑腿 12 元服务费和 50 元垫付的旧例为 1.80 元。适用试运营费率且满足计佣条件时为 0.36 元。 |
+| 商家收费与展示 | 首批基础展示免费试用。后续经营版按已确认的 99 元／30 天规则，基础店铺主页及草稿免费，发现页新增营销动态由有效经营版提交审核。详见[首批计划](first-release-plan-20261123.md)和[经营确认记录](merchant-commerce-preview-confirmed-20261211.md)。 |
+| 附件、接单资料与时段 | F04 首发已确认暂缓附件上传和下载，首发仅验证无附件发布、带附件请求拦截、入口关闭和纯文字争议。后续附件传输与撤权按[首发计划的 F04 记录](first-release-plan-20261123.md#f04--sp10-私密附件读取与撤权验收)验证。 第 0 节已确认人员目录、找人及服务资料、时段、忙碌入口退出当前页面范围。技术正文保留相关模型和操作供追溯，首发仍按首发计划核对必要接单资料和权限。 |
+| 身份核验撤回、回执和定时器 | [隐私与清理验收记录](sp03-data-privacy-deletion-20261104.md)已记录 SP09 正式 PG Document 环境中的合成真机撤回、回执查询、并发顺序、定时清理及积压告警送达，以及正式撤回入口的增量更新。对应证据适用于 SP09，首批业务集成和提审状态读该记录及首批计划。 |
+| 选人成交与回执的物理映射 | [FR00-13 至 FR00-19](first-release-plan-20261123.md#fr00-13-选人成交与回执正式集合及唯一性用户已确认仓库映射隔离云写和解除-hold-待单独批准)记录已确认的仓库映射：成交集合 sp08_selection_trades，唯一约束为 objectId 与 round；回执集合 sp08_selection_receipts，使用稳定 _id，两集合禁止客户端直读写。隔离环境已完成只读预检，云写仍待审批，A3-03 HOLD 保持。需求、申请、授权和通知按 TX02 的实际映射推进。 |
+| 目标数据库和平台证据 | 以 [SP08 能力图](sp08-database-capability-map-20261105.md)和各目标环境的实测记录为准。逻辑表、候选索引、SDK 回执以及真实权限、并发和回滚证据分别回查。 |
+| API 协议衔接 | 现有 shared 命令、结果与专用载荷优先。地址社区编码、接单人知悉费率的持久记录、支付渠道协议等依第 20 节缺口与专项任务收口。 |
+
+<a id="prd-historical-guide"></a>
+
+### 17.2 来源快照导览
+
+以下导览中的实现判断、仓库统计和外部链接均对应来源快照。当前进度和定价从第 17.1 节进入对应维护记录。
+
+[后端设计与实施顺序](#prd-backend-design)　·　[数据库字典与 ER 图](#prd-database-design)　·　[完整目录树](#prd-source-tree)　·　[架构图](prd-technical-diagrams/architecture.svg)　·　[跑腿交易流程](prd-technical-diagrams/errand.svg)
+
+**开发联调**　查阅 [后端 API、权限矩阵与请求示例](#prd-api-design)。运营工作台、经营配置、评价审核、看板、经营审核和广告后台均为 HTML 原型，正式 Web 后台仍是工程占位页。
+
+**仓库版本**　[laureli331/O2O · 568a0e8](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da)，默认分支 `codex/miniapp-planning`。整理于 2026-12-20。本资料包包含设计稿和项目目录，源码可通过文中的固定版本链接查看。
+
+湘邻湘友面向社区居民，提供维修、跑腿、闲置和其它服务，并规划商家经营、运营审核和账单功能。居民之间线下结算，平台记录交易约定并核算自己的费用。理解这个区别，才能读懂为什么项目把交易、佣金和支付拆开。
+
+### 一、从哪里开始读
+
+| 想了解什么 | 先看这些文件 | 能确认什么 |
+| --- | --- | --- |
+| 产品怎样成交 | [主需求文档](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md) 第 5 至 8 节 | 四类交易的确认人、有效期、费用与计佣条件 |
+| 界面长什么样 | [页面清单](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp05-page-acceptance-contract-20261104.md) 和本地 `previews/v04.html`、`v03.html`、`v07.html` | 发布、选人和交易详情的原型。原型数据只供演示 |
+| 两端做到了哪里 | [小程序首页](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/mini-program/src/pages/index/index.tsx) 和 [管理端首页](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/admin-web/src/App.tsx) | 当前都是工程占位页，[小程序路由](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/mini-program/src/app.config.ts)只登记了首页 |
+| 服务端已写什么 | [云端包配置](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/package.json)、[地址簿决策](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/src/application/private-address-book-idempotency.ts) | 已有本地逻辑，仍缺少正式函数入口、身份来源和业务数据库读写 |
+| 项目怎么分工 | [工程约定](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/AGENTS.md)、[后端架构合同](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/backend-architecture-contract-20261103.md)、[开发计划](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/v1-executable-development-plan-20261027.md) | 分层、17 项职责、12 组事务和 36 张任务卡 |
+| 哪些决定还没定 | [首版范围](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/v1-scope-confirmed-20261026.md) 与 [11 月定价讨论](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/pricing-strategy-discussion-20261123.md) | 商家免费展示、付费权益与广告上线批次仍要统一口径 |
+
+### 二、现有目录
+
+Git 快照包含 **1,238 个文件、109 个子目录**。下图保留全部顶层入口并展开主要源码。完整清单见[目录树](#prd-source-tree)。
+
+```text
+O2O/
+├── apps/                                  正式应用工作区
+│   ├── mini-program/                      Taro 4.3.2 + React 18.3.1
+│   │   ├── config/index.ts                小程序构建设置
+│   │   └── src/
+│   │       ├── app.config.ts              路由
+│   │       ├── app.tsx                    应用入口
+│   │       └── pages/index/index.tsx       占位首页
+│   ├── admin-web/                         React 18.3.1 + Vite 8.3.5
+│   │   └── src/                           main.tsx、App.tsx、style.css
+│   └── cloud-functions/                   Node.js + TypeScript
+│       └── src/
+│           ├── adapters/
+│           │   ├── cloudbase-add-result.ts    判断单文档新增回执
+│           │   └── sha256-utf8.ts             计算请求摘要
+│           └── application/
+│               └── private-address-book-idempotency.ts
+├── packages/
+│   └── shared/src/
+│       ├── index.ts                       共享包导出
+│       └── contracts/                     33 个 TS 文件，含导出入口
+├── docs/                                  需求、计划、合同和验证记录
+│   ├── module-specs/                      模块规则与历史讨论
+│   ├── evidence/                          探针及环境证据
+│   ├── superpowers/                       设计与计划记录
+│   └── ui-development-handoff/            页面开发交接
+├── previews/                              HTML 原型和演示脚本
+├── miniprogram/                           独立 QuickStart 和环境探针
+├── tools/                                 平台、网络、构建及身份验证工具
+├── scripts/                               工作区检查与原型回归脚本
+├── tests/                                 合同、规则、工具等测试
+├── .github/workflows/                     SP08 验证工作流
+├── assets/                                品牌与界面资源
+├── redbook/                               设计参考资料
+├── AGENTS.md                              项目工作约定
+├── CONTEXT.md                             术语与历史决策
+├── package.json                           npm 工作区、脚本与依赖约束
+├── package-lock.json                      根锁文件
+├── tsconfig.base.json                     共享编译设置
+├── tsconfig.json                          根 TypeScript 设置
+├── .gitattributes
+└── .gitignore
+```
+
+**容易走错的目录**　正式前端在 `apps/mini-program`，业务云端在 `apps/cloud-functions`。根目录下的 `miniprogram/cloudfunctions/sp01EnvProbe` 用于环境验证。不要把演示页、工具探针或工作流打进正式业务包。39 个 HTML 文件中，SP05 记录了 33 个有效承载页和 6 个排除页，V17 仅归档。
+
+### 三、从页面反查后端
+
+| 原型编号 | 用户正在做什么 | 后端应提供什么 |
+| --- | --- | --- |
+| V01、V02、V04、V06 | 浏览、发需求、看自己的发布 | 公开摘要、私密快照、轮次和修改版本 |
+| V03、V07、V08 | 申请、选人、查看交易与联系 | 候选权限、约定版本、唯一承接、按当前身份返回联系方式 |
+| V05、V09、V10 | 登录、使用地址、维护接单资料 | 资格、本人地址簿、默认指针、接单资料裁剪 |
+| V14、V15、V16、V20 | 查消息、申诉、审核、改配置 | 消息记录、案件权限、配置版本和审计 |
+| V18、V19 | 评价及查看汇总 | 评价资格、数值、图文审核和回应分别处理 |
+| V21、V22 | 看统计、查账单与缴费 | 有来源的汇总、佣金明细、抵付及退款 |
+| 原型 V23 至 V27 | 商家展示、入驻、领券、经营审核 | 主体权益、主帖公开版、库存和一次核销 |
+| 原型 V11 至 V13 | 广告管理、订单退款、投放统计 | 素材版本、档期占用、两类费用和统计 |
+
+### 四、从代码看进度
+
+1. [共享契约入口](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/index.ts)已有命令、结果、金额、时间、地址簿、费用及评价等字段规则。`packages/shared/src` 尚未形成完整的领域层和业务用例。
+2. [云端说明](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/README.md)主要描述摘要适配器。实际源码还包括[新增回执检查](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/src/adapters/cloudbase-add-result.ts)及地址簿同键重放、版本比较。这些函数需要调用方提供可信身份范围和数据库读取结果。
+3. [工作区检查](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/scripts/check-workspace-boundaries.cjs)仍限制真实云 SDK 和部署脚本。云端源码也不在当前 `ownedSourceRoots` 的三处扫描目录中。接入时应补云端专用依赖检查，保留端侧隔离。
+4. [数据库能力记录](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-database-capability-map-20261105.md)提到历史合成事务测试。它只覆盖指定探针场景。现有仓库没有足够证据认定业务接口、云端权限、真实收退款或真机联调已通过。
+
+**阅读建议**　先看[后端设计第 2 节](#prd-backend-design)的建议目录，再用第 4 节的地址簿操作对照真实代码。之后看第 5 节的一笔跑腿交易，理解业务如何跨模块保存。
+
+<a id="prd-backend-design"></a>
+
+## 18. 后端设计、接入顺序与事务验收
+
+**采用说明。** 现行范围以[首批上线执行计划](first-release-plan-20261123.md)为准。首批覆盖维修、跑腿及其佣金账单、缴纳和退款闭环，商家首批免费试用基础展示。闲置、其它、收费商家权益、优惠券、广告、AI 和复杂看板留在后续范围。 F04 首发已确认暂缓附件上传和下载，首发仅验证无附件发布、带附件请求拦截、入口关闭和纯文字争议。后续附件传输与撤权按[首发计划的 F04 记录](first-release-plan-20261123.md#f04--sp10-私密附件读取与撤权验收)验证。 [FR00-13 至 FR00-19](first-release-plan-20261123.md#fr00-13-选人成交与回执正式集合及唯一性用户已确认仓库映射隔离云写和解除-hold-待单独批准)记录已确认的仓库映射：成交集合 sp08_selection_trades，唯一约束为 objectId 与 round；回执集合 sp08_selection_receipts，使用稳定 _id，两集合禁止客户端直读写。隔离环境已完成只读预检，云写仍待审批，A3-03 HOLD 保持。需求、申请、授权和通知按 TX02 的实际映射推进。
+
+[项目导览](#prd-technical-guide)　·　[完整目录](#prd-source-tree)　·　[架构图 SVG](prd-technical-diagrams/architecture.svg)　·　[交易流程图 SVG](prd-technical-diagrams/errand.svg)
+
+**建议先让一笔跑腿订单从发布走到计佣。** 沿用仓库确定的 CloudBase 云函数、文档数据库和 TypeScript 共享核心。先用地址簿这条已有代码最多的写入路径验证云端读写，再串起居民交易。等这条路径稳定后，维修可以复用大部分流程，另加分阶段费用及封顶规则。
+
+> 依据为 [568a0e8](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da) 中的[后端合同](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/backend-architecture-contract-20261103.md)、[主需求文档](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md)、[SP08 进度](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-data-request-contract-progress-20261105.md)和[任务依赖](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/v1-executable-development-plan-20261027.md)。下文将项目已有约定和本次建议分开。新增文件名、集合名、接口名和示例编号均为设计草案，尚未部署。
+
+### 1. 后端怎么组成
+
+![湘邻湘友目标后端架构](prd-technical-diagrams/architecture.svg)
+
+**仓库已定的方向是模块化单体。** 让一套后端处理业务，按职责拆代码。选人时需要同时确定接单人、锁定佣金标准、更新联系方式权限并留下通知任务。这些动作能一起提交，开发和排查都会更直接。现阶段给每个模块独立建服务、数据库或消息队列会增加跨系统协调成本。
+
+| 位置 | 负责的事 | 具体例子 |
+| --- | --- | --- |
+| 小程序与运营 Web | 展示、采集输入、绑定动作 | 点击“选定”，显示服务器返回的当前结果 |
+| shared 客户端部分 | 请求编排、会话状态、结果查询 | 断网后保留这次选择的操作键 |
+| 云函数入口 | 识别调用者，取得服务器时间，解析外部输入，按允许的操作分派 | 从已验证的会话取得发布者身份 |
+| shared 服务端用例与纯规则 | 判断谁能做、是否允许、如何计算，组织同一事务 | 申请人是否接受当前服务时间，选定时用哪版费率 |
+| 云端适配器 | 连接数据库、文件存储和外部服务 | 按文档 ID 读写、检查回执、调用消息渠道 |
+
+共享指代码复用。客户端只带需要的规则和接口，服务端用例不依赖 React、客户端状态或微信对象。数据库凭据和供应商密钥仅在云端使用。所有权、资格、计时、金额和最终状态由服务器根据当前记录确定。
+
+**建议分四种入口**，各自明确调用者，部署时可以合并或拆开。
+
+- 用户入口处理居民及商家的命令和查询。小程序登录与业务资格分别判断。
+- 运营入口验证后台身份、权限及处理对象，记录管理账号和操作依据。Web 登录方案要按真实环境验证。
+- 定时任务负责到期扫描、通知投递、对账和出账。复用同一批服务端用例。
+- 渠道回调只接受已核实来源的支付或退款事实，关联原业务单、金额和收款归属。居民之间的货款和服务费由双方线下结算。
+
+### 2. 建议目录和改造位置
+
+以下目录按功能逐步增加。`现有` 标明仓库已经包含的部分。优先添加地址簿和选人所需代码，其余随对应任务落地。
+
+```text
+packages/shared/src/
+├── contracts/                         现有，统一放请求、结果和能力接口
+│   ├── command.ts、result.ts           现有，通用信封与结果
+│   ├── private-address-book*.ts        现有，地址字段、命令和摘要
+│   └── selection.ts                    建议，选人与查询契约
+├── domain/                            纯规则，不读写数据库
+│   ├── demand/                         当前轮次、申请资格、条件版本
+│   ├── trade/                          确认、延期、取消、异议、到期
+│   └── commission/                     原标准快照、基数、舍入和封顶
+├── application/
+│   ├── client/                         发起命令及查询原结果
+│   └── server/                         仅从云端入口调用
+│       ├── save-address.ts             本人地址与默认指针
+│       ├── select-applicant.ts         唯一选人、授权与快照
+│       └── settle-expired-trade.ts     检查到期并触发符合条件的后续动作
+├── api/                               统一请求封装，注入传输能力
+├── state/                             每个会话独立状态
+└── react/                             两端共用的业务 Hooks
+
+apps/cloud-functions/src/
+├── application/
+│   └── private-address-book-idempotency.ts   现有，本地决策组合
+├── entries/                           用户、运营、定时、渠道入口
+├── composition/                       为本次请求组装身份、时钟及存储能力
+└── adapters/
+    ├── sha256-utf8.ts                 现有，Node 摘要
+    ├── cloudbase-add-result.ts        现有，新增回执检查
+    ├── cloudbase/                     事务、按 ID 读写、文件访问
+    ├── identity/                      微信与 Web 身份适配
+    └── providers/                     通知、支付、AI 等按需接入
+```
+
+**接入时先处理三处实际差距。**
+
+1. [边界检查脚本](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/scripts/check-workspace-boundaries.cjs)沿用 SP07 的限制。引入真实 SDK 前，先明确云端专属依赖及批准的构建入口，补充对应正反例。保留客户端和 shared 禁止导入云 SDK 的约束，并把云端源码纳入适用的依赖检查。仅验证数据库时无需添加部署脚本。
+2. 当前地址簿辅助函数在云端包中，还定义了部分输入输出类型。接线时把跨端自有契约收回 `shared/contracts`，纯决策与服务器用例归 shared，Node 摘要和数据库读写留在适配器。用现有测试验证迁移前后行为一致。
+3. [根包配置](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/package.json)声明 Node `>=20.19.0 <21`、npm 10.8.2、TypeScript 5.9.3。正式开发先核对构建机与目标云运行时，再选择 SDK 版本。探针使用过的版本只能作为候选。沿用 strict、入口 `unknown` 收窄和现有 `node --test` 流程。
+
+### 3. 谁拥有哪份数据
+
+仓库的 17 项职责可以按下面六组理解。分组只方便阅读，数据仍由各自的模块写入。跨模块操作由服务端用例协调。
+
+| 业务组 | 规则所有者 | 关键边界 |
+| --- | --- | --- |
+| 人与资料 | 身份与资格、接单资料、私人工具 | 登录、资格与具体对象权限分开。选入任务的地址使用独立快照 |
+| 居民交易 | 需求与申请、交易与履约 | 需求可以有多个候选，每个有效轮次只允许一个正式承接 |
+| 平台费用 | 佣金、账单、平台支付 | 分别记录应计、应缴、实收。佣金计算器只有一份 |
+| 内容与治理 | 评价、运营处置 | 评分资格来自有效事实，图文审核单独处理。运营按权限处理案件 |
+| 商家经营 | 商家入驻、商家内容、活动券、广告 | BM11 管主体与权益，BM17 管主帖版本。领券、核销和排期分别验证 |
+| 支撑能力 | 通知、分析、AI 能力 | 通知不改变成交事实。分析只读授权数据。AI 只生成待采用的候选内容 |
+
+#### 候选集合与查询方式
+
+详见[数据库设计与字段字典](#prd-database-design)，可按业务查看字段、主键、关联关系、唯一约束和索引建议。
+
+以下采用容易理解的集合名。表中“唯一”是需要验证的业务要求。实际物理 ID 编码、索引、容量、权限和保留期限仍需 SP08 验证。[CloudBase 事务文档](https://docs.cloudbase.net/database/transaction)说明事务在服务端执行，仅支持按 `doc` 操作，不能在事务中使用 `where`，执行上限为 10 秒。因此列表查询和决定交易结果的写入应分开设计。
+
+| 候选集合 | 如何定位或查询 | 由谁写，保存什么 |
+| --- | --- | --- |
+| `accounts`、`providerProfiles` | 账号 ID，资料按账号和业务类型 | 身份及资料模块分别维护资格、当前资料版本 |
+| `addresses`、`addressBooks` | 地址 ID，列表按本人和更新时间，地址簿按本人 | 私人工具写地址版本与可空的默认地址指针 |
+| `demands`、`demandPrivate` | 需求 ID，公开列表按社区、类型、状态、发布时间 | 需求模块保存公开摘要和私密快照，公开查询只读允许展示的字段 |
+| `rounds`、`applications` | 需求和轮次定位承接记录，申请按轮次和申请者定位 | 同一轮次共享一个承接记录。本人一份有效申请，另存修改历史 |
+| `trades`、`tradeTerms`、`contactGrants` | 交易 ID，约定按版本，授权按交易和当事人 | 交易模块写当前状态、有效条款、授权范围和到期时间 |
+| `feeVersions`、`objections` | 交易 ID 和版本，交易主记录指向当前有效版本 | 履约模块保留待确认与已生效内容，交付异议与费用异议分开 |
+| `commissionPolicies`、`commissions` | 标准按业务及版本，主计佣按交易 ID 唯一 | 佣金模块保存费率版本、基数、封顶及计佣结果。更正独立追加 |
+| `bills`、`billItems` | 账号加归账月唯一，账单项关联来源记录 | 账单模块写应缴、争议暂缓、抵付和成功出账时间 |
+| `payments`、`refunds` | 渠道和外部流水唯一，退款关联原付款 | 支付模块保存核实结果及可退额度，不用截图推定已支付 |
+| `commandResults`、`outbox` | 按操作键对应的确定性 ID，事件按状态和下次处理时间 | 同一事务保存原结果和待办事件，后台任务读取事件并记录投递结果 |
+
+建议先建出真实查询清单，再根据[索引规则](https://docs.cloudbase.net/database/data-index)验证。首批需要公开列表、本人地址、当前轮次候选、本人交易、已到期交易和待处理事件六类查询。列表按排序字段加稳定 ID 翻页。定时任务先查出候选 ID，再在事务中重读目标文档，避免用旧列表直接完成交易。
+
+#### 谁能看什么
+
+| 调用者 | 允许读取 | 服务器应排除 |
+| --- | --- | --- |
+| 公开浏览者 | 已允许公开的标题、社区、时间、公开图和费用摘要 | 精确地址、联系方式、未审资料和证件 |
+| 申请者 | 自己的申请及公开需求 | 其他申请和未经授权的履约信息 |
+| 发布者 | 本需求的候选和允许查看的接单资料 | 私人地址簿、无权查看的材料 |
+| 当前交易双方 | 当前有效约定及履约所需的授权字段 | 不属于本交易的数据，结束后不再有效的联系权限 |
+| 运营账号 | 授权案件所需信息及允许的汇总 | 无关私密数据。共用账号的操作记录只归到该账号 |
+
+[字段归属表](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-object-ownership-map-20261105.md)还保留了跑腿附件可见范围等未决项，不能默认公开。真实资料的保存和删除规则按照 [SP03](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp03-data-privacy-deletion-20261104.md)补证。普通日志只记请求号、对象号、版本、处理阶段和安全错误类别，排除电话、详细地址和原始证件。
+
+### 4. 第一条写入路径，保存本人地址
+
+用 F09 地址簿验证基础能力，业务范围小，已经有[命令解析器](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/private-address-book-command-digest.ts)、[本地判断逻辑](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/src/application/private-address-book-idempotency.ts)和[版本测试](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/tests/sp08-f09-version-precondition.test.cjs)。SP08 用合成数据验证持久化方案，真实用户身份和地址簿功能分别归 SP09、SP14。
+
+#### 请求和结果
+
+沿用 [CommandEnvelope](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/command.ts) 协议版本 1。建议以入口区分地址簿和交易。地址簿入口保留原有的 `create`、`update`、`delete`，将模块名纳入服务端可信范围。下例为更新本人地址的合成请求。
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "req-example-01",
+  "objectId": "addr-17",
+  "operation": "update",
+  "operationKey": "edit-17-once-01",
+  "expectedVersion": 3,
+  "payload": {
+    "addressId": "addr-17",
+    "draft": {
+      "contact": "测试甲",
+      "phone": "00000000000",
+      "community": "示例社区",
+      "detailAddress": "测试楼 101 室",
+      "remark": ""
+    },
+    "makeDefault": true
+  }
+}
+```
+
+`requestId` 用于跟踪请求，`operationKey` 标识用户这一次明确操作，`expectedVersion` 表示用户编辑时看到的版本。建议更新和删除时要求 `objectId` 与 `payload.addressId` 一致。新建时 `objectId` 使用约定的本人地址簿逻辑标识，服务器生成新地址 ID。现有通用信封要求 `objectId`，专用解析器只接收操作、适用的版本和载荷，入口应把这两层正确衔接。
+
+建议成功只返回新版本和必要的引用，便于保存和重放结果。
+
+```json
+{
+  "status": "succeeded",
+  "requestId": "req-example-01",
+  "value": { "addressId": "addr-17", "version": 4, "defaultAddressId": "addr-17" }
+}
+```
+
+#### 一次保存的执行顺序
+
+1. 云端确认会话，取得当前用户、请求标识和可信时间。入口分层解析信封与业务字段各一次，内部传递已确定类型的值。调用现有辅助函数时避免先在入口重复解析其负责的同一份专用载荷。
+2. 沿用[幂等持久化候选方案](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-idempotency-physical-mapping-20261106.md)，由服务端范围、操作、原操作键生成固定记录 ID。载荷摘要单独保存。这里的幂等指同一操作到达多次，也只产生一次业务结果。
+3. 在事务中读取当前用户范围内的原结果。**先判断是否已处理，再判断新操作的版本。** 同键同内容且仍有权查询时返回原结果，同键不同内容拒绝。这样版本 3 的保存已经写成版本 4 后，响应丢失仍能查回成功。
+4. 只有新操作才读取目标地址、核对归属及适用版本。更新、删除必须命中当前版本。创建无须旧版本。按候选方案用确定性 ID 和 `add` 取得唯一写入权，并检查新增回执。在同一事务里保存地址变更、默认指针及原结果，任何一步未成功都不能报告保存成功。
+5. 删除默认地址时清空指针，其他地址不自动转为默认。以前发布的任务仍保留当时的地址快照。最终提交结果未知时，客户端只查询原操作。
+
+| [已有结果状态](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/result.ts) | 调用方怎么处理 |
+| --- | --- |
+| `succeeded` | 使用返回的 ID 和版本更新界面 |
+| `rejected` | 展示拒绝原因。版本过期则保留输入并加载最新记录，由用户决定后续操作 |
+| `failed` | 已明确失败，展示失败原因。是否重新操作取决于具体业务 |
+| `processing` | 显示处理中，查询原操作 |
+| `unknown` | 显示待核对，保留原键。查询暂无结果也不能推断失败或换键再写 |
+
+#### 首批接口建议
+
+完整路径、参数、调用权限和后台页面对应关系见 [后端 API 接口设计](#prd-api-design)。
+
+表中为逻辑操作名，具体传输方式由云函数适配。所有写入沿用通用信封。查询单独定义只读契约，原结果查询必须重新确认权限。
+
+| 入口与操作 | 主要输入 | 服务器决定并返回 |
+| --- | --- | --- |
+| `addressBook` 的 `list / create / update / delete` | 地址草稿、默认意图、适用版本 | 本人列表或变更后的 ID、版本和默认指针 |
+| `operation.getResult` | 原模块、操作和原操作键 | 当前身份范围内的原结果或待核对状态 |
+| `demand.publish` | 类别、社区、描述、时间、服务费、私密地址引用 | 需求 ID、当前轮次、条件版本及公开摘要 |
+| `demand.list / demand.detail` | 社区、类型、游标或目标 ID | 当前角色可读字段及下一页游标 |
+| `application.submit / withdraw` | 当前轮次、接受的时间和金额版本、垫付意愿等 | 本人申请 ID 和状态。跑腿不接受候选人另报服务费 |
+| `application.list` | 需求和轮次 | 发布者看本轮候选。其他人只返回本人有权查看的记录 |
+| `trade.selectApplicant` | 需求版本、轮次、申请 ID 和版本、约定版本、已告知的计佣标准版本 | 唯一交易 ID、有效约定和授权摘要 |
+| `idle.confirmTrade` | 卖家发起的约定 ID、双方已接受的金额与时间版本 | 仅当前指定买家确认后生效 |
+| `trade.get / raiseObjection / proposeExtension` | 交易及版本、相应理由或新到期时间 | 有权查看的当前状态、有效截止与待确认事项 |
+| `bill.get / payment.getStatus` | 本人账单或平台付款编号 | 应缴、暂缓、已抵付和渠道核实结果，按后续任务启用 |
+
+### 5. 第一条完整业务路径，跑腿选人到计佣
+
+![跑腿交易从发布到计佣的流程与分支](prd-technical-diagrams/errand.svg)
+
+图中按来源快照的历史锁定费率演算。当前费率及适用进度见第 8.1 节和[首批计划](first-release-plan-20261123.md)。
+
+按 [PRD 的 BX04 案例](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md)，居民约定服务费 **12 元**，接单员另垫货款 **50 元**。服务正常到期且没有有效阻断时，跑腿服务费累计增加 **12 元**。用该版 PRD 的 15% 演算，平台应计佣金为 **1.80 元**。该例对应历史锁定费率。适用首批试运营费率时，12 元有效服务费按 3% 计为 0.36 元。居民线下付款另由双方核实。
+
+#### 选人必须一次写完
+
+建议 `trade.selectApplicant` 以“需求 ID + 当前轮次”定位同一份轮次文档。候选列表允许分页读取，正式确认时按 ID 重读决定结果的记录。
+
+| 阶段 | 具体动作 |
+| --- | --- |
+| 确认操作者 | 取得可信发布者身份。核实当前需求所属人、资格和权限，按原键检查是否已有结果 |
+| 重读约定 | 读取轮次、申请、服务时间和费用版本。申请须有效、属于这一轮，申请者已接受该版本，开始时间仍满足规则 |
+| 核对标准 | 读取生效的佣金标准与告知记录，确认比例及适用封顶。若告知后标准已变，请用户查看新标准后再确认 |
+| 同一事务写入 | 更新同一轮次的唯一承接人，记录选中申请，生成交易、约定及费率快照、联系授权、通知意图和原操作结果 |
+| 提交后 | 定时任务投递通知并记录进度。其余申请按该轮承接结果显示未选中，不能取得私密信息 |
+| 结果不明 | 原键查回。两次不同选择同时提交时，只允许一笔生效，另一笔按已提交的轮次事实返回冲突 |
+
+轮次是共同写入点。只给两个不同候选分别写“已选中”，无法直接保证同一轮只有一个接单人。取消后按业务规则重新开放时另建轮次，旧交易和旧授权保持原状。上述原子性仍需在目标数据库做受控验证。
+
+#### 四类业务共用哪些规则
+
+| 业务 | 正式交易何时成立 | 来源快照中的历史计佣标准 |
+| --- | --- | --- |
+| 跑腿 | 发布者选择已接受当前条件的申请 | 有效服务费的 15%，不封顶。排除垫付和货款 |
+| 维修 | 发布者选定接单员 | 整次合格服务费的 15%，同次最多 30 元。材料费排除 |
+| 其它 | 发布者选定接单员 | 整次合格服务费的 10%，同次最多 20 元 |
+| 闲置 | 卖家发起，买家确认当前价格及到期约定 | 有效成交价的 1%，每笔最多 20 元。联系获准仍打码 |
+
+上表用于核对本次快照的[第 8.1 节](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md)。上线前应确认生效版本，按当时业务标准保存快照，避免把讨论中的备选价格写入代码。金额输入用十进制元字符串，经[已有金额解析器](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/money.ts)转换为整数分。计佣按原标准四舍五入到分，再应用封顶。后续更正按新旧最终佣金的差额入账。
+
+#### 到期与收费分开判断
+
+- **正常结束**由服务端严格超过当前有效截止后触发。截止瞬间有效收到的交付异议仍及时。存在有效异议、故障保护或已取消时不能正常结束。待确认延期不会改变旧截止，不增设手动完成按钮。
+- **费用未定**可以暂不计佣。符合第 7.4 节的首次费用未知或待确认情形，在首份正式费用生效后保留 72 小时补费窗口。窗口严格结束且无阻断后才形成主计佣记录。普通跑腿单无需统一多等 72 小时。
+- **归账与收款**以主计佣首次实际形成月份归账。账单成功出账才开始计算 72 小时缴款期。渠道核实付款后才能抵付，争议暂缓部分单列。平台实收不能从完成订单数推算。
+- **通知与恢复**把发送意图与业务事实一起保存，提交之后才调用外部渠道。站内消息实际生成、微信送达、用户已读分开记录。商家入驻审核后的通知窗口以指定站内消息实际生成时间为准。
+
+### 6. 开发顺序和验收清单
+
+以下为实施建议，SP 编号沿用[原开发计划](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/v1-executable-development-plan-20261027.md)。同组任务仍按各自前置执行。第一条跑腿交易只验证代表场景，SP22 仍要求四类居民业务通过。
+
+| 顺序 | 工作与前置 | 可以验收的结果 |
+| --- | --- | --- |
+| 1 · SP08 | 补齐对象、权限、查询、索引、错误和恢复方案。以 F09 验证确定性 ID 与事务 | 同一次地址保存只生效一次，失败回滚，断网可查原结果。其余事务按下表逐项验证 |
+| 2 · SP09 至 SP14 | SP08 后开展身份、文件、消息和时钟。SP09 至 SP11 完成后接运营配置及私人工具。SP13 按 SP08、SP11 前置单独验证 | 两个账号实测访问边界，运营改配置有记录，私有文件不能通过公开路径读取 |
+| 3 · SP15 至 SP18 | 发布与申请依赖资料、配置等基础能力。SP17 需 SP08、SP12，选人需 SP16、SP17、SP11 | 在同一条跑腿需求上提交两份申请，仅一笔正式承接，费率及授权一致 |
+| 4 · SP19 至 SP22 | 接费用、延期、取消、交付异议、故障保护、到期及评价 | 代表订单完成唯一计佣，增加维修分阶段、其它封顶、闲置买家确认等用例后验收四类业务 |
+| 5 · 对应后续任务 | SP23 至 SP28 负责经营与广告，SP29 至 SP30 负责账单资金，SP31 至 SP33 负责 AI 和统计，按原依赖分别推进 | 收款、退款、账单、券和广告各自可核对。AI 不直接改交易，统计能追溯来源 |
+| 6 · SP34 至 SP36 | 集成、真机、隐私、恢复及上线审批 | 各项均有实际记录，获得授权后再上线及观察 |
+
+#### 事务验证表
+
+用真实用例入口驱动受控测试。下表为预期，未在本次阅读中执行。先测 TX01 和 TX02，再沿同一笔交易验证 TX03 至 TX05。其余随功能开展。
+
+| 合同 | 送入的场景 | 预期与要保留的证据 |
+| --- | --- | --- |
+| TX01 操作结果 | 同键同内容、同键改内容、版本推进后查原结果、提交后丢响应 | 同键只生效一次，异内容拒绝，原成功结果可查。核对业务版本与结果记录 |
+| TX02 正式确认 | 同轮两份候选同时被选择，另测闲置旧版本确认 | 仅一交易，快照、授权和通知一致，旧版本不能生效 |
+| TX03 条款变更 | 新内容尚未获双方同意，旧同意再次到达 | 旧有效版本仍在，未确认的新版本不能覆盖 |
+| TX04 自动结束 | 截止瞬间收到异议、到期重复扫描、故障保护 | 对照可信接收时刻和持久化顺序，及时异议优先，最多结束一次 |
+| TX05 计佣 | 费用未知、首次补费、获准更正、重复执行 | 未知不填零，主记录唯一，更正只追加差额 |
+| TX06 实收 | 同一渠道流水重复通知，另有第二笔实际付款 | 同流水只记一次，第二笔单独核实，抵付与多收可追溯 |
+| TX07 退款 | 同一原付款有处理中退款且回执丢失 | 保留在途金额，按原退款单查询，累计不能超出可退额 |
+| TX08 活动券 | 两人抢最后一张，同一券重复核销 | 库存不超发、同账号不重复领，同券只核销一次 |
+| TX09 广告排期 | 相同位置重叠档期、同一商家重叠投放、付款待核对 | 验证位置和主体两类冲突，未核实前不释放重售 |
+| TX10 评价 | 重复修改、旧审核晚于新稿到达 | 只消耗一次修改机会，旧稿不能覆盖新版 |
+| TX11 入驻 | 审核通过但站内通知尚未生成 | 窗口尚未启动，查实际消息生成凭据 |
+| TX12 出账 | 仅部分明细写入，随后恢复 | 不公开半份账单，实际成功后才起算缴款时间 |
+
+#### 来源稿的地址簿验收建议
+
+**SP08 · 用合成地址验证一笔可查询的写入。** 固定两个测试身份、一个地址和初始版本 3。用户甲保存到版本 4，模拟响应丢失后查询，仍返回版本 4。用户乙无法取到甲的结果。甲再次用版本 3 发起一笔全新编辑会收到版本冲突。再验证事务中断时地址、默认指针和原操作结果均未部分写入。
+
+可复用[同键测试](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/tests/sp08-f09-idempotency-reuse.test.cjs)、[版本测试](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/tests/sp08-f09-version-precondition.test.cjs)和[回执与摘要测试](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/tests/sp08-node-idempotency-adapter.test.cjs)。按仓库流程补真实适配器验收，记录请求号、脱敏前后版本及事务结果。不要在测试里重写业务判断。
+
+### 7. 排期前还需明确的决定
+
+| 事项 | 当前材料 | 本次建议 |
+| --- | --- | --- |
+| 首批业务 | [10 月首版范围](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/v1-scope-confirmed-20261026.md)包含商家收费和广告。[11 月 23 日讨论](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/pricing-strategy-discussion-20261123.md)提及先聚焦维修、跑腿及免费基础展示 | 先验证跑腿，再接维修。保留四类业务与经营任务，调整正式交付范围前单独确认 |
+| 商家收费 | 来源稿尚在对照入驻与经营权益。首批基础展示免费试用。后续经营版按已确认的 99 元／30 天规则，基础店铺主页及草稿免费，发现页新增营销动态由有效经营版提交审核。详见[首批计划](first-release-plan-20261123.md)和[经营确认记录](merchant-commerce-preview-confirmed-20261211.md)。 | 主体审核、公开内容、可用权益分开记录，避免一个“已付款”字段决定全部展示 |
+| 附件与个人数据 | F04 首发已确认暂缓附件上传和下载，首发仅验证无附件发布、带附件请求拦截、入口关闭和纯文字争议。后续附件传输与撤权按[首发计划的 F04 记录](first-release-plan-20261123.md#f04--sp10-私密附件读取与撤权验收)验证。 [隐私与清理验收记录](sp03-data-privacy-deletion-20261104.md)已记录 SP09 正式 PG Document 环境中的合成真机撤回、回执查询、并发顺序、定时清理及积压告警送达，以及正式撤回入口的增量更新。对应证据适用于 SP09，首批业务集成和提审状态读该记录及首批计划。 Web 身份来源继续按运营任务验证。 | 可先用合成资料验证流程。未确认的访问范围不开放，真实接入按对应任务补证 |
+
+### 8. 来源稿验证范围
+
+来源稿记录在 Node 24.14.1 下通过内置 TypeScript 转换直接调用仓库函数，使用第 4 节的合成请求与结果。请求和结果的外层格式通过解析，版本 3 匹配时得到新操作候选，向函数提供已存结果和版本 4 时能重放原结果。同一键改动默认意图被拒绝，版本 3 的新操作遇到版本 4 返回冲突。金额解析器把字符串 `12.00` 转成 1,200 分。
+
+这些检查只验证本地逻辑，数据库状态由合成输入提供。本机 Node 版本与根包声明不同，本次没有执行项目全量构建或回归测试。未修改仓库、部署函数、创建集合或连接真实支付渠道。云端并发、权限、性能和恢复效果仍需在目标环境验证。
+
+<a id="prd-database-design"></a>
+
+## 19. 数据库设计与字段字典
+
+**采用说明。** 以下是逻辑字典。[FR00-13 至 FR00-19](first-release-plan-20261123.md#fr00-13-选人成交与回执正式集合及唯一性用户已确认仓库映射隔离云写和解除-hold-待单独批准)记录已确认的仓库映射：成交集合 sp08_selection_trades，唯一约束为 objectId 与 round；回执集合 sp08_selection_receipts，使用稳定 _id，两集合禁止客户端直读写。隔离环境已完成只读预检，云写仍待审批，A3-03 HOLD 保持。需求、申请、授权和通知按 TX02 的实际映射推进。 F04 首发已确认暂缓附件上传和下载，首发仅验证无附件发布、带附件请求拦截、入口关闭和纯文字争议。后续附件传输与撤权按[首发计划的 F04 记录](first-release-plan-20261123.md#f04--sp10-私密附件读取与撤权验收)验证。 [隐私与清理验收记录](sp03-data-privacy-deletion-20261104.md)已记录 SP09 正式 PG Document 环境中的合成真机撤回、回执查询、并发顺序、定时清理及积压告警送达，以及正式撤回入口的增量更新。对应证据适用于 SP09，首批业务集成和提审状态读该记录及首批计划。
+
+**评审稿 · 2026-12-20 · 基于 [O2O 568a0e8](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da)**
+
+建议继续使用 CloudBase 文档数据库。**先验证地址簿，再打通一笔跑腿交易。** 表按业务事实拆分，交易、主计佣、账单和实收分别记录。这能让双方查到原始约定，也让运营分别核对应收和实收。
+
+本稿把[后端设计](#prd-backend-design)中的候选集合展开成 **12 组、82 张逻辑表**，涵盖后续商家经营、广告和 AI 方案。这里的表对应文档集合，行对应文档。无需在第一阶段一次建完。集合名、字段名、状态值和索引均为建议，现有共享命令、结果及地址簿协议优先。未创建线上集合或迁移数据。
+
+[查看交易与资金 ER 总图](prd-technical-diagrams/ER-00.svg) · [项目导览](#prd-technical-guide)
+
+![交易与资金 ER 总图](prd-technical-diagrams/ER-00.svg)
+
+### 如何分批实施
+
+| 批次 | 建议先实现的内容 | 通过标准 |
+| --- | --- | --- |
+| A · SP08 合成数据验证 | 只用 `accounts`、`communities`、`addressBooks`、`addresses`、`commandResults` 五张表，预置两个测试账号和社区 | 甲保存地址，乙不能读取。原键查回原结果，新键旧版本拒绝。写入失败不出现半个默认地址 |
+| B · SP09–SP14 业务基础 | 第 01 组剩余资料、身份、分类及第 11 组文件、运营、通知。支付通道按 SP13 先单独验收 | 资格和资料分开验证，文件私有访问有效，消息可以恢复 |
+| C · SP15–SP22 居民交易 | 第 02–04 组，先接第 05 组费率与主计佣，再接第 07 组评价 | 先验证跑腿，再分别验证维修、其它、闲置。每轮最多一单，每单最多一笔主计佣 |
+| D · 按任务依赖扩展 | 第 05–06 组账单和平台实收，第 08–10 组经营，第 12 组 AI 与汇总 | 真实通道、经营范围、隐私和上线条件各自验证。调整首发范围需产品确认 |
+
+**实施取舍。** 选人、付款、领券等需要独立查询、改状态或保证唯一的记录单独成表。体积有界且跟随主记录一起读取的地址快照、时段和图片 ID 数组内嵌保存。只有需要时才落地统计快照、历史入口与付费扩展。
+
+### 读表约定
+
+- **主键与引用。** 每表有 `_id`，FK 是保存目标 `_id` 的字符串。所有关联均由用例按可信身份、对象归属和版本核对，没有假定数据库替项目执行外键或级联删除。图中箭头从引用者指向被引用者。`0..1` 表示最多一条，`0..N` 表示零到多条。
+- **关系范围。** ER 图展示便于阅读的主关系。字典逐字段给出所有直接引用及反向入口。`REF` 为“对象类型＋对象 ID”，图中的数量针对其中一种类型。分图里重复出现的同名卡片代表同一张表。第 12 组的运营汇总按批次统计，不保留用户明细外键。
+- **是否必填。** “是”表示持久化时必填。“条件”按说明在适用场景必填，其余可省略。默认不填未知值。创建时没有历史的计数和已分配额从 0 开始，未核实的金额、用量和时间保留未知。地址簿协议中无默认地址明确返回 `null`。
+- **字段类型。** `Int` 表示按整数处理的数值，存储前控制在实现能精确表达的范围。业务枚举为维修、跑腿、闲置、其它。枚举采用语义名，具体编码在共享契约中集中定义。文本按已确认的字段口径计数。标记“受限”的字段仅经对应授权读取，未标记也不代表允许公开。
+- **金额与时间。** 单笔金额为人民币整数分，PRD 适用的单项、方案及整次上限为 9,999,999 分。合计字段按业务累计，可超过单笔上限。± 为允许有符号差额。费率用万分比，1500 表示 15%。Date 存服务端确定的时间点，对外沿用毫秒时间戳，日、月用 Asia/Shanghai 归属。
+- **索引。** 下方唯一键是必须满足的业务约束，可选确定性文档 ID 或经验证的唯一索引。普通索引为建议查询顺序，列表再以 `_id` 稳定排序，时间列表通常倒序，期限任务按到期升序。带条件的可空字段不直接套全局唯一索引。先验证数据库和 SDK 对复合键、空值及实际查询的支持。
+- **生命周期。** 公共版本、已生效条款和账务事实保留依据，更正另记。敏感数据按批准的用途与保留期清理，不能默认永久保留。注销与删除先核对未结交易、账务、授权和合法留存范围，不能一键级联抹去其它参与方记录。
+
+#### 内嵌对象的具体字段
+
+下表中 `?` 表示该字段可省略或受业务条件限制。子字段继承所属对象的可见性。草稿可不完整，提交正式业务时按对应入口执行完整规则。
+
+| 类型 | 子字段与类型 | 说明 |
+| --- | --- | --- |
+| 地址快照 | `contact:String`、`phone:String`、`community:String`、`detailAddress:String`、`remark?:String` | 对齐现有 F09 快照。社区保存当时名称，备注缺省按空串处理，不复制地址簿 ID、所有者、默认指针 |
+| 时段 | `weekday:Int`、`startMinute:Int`、`endMinute:Int` | 周一至周日取 1–7，当日分钟数 0–1440，结束晚于开始，同日重叠合并 |
+| 表单对象 | `title?`、`description?`、`landmark?` 为文本，`categoryId?`、`communityId?`、`imageIds?` 分别引用 `categories._id`、`communities._id`、`files._id`，`startAt?`、`dueAt?` 为时间，`priceMode?` 为枚举，`serviceFeeFen?`、`priceFen?`、`estimatedGoodsFen?` 为整数分，`purchaseDetail?` 为受限文本 | 仅白名单业务字段，可保存本人明确采用的内容。无原始 AI 输出、支付、联系授权和证件。重新发布重新选择地址 |
+| 变更对象 | `content?:String`、`startAt?:Date`、`dueAt?:Date`、`serviceFeeFen?:Int`、`saleFen?:Int`、`advanceLimitFen?:Int`、`address?`、`pickup?`、`destination?` 为地址快照 | 只提交本次允许改变的字段。确认后生成完整生效版，不覆盖旧约定 |
+| 配置对象 | `enabled:Boolean`、`label:String`、`rates?:[{slot:Enum,days:Int,priceFen:Int}]`、`templateId?:String` | 广告价格表按位置和周期匹配，消息配置只引用模板。其它配置需扩展明确的契约 |
+| 结果对象 | `requestId:String`、`status:Enum`、`value?:{objectId?:String,addressId?:String,version?:Int,defaultAddressId?:String或null}`、`error?:{category:Enum,code:String,requestId:String}` | 采用现有 CommandResult 联合结构。成功结果按操作固定最小字段，拒绝或失败带安全错误，其余状态不带二者。与外层状态一致 |
+| REF | `type:String`、`id:String` | 两个字段同时存在，type 为下表允许的集合名，id 指向该集合主键。业务入口还须限定实际允许的类型 |
+
+#### 多类型引用清单
+
+| 编号 | 引用字段 | 允许的目标 |
+| --- | --- | --- |
+| 引用 R01 | `favorites.target` | [demands](#t-demands)、[merchantPosts](#t-merchantposts) |
+| 引用 R02 | `billItems.source` | [commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments) |
+| 引用 R03 | `credits.source` | [commissionAdjustments](#t-commissionadjustments)、[cases](#t-cases) |
+| 引用 R04 | `chargeOrders.target` | [bills](#t-bills)、[membershipOrders](#t-membershiporders)、[productionJobs](#t-productionjobs)、[adReservations](#t-adreservations)、[aiPurchases](#t-aipurchases) |
+| 引用 R05 | `allocations.source` | [payments](#t-payments)、[credits](#t-credits) |
+| 引用 R06 | `reviewEligibility.source` | [trades](#t-trades)、[cases](#t-cases) |
+| 引用 R07 | `adCalendarLocks.scope` | 固定位置代码（首、次、末）、[merchants](#t-merchants) |
+| 引用 R08 | `cases.target` | [accounts](#t-accounts)、[identityChecks](#t-identitychecks)、[providerProfiles](#t-providerprofiles)、[demands](#t-demands)、[applications](#t-applications)、[trades](#t-trades)、[feeVersions](#t-feeversions)、[ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[bills](#t-bills)、[billItems](#t-billitems)、[commissions](#t-commissions)、[payments](#t-payments)、[refunds](#t-refunds)、[merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[membershipOrders](#t-membershiporders)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[campaigns](#t-campaigns)、[coupons](#t-coupons)、[ads](#t-ads)、[adCreatives](#t-adcreatives)、[adReservations](#t-adreservations)、[productionJobs](#t-productionjobs)、[contactRequests](#t-contactrequests)、[files](#t-files) |
+| 引用 R09 | `restrictions.source` | [cases](#t-cases)、[dues](#t-dues) |
+| 引用 R10 | `auditLogs.target`、`commandResults.target`、`outbox.source` | 按操作白名单指定的本稿业务表，不得由客户端自由选择 |
+
+引用 R10 是跨业务的审计、操作和消息引用，反向引用列表不重复列入所有表。表单内嵌的临时引用只在上方列示。引用 R06 的历史经历只可指向核实完成且能确认双方的原案件。引用 R03 抵扣、引用 R04 收费和 引用 R09 限制均按已批准的业务类别使用。引用 R07 的固定位置 ID 使用约定的槽位代码。
+
+#### 怎么读出一对一和一对多
+
+例如 `rounds.demandId` 指向 `demands._id`，同一需求下可以有多轮。只有 `demandId + roundNo` 这一组合唯一。相反，`trades.roundId` 本身唯一，所以一轮最多产生一笔正式交易。反向引用列出“哪些表的哪些字段会用到本表”，重构或删字段前可据此检查影响。
+
+| 记录甲 | 关联数量 | 记录乙 | 关键字段与规则 |
+| --- | --- | --- | --- |
+| 账号 | 1 对 0 或 1 | 本人地址簿 | `addressBooks.ownerId` 唯一，默认指针只能指向本人地址 |
+| 需求 | 1 对多 | 轮次 | `rounds.demandId`，需求的 `currentRoundId` 只能指向本需求 |
+| 轮次 | 1 对多 | 申请 | `applications.roundId`，同一人同一轮保留一条主记录 |
+| 交易 | 1 对多，至少一版 | 约定版本 | `tradeTerms.tradeId`，`trades.termsId` 指向其中一个有效版 |
+| 交易 | 1 对 0 或 1 | 主计佣 | `commissions.tradeId` 唯一，后续差额使用更正表 |
+| 实收 | 多对多 | 应缴段 | 经 `allocations` 分配，每行只记一个付款或抵扣来源和一个目标 |
+| 付款 | 1 对多 | 退款 | `refunds.paymentId`，多笔退款共用同一笔实收的可退额度 |
+| 活动 | 多对多 | 微信账号 | 通过 `coupons` 连接，同一账号同一活动只领一次 |
+| 券 | 1 对 0 或 1 | 核销 | `redemptions.couponId` 唯一，商家、版本和有效期一并核对 |
+
+### 按业务查表
+
+| 编号 | 业务分图 | 逻辑表与章节链接 |
+| --- | --- | --- |
+| 01 | [账号、身份与私人资料](prd-technical-diagrams/ER-01.svg) | [accounts](#t-accounts)、[personKeys](#t-personkeys)、[identityChecks](#t-identitychecks)、[providerProfiles](#t-providerprofiles)、[addressBooks](#t-addressbooks)、[addresses](#t-addresses)、[communities](#t-communities)、[categories](#t-categories) |
+| 02 | [需求、轮次与申请](prd-technical-diagrams/ER-02.svg) | [demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[demandPrivate](#t-demandprivate)、[rounds](#t-rounds)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[idleOffers](#t-idleoffers)、[favorites](#t-favorites)、[drafts](#t-drafts) |
+| 03 | [交易、变更与联系权限](prd-technical-diagrams/ER-03.svg) | [trades](#t-trades)、[tradeTerms](#t-tradeterms)、[tradeChanges](#t-tradechanges)、[contactRequests](#t-contactrequests)、[contactGrants](#t-contactgrants) |
+| 04 | [阶段费用、异议与故障保护](prd-technical-diagrams/ER-04.svg) | [feeStages](#t-feestages)、[feeVersions](#t-feeversions)、[feeItems](#t-feeitems)、[feeSettlements](#t-feesettlements)、[objections](#t-objections)、[objectionNotes](#t-objectionnotes)、[incidents](#t-incidents)、[tradeProtections](#t-tradeprotections) |
+| 05 | [佣金、出账与争议](prd-technical-diagrams/ER-05.svg) | [commissionPolicies](#t-commissionpolicies)、[commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments)、[bills](#t-bills)、[billItems](#t-billitems)、[dues](#t-dues)、[billDisputes](#t-billdisputes)、[credits](#t-credits) |
+| 06 | [平台收款、分配与退款](prd-technical-diagrams/ER-06.svg) | [chargeOrders](#t-chargeorders)、[payments](#t-payments)、[allocations](#t-allocations)、[refunds](#t-refunds)、[channelEvents](#t-channelevents) |
+| 07 | [评价资格、数值与内容](prd-technical-diagrams/ER-07.svg) | [reviewEligibility](#t-revieweligibility)、[ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[ratingSummaries](#t-ratingsummaries) |
+| 08 | [商家入驻、经营权益与主帖](prd-technical-diagrams/ER-08.svg) | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[membershipOrders](#t-membershiporders)、[merchantRights](#t-merchantrights)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions) |
+| 09 | [活动、领券与核销](prd-technical-diagrams/ER-09.svg) | [campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions)、[coupons](#t-coupons)、[redemptions](#t-redemptions) |
+| 10 | [广告制作、位置与排期](prd-technical-diagrams/ER-10.svg) | [ads](#t-ads)、[adCreatives](#t-adcreatives)、[productionJobs](#t-productionjobs)、[adReservations](#t-adreservations)、[adCalendarLocks](#t-adcalendarlocks)、[adDeliveryGaps](#t-addeliverygaps)、[adStats](#t-adstats) |
+| 11 | [运营、审核、文件与通知](prd-technical-diagrams/ER-11.svg) | [files](#t-files)、[cases](#t-cases)、[caseActions](#t-caseactions)、[restrictions](#t-restrictions)、[configVersions](#t-configversions)、[adminAccess](#t-adminaccess)、[auditLogs](#t-auditlogs)、[commandResults](#t-commandresults)、[outbox](#t-outbox)、[notifications](#t-notifications) |
+| 12 | [AI 次数与运营统计](prd-technical-diagrams/ER-12.svg) | [aiRequests](#t-airequests)、[aiUsage](#t-aiusage)、[aiPurchases](#t-aipurchases)、[aiQuotas](#t-aiquotas)、[aiDebits](#t-aidebits)、[aiAdoptions](#t-aiadoptions)、[metricSnapshots](#t-metricsnapshots) |
+
+### 01 账号、身份与私人资料
+
+F01、F07、F09、F11 · SP09、SP14。账号表示登录主体，personKeys 只处理受保护的自然人去重。两个账号可指向同一自然人，付费权益仍归原账号。
+
+![账号、身份与私人资料 ER 图](prd-technical-diagrams/ER-01.svg)
+
+<a id="t-accounts"></a>
+
+#### 01.01 账号 · `accounts`
+
+本人资料写入口。后台账号也需要独立验证管理身份。
+
+**唯一约束**　`_id`、`realm+subjectRef`。　**建议查询索引**　`state+updatedAt`。
+
+**反向引用**　[identityChecks](#t-identitychecks).`accountId`、[providerProfiles](#t-providerprofiles).`accountId`、[addressBooks](#t-addressbooks).`ownerId`、[addresses](#t-addresses).`ownerId`、[demands](#t-demands).`publisherId`、[applications](#t-applications).`applicantId`、[idleOffers](#t-idleoffers).`buyerId`、[favorites](#t-favorites).`ownerId`、[drafts](#t-drafts).`ownerId`、[trades](#t-trades).`publisherId`、[trades](#t-trades).`counterpartyId`、[trades](#t-trades).`policyAcknowledgedBy`、[tradeChanges](#t-tradechanges).`authorId`、[tradeChanges](#t-tradechanges).`reviewerId`、[contactRequests](#t-contactrequests).`requesterId`、[contactRequests](#t-contactrequests).`recipientId`、[contactGrants](#t-contactgrants).`viewerId`、[contactGrants](#t-contactgrants).`subjectId`、[feeVersions](#t-feeversions).`authorId`、[feeVersions](#t-feeversions).`approverId`、[objections](#t-objections).`openedBy`、[objectionNotes](#t-objectionnotes).`authorId`、[incidents](#t-incidents).`reviewerId`、[commissionPolicies](#t-commissionpolicies).`approvedBy`、[commissions](#t-commissions).`debtorId`、[bills](#t-bills).`debtorId`、[dues](#t-dues).`debtorId`、[credits](#t-credits).`ownerId`、[chargeOrders](#t-chargeorders).`payerId`、[reviewEligibility](#t-revieweligibility).`authorId`、[reviewEligibility](#t-revieweligibility).`subjectId`、[ratingReplies](#t-ratingreplies).`authorId`、[merchants](#t-merchants).`ownerId`、[coupons](#t-coupons).`accountId`、[redemptions](#t-redemptions).`operatorId`、[files](#t-files).`ownerId`、[cases](#t-cases).`target`、[cases](#t-cases).`reporterId`、[cases](#t-cases).`counterpartyId`、[caseActions](#t-caseactions).`actorId`、[restrictions](#t-restrictions).`accountId`、[configVersions](#t-configversions).`operatorId`、[adminAccess](#t-adminaccess).`accountId`、[auditLogs](#t-auditlogs).`actorId`、[commandResults](#t-commandresults).`actorId`、[outbox](#t-outbox).`recipientId`、[notifications](#t-notifications).`recipientId`、[aiRequests](#t-airequests).`accountId`、[aiPurchases](#t-aipurchases).`accountId`、[aiQuotas](#t-aiquotas).`accountId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `realm` | Enum | 是 | 微信／后台 |
+| `subjectRef` | String | 是 | 平台内稳定主体引用，受限 |
+| `nickname` | String | 条件 | 资料完成时必填，1–20 |
+| `avatarId` | String · FK | 条件 | 头像文件 → [files](#t-files).`_id` |
+| `phone` | String · 受限 | 条件 | 通过微信验证的号码，未验证不填 |
+| `phoneVerifiedAt` | Date | 条件 | 验证成功时填写 |
+| `wechatHandle` | String · 受限 | 条件 | 手填微信号1–50，非已验证 |
+| `identityId` | String · FK | 条件 | 本人唯一当前核验记录，资格由其结果决定 → [identityChecks](#t-identitychecks).`_id` |
+| `contactVersion` | Int | 是 | 电话或微信变更时递增 |
+| `state` | Enum | 是 | 未完善／正常／变更核查／注销中／已注销 |
+| `closedAt` | Date | 条件 | 实际注销时间 |
+
+<a id="t-personkeys"></a>
+
+#### 01.02 自然人去重标识 · `personKeys`
+
+仅核验、防自评和免费次数等已确认用途可查。无完整姓名、证件号或出生日期。
+
+**唯一约束**　`_id`、`source+matchRef`。
+
+**反向引用**　[identityChecks](#t-identitychecks).`personId`、[applications](#t-applications).`applicantPersonId`、[trades](#t-trades).`publisherPersonId`、[trades](#t-trades).`counterpartyPersonId`、[reviewEligibility](#t-revieweligibility).`authorPersonId`、[reviewEligibility](#t-revieweligibility).`subjectPersonId`、[ratings](#t-ratings).`subjectPersonId`、[ratingSummaries](#t-ratingsummaries).`personId`、[aiQuotas](#t-aiquotas).`personId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `matchRef` | String · 受限 | 是 | 受保护的稳定去重引用 |
+| `source` | String | 是 | 标识来源及口径 |
+| `keyVersion` | Int | 是 | 引用方案版本 |
+| `state` | Enum | 是 | 有效／暂停／已解除关联 |
+
+<a id="t-identitychecks"></a>
+
+#### 01.03 资格核验记录 · `identityChecks`
+
+一次核验一行，失败不产生有效资格。身份变更不移交旧交易。
+
+**唯一约束**　`_id`。　**建议查询索引**　`accountId+createdAt`、`personId+state`。
+
+**反向引用**　[accounts](#t-accounts).`identityId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `accountId` | String · FK | 是 | 申请账号 → [accounts](#t-accounts).`_id` |
+| `personId` | String · FK | 条件 | 一致核验后关联 → [personKeys](#t-personkeys).`_id` |
+| `provider` | String | 是 | 供应商代号 |
+| `proofRef` | String · 受限 | 条件 | 供应商凭据引用 |
+| `ageEligible` | Boolean | 条件 | 已核实是否满16岁，未知留空 |
+| `state` | Enum | 是 | 待核验／一致／不一致／结果未知／失效 |
+| `checkedAt` | Date | 条件 | 实际核验时间 |
+| `invalidatedAt` | Date | 条件 | 失效时间 |
+
+<a id="t-providerprofiles"></a>
+
+#### 01.04 接单资料 · `providerProfiles`
+
+三类接单资料分别管理。时段和忙碌仅作提示，不开放人员目录。
+
+**唯一约束**　`_id`、`accountId+kind`。
+
+**反向引用**　[applications](#t-applications).`profileId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `accountId` | String · FK | 是 | 所属账号 → [accounts](#t-accounts).`_id` |
+| `kind` | Enum | 是 | 维修／跑腿／其它 |
+| `displayName` | String | 是 | 展示名1–30 |
+| `introduction` | String | 是 | 介绍1–500 |
+| `communityIds` | String[] · FK | 是 | 服务村社区，至少一项 → [communities](#t-communities).`_id` |
+| `categoryIds` | String[] · FK | 条件 | 适用的服务分类 → [categories](#t-categories).`_id` |
+| `imageIds` | String[] · FK | 条件 | 展示图0–9张 → [files](#t-files).`_id` |
+| `licenseId` | String · FK | 条件 | 执照原图最多1张，仅授权查看 → [files](#t-files).`_id` |
+| `licenseState` | Enum | 是 | 未交／已交／核查有效／失效 |
+| `schedule` | 时段[] | 条件 | 按星期归并重叠区间 |
+| `busy` | Boolean | 是 | 默认否 |
+| `showWechat` | Boolean | 是 | 按授权展示本人微信号 |
+
+<a id="t-addressbooks"></a>
+
+#### 01.05 本人地址簿 · `addressBooks`
+
+本人首次使用时建立。按 ownerId 关联该账号的地址，删除默认地址同时清空指针，不自动改选。
+
+**唯一约束**　`_id`、`ownerId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 本人 → [accounts](#t-accounts).`_id` |
+| `defaultAddressId` | String · FK | 条件 | 本人默认地址，无默认时为空 → [addresses](#t-addresses).`_id` |
+
+<a id="t-addresses"></a>
+
+#### 01.06 私人地址 · `addresses`
+
+本人读写。任务保存独立副本，不通过此表回读历史地址。
+
+**唯一约束**　`_id`。　**建议查询索引**　`ownerId+updatedAt`。
+
+**反向引用**　[addressBooks](#t-addressbooks).`defaultAddressId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 本人账号，与地址簿ownerId一致 → [accounts](#t-accounts).`_id` |
+| `contact` | String · 受限 | 是 | 联系人1–20 |
+| `phone` | String · 受限 | 是 | 11位数字，不表示已验证 |
+| `communityId` | String · FK | 是 | 村社区 → [communities](#t-communities).`_id` |
+| `detailAddress` | String · 受限 | 是 | 详细地址1–200 |
+| `remark` | String · 受限 | 条件 | 备注0–100 |
+
+<a id="t-communities"></a>
+
+#### 01.07 村社区目录 · `communities`
+
+运营确认后才可选择，停用不改历史。
+
+**唯一约束**　`_id`、`code`。　**建议查询索引**　`state+sortNo`。
+
+**反向引用**　[providerProfiles](#t-providerprofiles).`communityIds`、[addresses](#t-addresses).`communityId`、[demands](#t-demands).`communityId`、[demandRevisions](#t-demandrevisions).`communityId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `code` | String | 是 | 地区内稳定编码 |
+| `name` | String | 是 | 真实村或社区名称 |
+| `region` | String | 是 | 上级地区名称 |
+| `sortNo` | Int | 是 | 展示次序 |
+| `state` | Enum | 是 | 启用／停用 |
+
+<a id="t-categories"></a>
+
+#### 01.08 业务分类 · `categories`
+
+同业务编码唯一，分类由运营维护。
+
+**唯一约束**　`_id`、`kind+code`。　**建议查询索引**　`kind+state+sortNo`。
+
+**反向引用**　[providerProfiles](#t-providerprofiles).`categoryIds`、[categories](#t-categories).`parentId`、[demandRevisions](#t-demandrevisions).`categoryId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `kind` | 业务枚举 | 是 | 所属业务 |
+| `code` | String | 是 | 业务内编码 |
+| `label` | String | 是 | 分类或任务名称 |
+| `parentId` | String · FK | 条件 | 同业务父分类，不得成环 → [categories](#t-categories).`_id` |
+| `sortNo` | Int | 是 | 展示次序 |
+| `state` | Enum | 是 | 启用／停用 |
+
+### 02 需求、轮次与申请
+
+F02–F05、F10 · SP14–SP18。当前指针用于快速读取，版本表保留当时接受的条件。重开用新轮次，重新发布用新需求。
+
+![需求、轮次与申请 ER 图](prd-technical-diagrams/ER-02.svg)
+
+<a id="t-demands"></a>
+
+#### 02.01 需求主表 · `demands`
+
+公开接口只输出已审核的公开版。首发时间保留，重开后刷新列表排序时间。
+
+**唯一约束**　`_id`。　**建议查询索引**　`communityId+kind+state+listedAt`、`publisherId+updatedAt`。
+
+**反向引用**　[demandRevisions](#t-demandrevisions).`demandId`、[rounds](#t-rounds).`demandId`、[favorites](#t-favorites).`target`、[drafts](#t-drafts).`sourceId`、[cases](#t-cases).`target`、[aiAdoptions](#t-aiadoptions).`demandId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `publisherId` | String · FK | 是 | 发布账号 → [accounts](#t-accounts).`_id` |
+| `kind` | 业务枚举 | 是 | 业务类型 |
+| `communityId` | String · FK | 是 | 当前列表社区 → [communities](#t-communities).`_id` |
+| `activeRevisionId` | String · FK | 是 | 生效内容版本 → [demandRevisions](#t-demandrevisions).`_id` |
+| `currentRoundId` | String · FK | 是 | 当前轮次 → [rounds](#t-rounds).`_id` |
+| `state` | Enum | 是 | 审核中／开放／履约中／已关闭／已结束／已售／下架 |
+| `firstPublishedAt` | Date | 条件 | 首次发布成功时间 |
+| `listedAt` | Date | 条件 | 最近一次上架或重开时间 |
+| `pendingRevisionId` | String · FK | 条件 | 正在审核的候选内容 → [demandRevisions](#t-demandrevisions).`_id` |
+
+<a id="t-demandrevisions"></a>
+
+#### 02.02 需求条件版本 · `demandRevisions`
+
+同一版本的标题、约定和价格一并保存。申请时只接受当前版本。
+
+**唯一约束**　`_id`、`demandId+revision`。
+
+**反向引用**　[demands](#t-demands).`activeRevisionId`、[demands](#t-demands).`pendingRevisionId`、[demandPrivate](#t-demandprivate).`revisionId`、[rounds](#t-rounds).`revisionId`、[applicationRevisions](#t-applicationrevisions).`demandRevisionId`、[idleOffers](#t-idleoffers).`revisionId`、[tradeTerms](#t-tradeterms).`demandRevisionId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `demandId` | String · FK | 是 | 所属需求 → [demands](#t-demands).`_id` |
+| `revision` | Int | 是 | 业务内容版号，从1开始 |
+| `title` | String | 是 | 标题1–30 |
+| `description` | String | 是 | 说明1–1000 |
+| `categoryId` | String · FK | 条件 | 维修、闲置和跑腿按各自分类填写 → [categories](#t-categories).`_id` |
+| `communityId` | String · FK | 是 | 该版社区 → [communities](#t-communities).`_id` |
+| `landmark` | String | 条件 | 公开地标至多50 |
+| `imageIds` | String[] · FK | 条件 | 已授权公开的图片至多9张 → [files](#t-files).`_id` |
+| `startAt` | Date | 条件 | 服务类必填，闲置在约定中填写 |
+| `dueAt` | Date | 条件 | 服务类必填，晚于开始 |
+| `timeVersion` | Int | 是 | 时间调整递增 |
+| `priceVersion` | Int | 是 | 金额条件变化递增 |
+| `serviceFeeFen` | Int · 分 | 条件 | 跑腿发布必填且为正 |
+| `priceMode` | Enum | 条件 | 闲置必填，定价／面议 |
+| `priceFen` | Int · 分 | 条件 | 闲置定价时必填且为正 |
+| `reviewState` | Enum | 是 | 待审／通过／拒绝／撤回 |
+| `reviewReason` | String · 受限 | 条件 | 拒绝或撤回的依据 |
+| `reviewedAt` | Date | 条件 | 安全审核时间 |
+
+<a id="t-demandprivate"></a>
+
+#### 02.03 需求私密快照 · `demandPrivate`
+
+与内容版本一对零或一。取送任务按类型保存所需地址。
+
+**唯一约束**　`_id`、`revisionId`。
+
+**反向引用**　[tradeTerms](#t-tradeterms).`initialSourceId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `revisionId` | String · FK | 是 | 对应公开条件版本 → [demandRevisions](#t-demandrevisions).`_id` |
+| `serviceAddress` | 地址快照 | 条件 | 上门服务地址 |
+| `pickup` | 地址快照 | 条件 | 取件地快照 |
+| `destination` | 地址快照 | 条件 | 送达地快照 |
+| `purchaseDetail` | String · 受限 | 条件 | 代买内容 |
+| `estimatedGoodsFen` | Int · 分 | 条件 | 商品费用估计，不计佣 |
+| `attachmentIds` | String[] · FK | 条件 | 跑腿附件0–9，公开范围未定前限制读取 → [files](#t-files).`_id` |
+| `otherDetails` | String · 受限 | 条件 | 其它必要履约说明 |
+
+<a id="t-rounds"></a>
+
+#### 02.04 服务轮次 · `rounds`
+
+交易通过trades.roundId反查。本轮是选人事务共同写入点。
+
+**唯一约束**　`_id`、`demandId+roundNo`。　**建议查询索引**　`demandId+state`。
+
+**反向引用**　[demands](#t-demands).`currentRoundId`、[applications](#t-applications).`roundId`、[idleOffers](#t-idleoffers).`roundId`、[trades](#t-trades).`roundId`、[contactRequests](#t-contactrequests).`roundId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `demandId` | String · FK | 是 | 原需求 → [demands](#t-demands).`_id` |
+| `roundNo` | Int | 是 | 从1递增 |
+| `revisionId` | String · FK | 是 | 本轮当前条件 → [demandRevisions](#t-demandrevisions).`_id` |
+| `state` | Enum | 是 | 开放／已选／已关闭／已取消／已结束 |
+| `openedAt` | Date | 是 | 开放成功时间 |
+| `selectedApplicationId` | String · FK | 条件 | 服务类选中的本轮申请 → [applications](#t-applications).`_id` |
+| `pendingOfferId` | String · FK | 条件 | 闲置唯一待确认请求 → [idleOffers](#t-idleoffers).`_id` |
+| `closeReason` | String · 受限 | 条件 | 最多300，仅有关双方 |
+| `closedAt` | Date | 条件 | 轮次关闭时间 |
+
+<a id="t-applications"></a>
+
+#### 02.05 申请主记录 · `applications`
+
+同一轮同一账号复用一条主记录。修改保留排序，撤回再申请时更新排序起点并保留旧版本。
+
+**唯一约束**　`_id`、`roundId+applicantId`。　**建议查询索引**　`roundId+state+rankAt`、`applicantId+updatedAt`。
+
+**反向引用**　[rounds](#t-rounds).`selectedApplicationId`、[applicationRevisions](#t-applicationrevisions).`applicationId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `roundId` | String · FK | 是 | 目标轮次 → [rounds](#t-rounds).`_id` |
+| `applicantId` | String · FK | 是 | 申请者 → [accounts](#t-accounts).`_id` |
+| `profileId` | String · FK | 是 | 匹配本人和业务的接单资料 → [providerProfiles](#t-providerprofiles).`_id` |
+| `activeRevisionId` | String · FK | 是 | 当前申请版 → [applicationRevisions](#t-applicationrevisions).`_id` |
+| `rankAt` | Date | 是 | 本次连续有效申请首次成功时间 |
+| `state` | Enum | 是 | 有效／待重认／撤回／失效／选中／未选 |
+| `applicantPersonId` | String · FK | 是 | 申请时受保护的核验主体 → [personKeys](#t-personkeys).`_id` |
+
+<a id="t-applicationrevisions"></a>
+
+#### 02.06 申请版本 · `applicationRevisions`
+
+每次修改、撤回和重新接受生成版本。跑腿不能另报价。
+
+**唯一约束**　`_id`、`applicationId+revision`。
+
+**反向引用**　[applications](#t-applications).`activeRevisionId`、[trades](#t-trades).`applicationRevisionId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `applicationId` | String · FK | 是 | 申请主记录 → [applications](#t-applications).`_id` |
+| `revision` | Int | 是 | 递增序号 |
+| `action` | Enum | 是 | 提交／修改／接受新时间／撤回／重新申请 |
+| `demandRevisionId` | String · FK | 是 | 接受的需求版本 → [demandRevisions](#t-demandrevisions).`_id` |
+| `timeVersion` | Int | 是 | 接受的时间版 |
+| `priceVersion` | Int | 是 | 接受的金额版 |
+| `note` | String | 条件 | 申请说明至多300 |
+| `estimateFen` | Int · 分 | 条件 | 维修或其它的预估服务费 |
+| `willingToAdvance` | Boolean | 条件 | 跑腿必选是否垫付 |
+| `advanceLimitFen` | Int · 分 | 条件 | 跑腿愿垫付时必填正数，不愿则清空 |
+
+<a id="t-idleoffers"></a>
+
+#### 02.07 闲置交易确认请求 · `idleOffers`
+
+仅卖方向获准联系的买家发起。买家确认有效同版协议后才创建交易。
+
+**唯一约束**　`_id`。　**建议查询索引**　`roundId+state`、`buyerId+state`。
+
+**反向引用**　[rounds](#t-rounds).`pendingOfferId`、[trades](#t-trades).`idleOfferId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `roundId` | String · FK | 是 | 闲置轮次 → [rounds](#t-rounds).`_id` |
+| `revisionId` | String · FK | 是 | 商品版本 → [demandRevisions](#t-demandrevisions).`_id` |
+| `buyerId` | String · FK | 是 | 指定买家 → [accounts](#t-accounts).`_id` |
+| `contactRequestId` | String · FK | 是 | 已同意的联系申请 → [contactRequests](#t-contactrequests).`_id` |
+| `amountFen` | Int · 分 | 是 | 双方确认前必须明确且大于0 |
+| `dueAt` | Date | 是 | 买家所提到期时间 |
+| `timeVersion` | Int | 是 | 双方使用的时间版 |
+| `policyId` | String · FK | 是 | 向卖家告知的计佣标准 → [commissionPolicies](#t-commissionpolicies).`_id` |
+| `state` | Enum | 是 | 待买家确认／同意／拒绝／撤回／失效 |
+| `refusedReason` | String | 条件 | 拒绝时1–300 |
+| `decidedAt` | Date | 条件 | 处理时间 |
+
+<a id="t-favorites"></a>
+
+#### 02.08 收藏 · `favorites`
+
+只收藏需求或商家作品。失效后仅显示许可的卡片摘要。
+
+**唯一约束**　`_id`、`ownerId+target.type+target.id`。　**建议查询索引**　`ownerId+createdAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 收藏者 → [accounts](#t-accounts).`_id` |
+| `target` | REF · 引用 R01 | 是 | 收藏对象，按多类型引用清单取值 |
+| `title` | String | 是 | 原公开标题 |
+| `coverId` | String · FK | 条件 | 原公开封面，失效后复核展示权限 → [files](#t-files).`_id` |
+
+<a id="t-drafts"></a>
+
+#### 02.09 本人草稿和模板 · `drafts`
+
+只保留明确保存的表单。复用不带出联系方式权限、交易或支付信息。
+
+**唯一约束**　`_id`。　**建议查询索引**　`ownerId+usage+updatedAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 本人 → [accounts](#t-accounts).`_id` |
+| `usage` | Enum | 是 | 草稿／常用模板 |
+| `kind` | 业务枚举 | 是 | 业务类型 |
+| `form` | 表单对象 | 是 | 不完整的可编辑字段 |
+| `sourceId` | String · FK | 条件 | 复制来源，仅用于校验本人权限 → [demands](#t-demands).`_id` |
+
+### 03 交易、变更与联系权限
+
+F03、F05、F06、F19 · TX02–TX04。统一约定 publisherId 为发布者或闲置卖家，counterpartyId 为接单人或买家。授权指向有权对象，由当前状态决定可以读到哪些字段。
+
+![交易、变更与联系权限 ER 图](prd-technical-diagrams/ER-03.svg)
+
+<a id="t-trades"></a>
+
+#### 03.01 正式交易 · `trades`
+
+每轮最多一笔。服务取选中申请版，闲置取已确认要约，二选一。服务费与平台收款各自记账。
+
+**唯一约束**　`_id`、`roundId`。　**建议查询索引**　`state+dueAt`、`publisherId+updatedAt`、`counterpartyId+updatedAt`。
+
+**反向引用**　[tradeTerms](#t-tradeterms).`tradeId`、[tradeChanges](#t-tradechanges).`tradeId`、[contactGrants](#t-contactgrants).`tradeId`、[feeStages](#t-feestages).`tradeId`、[feeVersions](#t-feeversions).`tradeId`、[feeSettlements](#t-feesettlements).`tradeId`、[objections](#t-objections).`tradeId`、[tradeProtections](#t-tradeprotections).`tradeId`、[commissions](#t-commissions).`tradeId`、[reviewEligibility](#t-revieweligibility).`source`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `roundId` | String · FK | 是 | 正式承接轮次 → [rounds](#t-rounds).`_id` |
+| `kind` | 业务枚举 | 是 | 业务快照 |
+| `publisherId` | String · FK | 是 | 发布者或闲置卖家 → [accounts](#t-accounts).`_id` |
+| `counterpartyId` | String · FK | 是 | 接单人或闲置买家 → [accounts](#t-accounts).`_id` |
+| `publisherPersonId` | String · FK | 是 | 确认时发布方自然人 → [personKeys](#t-personkeys).`_id` |
+| `counterpartyPersonId` | String · FK | 是 | 确认时对方自然人 → [personKeys](#t-personkeys).`_id` |
+| `applicationRevisionId` | String · FK | 条件 | 选中申请的固定版本 → [applicationRevisions](#t-applicationrevisions).`_id` |
+| `idleOfferId` | String · FK | 条件 | 买家确认的请求 → [idleOffers](#t-idleoffers).`_id` |
+| `termsId` | String · FK | 是 | 当前有效约定 → [tradeTerms](#t-tradeterms).`_id` |
+| `policyId` | String · FK | 是 | 原锁定标准 → [commissionPolicies](#t-commissionpolicies).`_id` |
+| `rateBps` | Int | 是 | 费率快照，万分比 |
+| `capFen` | Int · 分 | 条件 | 封顶快照，缺省为不封顶 |
+| `confirmedAt` | Date | 是 | 成功确认时间 |
+| `dueAt` | Date | 是 | 当前约定到期，便于扫描 |
+| `state` | Enum | 是 | 进行中／已取消／正常结束 |
+| `pendingExtensionId` | String · FK | 条件 | 唯一待确认延期 → [tradeChanges](#t-tradechanges).`_id` |
+| `pendingCancelId` | String · FK | 条件 | 待确认取消 → [tradeChanges](#t-tradechanges).`_id` |
+| `pendingFeeId` | String · FK | 条件 | 同次唯一待确认费用 → [feeVersions](#t-feeversions).`_id` |
+| `openObjectionId` | String · FK | 条件 | 当前有效交付异议 → [objections](#t-objections).`_id` |
+| `endedAt` | Date | 条件 | 已取消或正常结束的实际时间 |
+| `activeProtectionIds` | String[] · FK | 条件 | 当前阻断或保护记录，同步维护并按ID重读 → [tradeProtections](#t-tradeprotections).`_id` |
+| `feeObjectionId` | String · FK | 条件 | 当前阻断计佣的费用异议 → [objections](#t-objections).`_id` |
+| `policyAcknowledgedAt` | Date | 是 | 承担方已明确知悉标准的时间 |
+| `policyAcknowledgedBy` | String · FK | 是 | 须与承担方匹配 → [accounts](#t-accounts).`_id` |
+| `confirmedRoundVersion` | Int | 是 | 承接前轮次版本 |
+
+<a id="t-tradeterms"></a>
+
+#### 03.02 交易约定版本 · `tradeTerms`
+
+有效指针由交易主记录持有。初始协议和已同意变更都保留来源。
+
+**唯一约束**　`_id`、`tradeId+revision`。
+
+**反向引用**　[trades](#t-trades).`termsId`、[tradeChanges](#t-tradechanges).`baseTermsId`、[feeSettlements](#t-feesettlements).`termsId`、[tradeProtections](#t-tradeprotections).`termsId`、[commissions](#t-commissions).`termsId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 所属交易 → [trades](#t-trades).`_id` |
+| `revision` | Int | 是 | 约定版本 |
+| `demandRevisionId` | String · FK | 是 | 初始需求版本 → [demandRevisions](#t-demandrevisions).`_id` |
+| `changeId` | String · FK | 条件 | 变更生效的来源 → [tradeChanges](#t-tradechanges).`_id` |
+| `startAt` | Date | 条件 | 服务类约定开始 |
+| `dueAt` | Date | 是 | 本版约定截止 |
+| `content` | String · 受限 | 是 | 履约内容快照，限当事人 |
+| `serviceFeeFen` | Int · 分 | 条件 | 有效跑腿服务费 |
+| `saleFen` | Int · 分 | 条件 | 闲置有效成交价 |
+| `advanceAllowed` | Boolean | 条件 | 是否同意垫付 |
+| `advanceLimitFen` | Int · 分 | 条件 | 有效垫付上限 |
+| `address` | 地址快照 | 条件 | 双方确认变更后的服务地址 |
+| `pickup` | 地址快照 | 条件 | 变更后的取件点 |
+| `destination` | 地址快照 | 条件 | 变更后的送达点 |
+| `effectiveAt` | Date | 是 | 生效时刻 |
+| `initialSourceId` | String · FK | 条件 | 原需求私密快照，授权与原地址簿独立 → [demandPrivate](#t-demandprivate).`_id` |
+
+<a id="t-tradechanges"></a>
+
+#### 03.03 双方变更请求 · `tradeChanges`
+
+每次提案单独留档。关联费用或异议时，必须一起满足生效条件。
+
+**唯一约束**　`_id`。　**建议查询索引**　`tradeId+kind+state`、`state+expiresAt`。
+
+**反向引用**　[trades](#t-trades).`pendingExtensionId`、[trades](#t-trades).`pendingCancelId`、[tradeTerms](#t-tradeterms).`changeId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 所属交易 → [trades](#t-trades).`_id` |
+| `baseTermsId` | String · FK | 是 | 发起时约定 → [tradeTerms](#t-tradeterms).`_id` |
+| `authorId` | String · FK | 是 | 提议方 → [accounts](#t-accounts).`_id` |
+| `reviewerId` | String · FK | 是 | 须表态的另一方 → [accounts](#t-accounts).`_id` |
+| `kind` | Enum | 是 | 内容／延期／取消／解除异议／金额 |
+| `objectionId` | String · FK | 条件 | 解除时所指当前异议 → [objections](#t-objections).`_id` |
+| `feeVersionId` | String · FK | 条件 | 需要一并确认的费用 → [feeVersions](#t-feeversions).`_id` |
+| `proposal` | 变更对象 | 条件 | 拟改字段，取消或解除可省略 |
+| `reason` | String · 受限 | 条件 | 取消必填1–500 |
+| `imageIds` | String[] · FK | 条件 | 取消等证据至多9张 → [files](#t-files).`_id` |
+| `state` | Enum | 是 | 待确认／同意／拒绝／撤回／已过期／已关闭 |
+| `replyReason` | String · 受限 | 条件 | 闲置拒绝取消1–300，其它按F06 |
+| `expiresAt` | Date | 条件 | 规则明确时填写 |
+| `decidedAt` | Date | 条件 | 处理成功时间 |
+| `receivedAt` | Date | 是 | 可信接收时间 |
+
+<a id="t-contactrequests"></a>
+
+#### 03.04 联系申请 · `contactRequests`
+
+当前只走闲置有效入口。旧目录来源仅在经确认有合法历史时读取。
+
+**唯一约束**　`_id`。　**建议查询索引**　`roundId+requesterId+createdAt`、`recipientId+state`。
+
+**反向引用**　[idleOffers](#t-idleoffers).`contactRequestId`、[contactGrants](#t-contactgrants).`requestId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `roundId` | String · FK | 条件 | 闲置必填 → [rounds](#t-rounds).`_id` |
+| `legacyRef` | String · 受限 | 条件 | 仅历史来源，与轮次互斥 |
+| `requesterId` | String · FK | 是 | 申请人 → [accounts](#t-accounts).`_id` |
+| `recipientId` | String · FK | 是 | 接收人 → [accounts](#t-accounts).`_id` |
+| `contactVersion` | Int | 是 | 对方联系方式版本 |
+| `state` | Enum | 是 | 待处理／同意／拒绝／撤回／撤销／失效 |
+| `decidedAt` | Date | 条件 | 决定时间 |
+| `reapplyAt` | Date | 条件 | 适用时从拒绝、撤回或撤销后24小时起 |
+
+<a id="t-contactgrants"></a>
+
+#### 03.05 联系和履约授权 · `contactGrants`
+
+每一行只描述一个方向的一项授权。闲置交易成立前的联系同意仍只允许打码。
+
+**唯一约束**　`_id`。　**建议查询索引**　`viewerId+tradeId+state`、`subjectId+state`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 条件 | 交易产生的权限 → [trades](#t-trades).`_id` |
+| `requestId` | String · FK | 条件 | 联系申请产生的权限，来源二选一 → [contactRequests](#t-contactrequests).`_id` |
+| `viewerId` | String · FK | 是 | 有权读取者 → [accounts](#t-accounts).`_id` |
+| `subjectId` | String · FK | 是 | 被查看者 → [accounts](#t-accounts).`_id` |
+| `scope` | Enum | 是 | 打码联系／交易联系／履约地址／当次凭据 |
+| `feeVersionId` | String · FK | 条件 | 查看费用凭据时限定版本 → [feeVersions](#t-feeversions).`_id` |
+| `contactVersion` | Int | 是 | 生效时联系方式版本 |
+| `state` | Enum | 是 | 生效／撤销／过期 |
+| `grantedAt` | Date | 是 | 授予时间 |
+| `revokedAt` | Date | 条件 | 失效时间 |
+| `reason` | String | 条件 | 撤权原因 |
+
+### 04 阶段费用、异议与故障保护
+
+F06、F19、F20 · TX03–TX05。交付异议阻断正常到期，费用异议只阻断相应费用处理。保护时间单独保存，不能改写双方约定。
+
+![阶段费用、异议与故障保护 ER 图](prd-technical-diagrams/ER-04.svg)
+
+<a id="t-feestages"></a>
+
+#### 04.01 收费阶段 · `feeStages`
+
+维修和其它业务同一交易可有多个同名阶段，顺序号稳定。
+
+**唯一约束**　`_id`、`tradeId+stageNo`。
+
+**反向引用**　[feeVersions](#t-feeversions).`stageId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 所属交易 → [trades](#t-trades).`_id` |
+| `stageNo` | Int | 是 | 阶段顺序 |
+| `name` | String | 是 | 阶段名称 |
+| `activeVersionId` | String · FK | 条件 | 生效版，未确认时为空 → [feeVersions](#t-feeversions).`_id` |
+
+<a id="t-feeversions"></a>
+
+#### 04.02 阶段费用方案 · `feeVersions`
+
+每次修订一条。每份1–20项，待确认版不覆盖生效版。
+
+**唯一约束**　`_id`、`stageId+revision`。　**建议查询索引**　`tradeId+state`。
+
+**反向引用**　[trades](#t-trades).`pendingFeeId`、[tradeChanges](#t-tradechanges).`feeVersionId`、[contactGrants](#t-contactgrants).`feeVersionId`、[feeStages](#t-feestages).`activeVersionId`、[feeItems](#t-feeitems).`feeVersionId`、[feeSettlements](#t-feesettlements).`feeVersionIds`、[objections](#t-objections).`feeVersionId`、[commissions](#t-commissions).`feeVersionIds`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `stageId` | String · FK | 是 | 所属阶段 → [feeStages](#t-feestages).`_id` |
+| `tradeId` | String · FK | 是 | 冗余交易引用，须与阶段一致 → [trades](#t-trades).`_id` |
+| `revision` | Int | 是 | 方案序号 |
+| `authorId` | String · FK | 是 | 发起人 → [accounts](#t-accounts).`_id` |
+| `approverId` | String · FK | 是 | 另一方 → [accounts](#t-accounts).`_id` |
+| `approverDecisionAt` | Date | 条件 | 另一方决定时间 |
+| `state` | Enum | 是 | 待确认／已生效／已替换／拒绝／撤回／超时 |
+| `serviceFen` | Int · 分 | 是 | 本阶段服务费合计 |
+| `expenseFen` | Int · 分 | 是 | 实际支出合计 |
+| `willingToAdvance` | Boolean | 是 | 垫付意愿 |
+| `advanceLimitFen` | Int · 分 | 条件 | 愿垫付必填，维修和其它可为0 |
+| `expiresAt` | Date | 条件 | 适用补费窗口内的普通改价截止 |
+| `effectiveAt` | Date | 条件 | 双方同意并生效时刻 |
+| `rejectionReason` | String · 受限 | 条件 | 拒绝时填写的原因 |
+
+<a id="t-feeitems"></a>
+
+#### 04.03 费用明细 · `feeItems`
+
+按方案版查询，不跨版本累计。单项、整份及整次分别核对金额上限。
+
+**唯一约束**　`_id`、`feeVersionId+lineNo`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `feeVersionId` | String · FK | 是 | 费用所属版本 → [feeVersions](#t-feeversions).`_id` |
+| `lineNo` | Int | 是 | 明细序号1–20 |
+| `name` | String | 是 | 名称1–30 |
+| `kind` | Enum | 是 | 服务费／实际支出 |
+| `amountFen` | Int · 分 | 是 | 明确金额，可明确为0 |
+| `note` | String · 受限 | 条件 | 备注0–300 |
+| `proofIds` | String[] · FK | 条件 | 实际支出项凭据0–3张 → [files](#t-files).`_id` |
+
+<a id="t-feesettlements"></a>
+
+#### 04.04 交易费用结论 · `feeSettlements`
+
+每笔一份当前结论。有效基数来源用版号固定，批准更正留独立记录。
+
+**唯一约束**　`_id`、`tradeId`。　**建议查询索引**　`state+supplementUntil`。
+
+**反向引用**　[commissions](#t-commissions).`settlementId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 对应交易 → [trades](#t-trades).`_id` |
+| `termsId` | String · FK | 是 | 当前费用依据 → [tradeTerms](#t-tradeterms).`_id` |
+| `feeVersionIds` | String[] · FK | 条件 | 各阶段当时生效的版本集合 → [feeVersions](#t-feeversions).`_id` |
+| `state` | Enum | 是 | 待定／待确认／补费中／异议中／可计佣 |
+| `serviceFen` | Int · 分 | 条件 | 有效服务费，未定留空 |
+| `expenseFen` | Int · 分 | 条件 | 有效实际支出，不参与计佣 |
+| `saleFen` | Int · 分 | 条件 | 闲置有效成交金额 |
+| `firstEffectiveAt` | Date | 条件 | 首份正式费用生效时间 |
+| `supplementUntil` | Date | 条件 | 仅适用PRD第7.4节时起算72小时，不随改价重置 |
+
+<a id="t-objections"></a>
+
+#### 04.05 履约或费用异议 · `objections`
+
+同一交易未解决交付事项归入同一份。有效收到时间取自可信服务端。
+
+**唯一约束**　`_id`。　**建议查询索引**　`tradeId+kind+state`。
+
+**反向引用**　[trades](#t-trades).`openObjectionId`、[trades](#t-trades).`feeObjectionId`、[tradeChanges](#t-tradechanges).`objectionId`、[objectionNotes](#t-objectionnotes).`objectionId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 所属交易 → [trades](#t-trades).`_id` |
+| `kind` | Enum | 是 | 交付／费用 |
+| `openedBy` | String · FK | 是 | 发起人 → [accounts](#t-accounts).`_id` |
+| `feeVersionId` | String · FK | 条件 | 关联费用版本 → [feeVersions](#t-feeversions).`_id` |
+| `receivedAt` | Date | 是 | 有效接收时间 |
+| `effectiveDeadline` | Date | 是 | 受理时实际判断的截止时间 |
+| `state` | Enum | 是 | 有效／解除中／已解除／已关闭 |
+| `resolvedAt` | Date | 条件 | 解除或关闭时间 |
+
+<a id="t-objectionnotes"></a>
+
+#### 04.06 异议说明和补充 · `objectionNotes`
+
+首份说明与后续补充按顺序追加。
+
+**唯一约束**　`_id`、`objectionId+seq`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `objectionId` | String · FK | 是 | 异议主记录 → [objections](#t-objections).`_id` |
+| `seq` | Int | 是 | 说明序号 |
+| `authorId` | String · FK | 是 | 当事人 → [accounts](#t-accounts).`_id` |
+| `body` | String · 受限 | 是 | 说明1–500 |
+| `proofIds` | String[] · FK | 条件 | 图片0–9张 → [files](#t-files).`_id` |
+| `receivedAt` | Date | 是 | 可信接收时间 |
+
+<a id="t-incidents"></a>
+
+#### 04.07 平台故障 · `incidents`
+
+只针对核实影响登录或异议提交的故障。记录实际恢复验收时间。
+
+**唯一约束**　`_id`。　**建议查询索引**　`state+startedAt`。
+
+**反向引用**　[tradeProtections](#t-tradeprotections).`incidentId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `feature` | Enum | 是 | 登录／提交异议 |
+| `startedAt` | Date | 是 | 故障开始 |
+| `scope` | String | 是 | 受影响范围 |
+| `evidenceRef` | String · 受限 | 是 | 受限日志或证据引用 |
+| `state` | Enum | 是 | 核实中／已核实／恢复待验／恢复通过／不适用 |
+| `recoveredAt` | Date | 条件 | 恢复验收成功时间 |
+| `reviewerId` | String · FK | 条件 | 核查管理账号 → [accounts](#t-accounts).`_id` |
+
+<a id="t-tradeprotections"></a>
+
+#### 04.08 交易故障保护 · `tradeProtections`
+
+故障与交易多对多。尚未恢复时阻断，恢复后取有效到期与恢复成功加24小时的较晚者。
+
+**唯一约束**　`_id`、`tradeId+incidentId`。　**建议查询索引**　`incidentId+state`。
+
+**反向引用**　[trades](#t-trades).`activeProtectionIds`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 受影响交易 → [trades](#t-trades).`_id` |
+| `incidentId` | String · FK | 是 | 已核实故障 → [incidents](#t-incidents).`_id` |
+| `termsId` | String · FK | 是 | 评估时适用约定 → [tradeTerms](#t-tradeterms).`_id` |
+| `state` | Enum | 是 | 阻断中／恢复保护／已结束 |
+| `protectUntil` | Date | 条件 | 恢复后计算的保护截止，新延期时重算 |
+| `checkedAt` | Date | 是 | 最近一次保护评估时间 |
+
+### 05 佣金、出账与争议
+
+F21 · TX05、TX12。交易确认时锁定标准，首次计佣时锁定基数，后续更正按差额入账。一个账单项目可以拆成多份有独立截止时间的应缴部分。
+
+![佣金、出账与争议 ER 图](prd-technical-diagrams/ER-05.svg)
+
+<a id="t-commissionpolicies"></a>
+
+#### 05.01 佣金标准版本 · `commissionPolicies`
+
+运营发布后锁定内容。同类标准生效区间不得重叠。
+
+**唯一约束**　`_id`、`kind+revision`。　**建议查询索引**　`kind+effectiveAt`。
+
+**反向引用**　[idleOffers](#t-idleoffers).`policyId`、[trades](#t-trades).`policyId`、[commissions](#t-commissions).`policyId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `kind` | 业务枚举 | 是 | 业务类别 |
+| `revision` | Int | 是 | 配置版号 |
+| `rateBps` | Int | 是 | 费率万分比，1500表示15% |
+| `capFen` | Int · 分 | 条件 | 无封顶留空 |
+| `basis` | Enum | 是 | 服务费／闲置成交价 |
+| `effectiveAt` | Date | 是 | 生效起点 |
+| `expiresAt` | Date | 条件 | 下版接替时的结束点 |
+| `approvedBy` | String · FK | 是 | 发布管理账号 → [accounts](#t-accounts).`_id` |
+
+<a id="t-commissions"></a>
+
+#### 05.02 主计佣记录 · `commissions`
+
+同一交易唯一。算到分再按整次封顶。原值保留，更正另记。
+
+**唯一约束**　`_id`、`tradeId`。　**建议查询索引**　`debtorId+month`。
+
+**反向引用**　[commissionAdjustments](#t-commissionadjustments).`commissionId`、[billItems](#t-billitems).`source`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `tradeId` | String · FK | 是 | 原交易 → [trades](#t-trades).`_id` |
+| `debtorId` | String · FK | 是 | 接单人或闲置卖家 → [accounts](#t-accounts).`_id` |
+| `settlementId` | String · FK | 是 | 费用结论 → [feeSettlements](#t-feesettlements).`_id` |
+| `settlementVersion` | Int | 是 | 计佣时结论版号 |
+| `termsId` | String · FK | 是 | 计佣所依据条款 → [tradeTerms](#t-tradeterms).`_id` |
+| `feeVersionIds` | String[] · FK | 条件 | 锁定的阶段版本 → [feeVersions](#t-feeversions).`_id` |
+| `policyId` | String · FK | 是 | 确认时标准 → [commissionPolicies](#t-commissionpolicies).`_id` |
+| `basisFen` | Int · 分 | 是 | 实际计佣基数 |
+| `rateBps` | Int | 是 | 锁定费率 |
+| `capFen` | Int · 分 | 条件 | 锁定封顶，缺省不封顶 |
+| `commissionFen` | Int · 分 | 是 | 首笔主计佣额 |
+| `formedAt` | Date | 是 | 主记录首次成功形成时间 |
+| `month` | YYYY-MM | 是 | 按实际形成时刻归账 |
+
+<a id="t-commissionadjustments"></a>
+
+#### 05.03 佣金更正 · `commissionAdjustments`
+
+按原标准重新核算。只将获准差额归账，已发布的历史账单保留。
+
+**唯一约束**　`_id`、`commissionId+seq`。　**建议查询索引**　`month+state`。
+
+**反向引用**　[billItems](#t-billitems).`source`、[credits](#t-credits).`source`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `commissionId` | String · FK | 是 | 原主记录 → [commissions](#t-commissions).`_id` |
+| `seq` | Int | 是 | 更正顺序 |
+| `caseId` | String · FK | 是 | 批准或核查事项 → [cases](#t-cases).`_id` |
+| `oldBasisFen` | Int · 分 | 是 | 原有效基数 |
+| `newBasisFen` | Int · 分 | 是 | 复核后基数 |
+| `oldFen` | Int · 分 | 是 | 上次最终额 |
+| `newFen` | Int · 分 | 是 | 本次最终额 |
+| `deltaFen` | Int · ±分 | 是 | 有符号差额 |
+| `state` | Enum | 是 | 待核／批准／拒绝 |
+| `approvedAt` | Date | 条件 | 批准时点 |
+| `month` | YYYY-MM | 条件 | 批准后入账月份，已出账则后续月份入差额 |
+
+<a id="t-bills"></a>
+
+#### 05.04 月账单 · `bills`
+
+同账号同归账月唯一。全部明细与汇总一致才发布。
+
+**唯一约束**　`_id`、`debtorId+month`。　**建议查询索引**　`state+dueAt`。
+
+**反向引用**　[billItems](#t-billitems).`billId`、[chargeOrders](#t-chargeorders).`target`、[allocations](#t-allocations).`billId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `debtorId` | String · FK | 是 | 缴费账号 → [accounts](#t-accounts).`_id` |
+| `month` | YYYY-MM | 是 | 归账月份 |
+| `batchRef` | String | 是 | 本次生成批号 |
+| `itemCount` | Int | 是 | 明细数量 |
+| `grossFen` | Int · ±合计分 | 是 | 含更正的净额 |
+| `creditUsedFen` | Int · 合计 | 是 | 本期用掉的既有抵扣额 |
+| `dueFen` | Int · 合计 | 是 | 出账时需缴金额，不小于0 |
+| `state` | Enum | 是 | 生成中／待缴／部分已缴／已清／零应缴 |
+| `issuedAt` | Date | 条件 | 实际生成成功时刻 |
+| `dueAt` | Date | 条件 | 需缴时从成功出账起72小时 |
+
+<a id="t-billitems"></a>
+
+#### 05.05 账单来源项 · `billItems`
+
+每项只来自一笔主计佣或一笔获准更正。已发布的来源金额不可覆盖。
+
+**唯一约束**　`_id`、`source.type+source.id`。　**建议查询索引**　`billId+lineNo`。
+
+**反向引用**　[dues](#t-dues).`itemId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `billId` | String · FK | 是 | 所属月账单 → [bills](#t-bills).`_id` |
+| `lineNo` | Int | 是 | 展示序号 |
+| `source` | REF · 引用 R02 | 是 | 主计佣或更正记录，按多类型引用清单取值 |
+| `amountFen` | Int · ±分 | 是 | 本项有符号金额 |
+
+<a id="t-dues"></a>
+
+#### 05.06 分段应缴 · `dues`
+
+原应缴可拆出争议部分。拆分后原段标记已拆分，仅叶子段参与分配。
+
+**唯一约束**　`_id`。　**建议查询索引**　`itemId+state`、`debtorId+state+dueAt`。
+
+**反向引用**　[dues](#t-dues).`parentId`、[billDisputes](#t-billdisputes).`dueId`、[allocations](#t-allocations).`dueId`、[restrictions](#t-restrictions).`source`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `itemId` | String · FK | 是 | 正数来源项 → [billItems](#t-billitems).`_id` |
+| `debtorId` | String · FK | 是 | 应缴账号 → [accounts](#t-accounts).`_id` |
+| `parentId` | String · FK | 条件 | 拆分前的段 → [dues](#t-dues).`_id` |
+| `originalFen` | Int · 合计 | 是 | 本段应缴 |
+| `appliedFen` | Int · 合计 | 是 | 核实付款已分配额 |
+| `creditFen` | Int · 合计 | 是 | 核准抵扣已分配额 |
+| `dueAt` | Date | 是 | 本段当前截止 |
+| `state` | Enum | 是 | 待缴／暂缓／已清／已拆分 |
+| `reminderCount` | Int | 是 | 已催缴次数0–3 |
+| `lastRemindedAt` | Date | 条件 | 上次实际催缴时间 |
+
+<a id="t-billdisputes"></a>
+
+#### 05.07 账单异议 · `billDisputes`
+
+仅受理部分暂缓。补缴时以余额已定且站内补缴通知生成成功为起点。
+
+**唯一约束**　`_id`。　**建议查询索引**　`dueId+state`、`caseId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `dueId` | String · FK | 是 | 争议对应的应缴段 → [dues](#t-dues).`_id` |
+| `caseId` | String · FK | 是 | 运营核查记录 → [cases](#t-cases).`_id` |
+| `amountFen` | Int · 合计 | 是 | 争议金额，不超该段未清额 |
+| `reason` | String · 受限 | 是 | 原因1–500 |
+| `proofIds` | String[] · FK | 条件 | 证据图0–9张 → [files](#t-files).`_id` |
+| `state` | Enum | 是 | 待受理／暂缓／待通知／结案 |
+| `decidedAt` | Date | 条件 | 余额核定时间 |
+| `remainingFen` | Int · 合计 | 条件 | 核定后尚须缴纳金额 |
+| `noticeId` | String · FK | 条件 | 实际生成的补缴消息 → [notifications](#t-notifications).`_id` |
+| `newDueAt` | Date | 条件 | 适用时从补缴通知成功起算72小时 |
+
+<a id="t-credits"></a>
+
+#### 05.08 核准抵扣 · `credits`
+
+只用于同账号佣金，优先抵最早到期项。多收待退不进入这里。
+
+**唯一约束**　`_id`。　**建议查询索引**　`ownerId+state`。
+
+**反向引用**　[allocations](#t-allocations).`source`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 抵扣归属 → [accounts](#t-accounts).`_id` |
+| `source` | REF · 引用 R03 | 是 | 获准负差额或经核准的处置来源，按多类型引用清单取值 |
+| `amountFen` | Int · 合计 | 是 | 初始可抵扣金额 |
+| `usedFen` | Int · 合计 | 是 | 已使用额 |
+| `approvedAt` | Date | 是 | 核准时间 |
+| `state` | Enum | 是 | 可用／用完／注销待核 |
+
+### 06 平台收款、分配与退款
+
+F21 · TX06、TX07。平台收费订单代表应收意图，渠道实收流水单独留存。一个收费单允许出现多笔真实付款，每笔都要核对。居民间线下交易款不入此账。
+
+![平台收款、分配与退款 ER 图](prd-technical-diagrams/ER-06.svg)
+
+<a id="t-chargeorders"></a>
+
+#### 06.01 平台收费单 · `chargeOrders`
+
+同一订单号仅指一次收费意图。分次缴款可为同一账单创建多个收费单。
+
+**唯一约束**　`_id`、`orderNo`。　**建议查询索引**　`payerId+createdAt`、`target.type+target.id`。
+
+**反向引用**　[payments](#t-payments).`orderId`、[channelEvents](#t-channelevents).`orderId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `orderNo` | String | 是 | 平台收费单号 |
+| `payerId` | String · FK | 是 | 付款账号 → [accounts](#t-accounts).`_id` |
+| `target` | REF · 引用 R04 | 是 | 明确用途的来源对象，按多类型引用清单取值 |
+| `requestedFen` | Int · 合计 | 是 | 本次请求支付额，正数 |
+| `currency` | Enum | 是 | 固定CNY |
+| `state` | Enum | 是 | 待付／处理中／待核实／核实有款／已关闭 |
+| `expiresAt` | Date | 条件 | 本单支付窗口截止 |
+
+<a id="t-payments"></a>
+
+#### 06.02 渠道实收流水 · `payments`
+
+仅记录已核实的真实渠道付款，同一渠道商户下的外部流水唯一。
+
+**唯一约束**　`_id`、`channel+merchantRef+externalNo`。　**建议查询索引**　`orderId+paidAt`。
+
+**反向引用**　[allocations](#t-allocations).`source`、[refunds](#t-refunds).`paymentId`、[channelEvents](#t-channelevents).`paymentId`、[membershipOrders](#t-membershiporders).`paymentId`、[productionJobs](#t-productionjobs).`paymentId`、[adReservations](#t-adreservations).`paymentId`、[cases](#t-cases).`target`、[aiPurchases](#t-aipurchases).`paymentId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `orderId` | String · FK | 是 | 原平台收费单 → [chargeOrders](#t-chargeorders).`_id` |
+| `channel` | String | 是 | 支付渠道 |
+| `merchantRef` | String · 受限 | 是 | 收款商户引用 |
+| `externalNo` | String · 受限 | 是 | 渠道实际付款号 |
+| `receivedFen` | Int · 合计 | 是 | 核实实收金额 |
+| `currency` | Enum | 是 | 须与原收费单相同 |
+| `paidAt` | Date | 是 | 渠道成功时间 |
+| `verifiedAt` | Date | 是 | 平台核对成功时间 |
+| `appliedFen` | Int · 合计 | 是 | 已分配到应缴或经营等用途金额 |
+| `overpaidFen` | Int · 合计 | 是 | 已识别的多收总额，退款另记 |
+| `refundPendingFen` | Int · 合计 | 是 | 在途退款占用 |
+| `refundedFen` | Int · 合计 | 是 | 已核实退款累计 |
+| `reconciliationRef` | String · 受限 | 条件 | 对账批次或凭据 |
+
+<a id="t-allocations"></a>
+
+#### 06.03 抵付分配明细 · `allocations`
+
+资金来源二选一。按结清时实际分配记录，不用推算的应付额填充。
+
+**唯一约束**　`_id`、`source.type+source.id+seq`。　**建议查询索引**　`dueId+appliedAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `source` | REF · 引用 R05 | 是 | 渠道付款或已核准抵扣，按多类型引用清单取值 |
+| `seq` | Int | 是 | 该来源分配序号 |
+| `dueId` | String · FK | 是 | 实际抵付的应缴段 → [dues](#t-dues).`_id` |
+| `amountFen` | Int · 合计 | 是 | 本次分配正数 |
+| `appliedAt` | Date | 是 | 实际分配时间 |
+| `billId` | String · FK | 是 | 实际抵付的月账单，须与应缴段同属 → [bills](#t-bills).`_id` |
+
+<a id="t-refunds"></a>
+
+#### 06.04 退款操作 · `refunds`
+
+同一笔支付可以多次部分退款。申请同时占用额度，渠道待核实保留占用。
+
+**唯一约束**　`_id`、`refundNo`。　**建议查询索引**　`paymentId+state`、`state+nextCheckAt`。
+
+**反向引用**　[channelEvents](#t-channelevents).`refundId`、[adDeliveryGaps](#t-addeliverygaps).`refundId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `paymentId` | String · FK | 是 | 原核实流水 → [payments](#t-payments).`_id` |
+| `refundNo` | String | 是 | 平台唯一退款操作号 |
+| `caseId` | String · FK | 条件 | 退款申请或核准凭据 → [cases](#t-cases).`_id` |
+| `kind` | Enum | 是 | 多收／入驻／制作／广告位／其它核准原因 |
+| `requestedFen` | Int · 合计 | 是 | 申请退款正数 |
+| `approvedFen` | Int · 合计 | 条件 | 批准额，0不发起渠道请求 |
+| `settledFen` | Int · 合计 | 条件 | 实际退款成功额 |
+| `externalRefundNo` | String · 受限 | 条件 | 渠道退款编号 |
+| `state` | Enum | 是 | 待核／已拒／处理中／未知／成功／明确失败 |
+| `requestedAt` | Date | 是 | 申请有效提交时间 |
+| `submittedAt` | Date | 条件 | 实际发起退款时间 |
+| `settledAt` | Date | 条件 | 核实成功时间 |
+| `nextCheckAt` | Date | 条件 | 待查单时间 |
+| `outcomeRef` | String · 受限 | 条件 | 退款核对依据 |
+
+<a id="t-channelevents"></a>
+
+#### 06.05 渠道通知与查询记录 · `channelEvents`
+
+按渠道事件去重，回调与主动查单可指向同一流水。只保留最少核对字段。
+
+**唯一约束**　`_id`、`channel+merchantRef+eventRef`。　**建议查询索引**　`orderId+createdAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `channel` | String | 是 | 渠道标识 |
+| `merchantRef` | String · 受限 | 是 | 收款归属 |
+| `eventRef` | String · 受限 | 是 | 可复核的渠道事件号或查单请求号 |
+| `kind` | Enum | 是 | 支付通知／退款通知／主动查询／对账 |
+| `orderId` | String · FK | 是 | 已核对归属的收费单 → [chargeOrders](#t-chargeorders).`_id` |
+| `paymentId` | String · FK | 条件 | 已确认付款时关联 → [payments](#t-payments).`_id` |
+| `refundId` | String · FK | 条件 | 退款事项 → [refunds](#t-refunds).`_id` |
+| `result` | Enum | 是 | 待定／匹配／不符／明确失败 |
+| `amountFen` | Int · 合计 | 条件 | 渠道反馈金额 |
+| `checkedAt` | Date | 是 | 核对时间 |
+| `proofRef` | String · 受限 | 条件 | 受限核查依据，不存原始报文 |
+
+### 07 评价资格、数值与内容
+
+F13–F16 · TX10。每个合法来源最多有两个评价方向。同一自然人不能通过不同账号自评。旧目录经历只在既有合法依据下使用，V17 维持归档。
+
+![评价资格、数值与内容 ER 图](prd-technical-diagrams/ER-07.svg)
+
+<a id="t-revieweligibility"></a>
+
+#### 07.01 评价资格 · `reviewEligibility`
+
+按来源和方向唯一。资格起始时间不能被通知或恢复操作重置。
+
+**唯一约束**　`_id`、`experienceKey+authorPersonId+direction`、`source.type+source.id+direction`。　**建议查询索引**　`authorId+state`。
+
+**反向引用**　[ratings](#t-ratings).`eligibilityId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `source` | REF · 引用 R06 | 是 | 交易或合法的历史经历核实记录，按多类型引用清单取值 |
+| `direction` | Enum | 是 | 发布方评对方／对方评发布方 |
+| `authorId` | String · FK | 是 | 评分人账号 → [accounts](#t-accounts).`_id` |
+| `subjectId` | String · FK | 是 | 被评账号 → [accounts](#t-accounts).`_id` |
+| `authorPersonId` | String · FK | 是 | 评分自然人 → [personKeys](#t-personkeys).`_id` |
+| `subjectPersonId` | String · FK | 是 | 被评自然人，须与评分人不同 → [personKeys](#t-personkeys).`_id` |
+| `kind` | 业务枚举 | 是 | 业务类别 |
+| `subjectRole` | Enum | 是 | 服务方／客户／卖家／买家，与业务组合为八角色 |
+| `firstEligibleAt` | Date | 是 | 首次获得资格时刻 |
+| `expiresAt` | Date | 是 | 首评须早于资格起点加7日 |
+| `state` | Enum | 是 | 有效／暂停／失效 |
+| `experienceKey` | String · 受限 | 是 | 按订单或同一合法历史经历统一去重 |
+
+<a id="t-ratings"></a>
+
+#### 07.02 方向评分 · `ratings`
+
+同资格只能有一条主记录。数值、图文和回应分别指向各自生效版本。
+
+**唯一约束**　`_id`、`eligibilityId`。　**建议查询索引**　`subjectPersonId+kind+subjectRole+firstSubmittedAt`。
+
+**反向引用**　[ratingVersions](#t-ratingversions).`ratingId`、[ratingReplies](#t-ratingreplies).`ratingId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `eligibilityId` | String · FK | 是 | 唯一资格 → [reviewEligibility](#t-revieweligibility).`_id` |
+| `subjectPersonId` | String · FK | 是 | 被评自然人，仅内部统计 → [personKeys](#t-personkeys).`_id` |
+| `kind` | 业务枚举 | 是 | 业务类别 |
+| `subjectRole` | Enum | 是 | 资格内的角色 |
+| `activeScoreId` | String · FK | 是 | 最新数值版 → [ratingVersions](#t-ratingversions).`_id` |
+| `publicContentId` | String · FK | 条件 | 当前获准图文版 → [ratingVersions](#t-ratingversions).`_id` |
+| `publicReplyId` | String · FK | 条件 | 已审核公开的回应版 → [ratingReplies](#t-ratingreplies).`_id` |
+| `editCount` | Int | 是 | 成功修改次数0或1 |
+| `firstSubmittedAt` | Date | 是 | 首次评分成功时间 |
+| `editUntil` | Date | 是 | 修改须早于首次成功加7日 |
+| `state` | Enum | 是 | 有效／暂停／失效 |
+| `pendingContentId` | String · FK | 条件 | 当前待审图文版本，审核时比对 → [ratingVersions](#t-ratingversions).`_id` |
+| `pendingReplyId` | String · FK | 条件 | 当前待审回应版 → [ratingReplies](#t-ratingreplies).`_id` |
+
+<a id="t-ratingversions"></a>
+
+#### 07.03 数值和图文版本 · `ratingVersions`
+
+三项必填。没有图文则不进入审核，合法数值独立生效。
+
+**唯一约束**　`_id`、`ratingId+revision`。　**建议查询索引**　`reviewState+submittedAt`。
+
+**反向引用**　[ratings](#t-ratings).`activeScoreId`、[ratings](#t-ratings).`publicContentId`、[ratings](#t-ratings).`pendingContentId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ratingId` | String · FK | 是 | 所属评分 → [ratings](#t-ratings).`_id` |
+| `revision` | Int | 是 | 初评1，唯一修改2 |
+| `attitude` | Int | 是 | 态度1–5 |
+| `efficiency` | Int | 是 | 效率1–5 |
+| `communication` | Int | 是 | 沟通1–5 |
+| `body` | String | 条件 | 有文字时1–300 |
+| `imageIds` | String[] · FK | 条件 | 0–3张合规评价图片 → [files](#t-files).`_id` |
+| `submittedAt` | Date | 是 | 本次提交时间 |
+| `reviewState` | Enum | 是 | 无图文／待检／待审／通过／拒绝／清空 |
+| `reviewReason` | String · 受限 | 条件 | 处置原因 |
+| `reviewedAt` | Date | 条件 | 本版审核时间 |
+
+<a id="t-ratingreplies"></a>
+
+#### 07.04 回应版本 · `ratingReplies`
+
+仅被评者本人。拒绝后可重提，审核通过只占一个公开位置。
+
+**唯一约束**　`_id`、`ratingId+revision`。　**建议查询索引**　`state+submittedAt`。
+
+**反向引用**　[ratings](#t-ratings).`publicReplyId`、[ratings](#t-ratings).`pendingReplyId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ratingId` | String · FK | 是 | 所属评分 → [ratings](#t-ratings).`_id` |
+| `authorId` | String · FK | 是 | 对应被评账号 → [accounts](#t-accounts).`_id` |
+| `revision` | Int | 是 | 重提时递增 |
+| `body` | String | 是 | 文字1–300，不配图 |
+| `state` | Enum | 是 | 待检／待审／通过／拒绝 |
+| `reason` | String · 受限 | 条件 | 审核结论说明 |
+| `submittedAt` | Date | 是 | 提交时间 |
+| `reviewedAt` | Date | 条件 | 实际审核时间 |
+
+<a id="t-ratingsummaries"></a>
+
+#### 07.05 角色评分汇总 · `ratingSummaries`
+
+可由有效数值重建。按首次评分时间排序，翻页和汇总返回同一数据版本。
+
+**唯一约束**　`_id`、`personId+kind+subjectRole`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `personId` | String · FK | 是 | 内部归并主体 → [personKeys](#t-personkeys).`_id` |
+| `kind` | 业务枚举 | 是 | 业务类别 |
+| `subjectRole` | Enum | 是 | 对应被评角色 |
+| `count` | Int | 是 | 有效条数 |
+| `attitudeTotal` | Int | 是 | 态度总分 |
+| `efficiencyTotal` | Int | 是 | 效率总分 |
+| `communicationTotal` | Int | 是 | 沟通总分 |
+| `cutoffAt` | Date | 是 | 统计截止 |
+| `sourceVersion` | Int | 是 | 关联列表数据版号 |
+
+### 08 商家入驻、经营权益与主帖
+
+F22 · BM11、BM17、TX11。审批通过、实际开通、主帖公开采用三套独立状态。商家收费和免费展示的适用范围待确认。
+
+![商家入驻、经营权益与主帖 ER 图](prd-technical-diagrams/ER-08.svg)
+
+<a id="t-merchants"></a>
+
+#### 08.01 商家主体 · `merchants`
+
+同一受保护经营主体仅一份档案。不得把居民实名电话自动公开。
+
+**唯一约束**　`_id`、`subjectType+subjectRef`。　**建议查询索引**　`ownerId+state`。
+
+**反向引用**　[merchantProfiles](#t-merchantprofiles).`merchantId`、[membershipOrders](#t-membershiporders).`merchantId`、[merchantRights](#t-merchantrights).`merchantId`、[merchantPosts](#t-merchantposts).`merchantId`、[campaigns](#t-campaigns).`merchantId`、[coupons](#t-coupons).`merchantId`、[redemptions](#t-redemptions).`merchantId`、[ads](#t-ads).`merchantId`、[adReservations](#t-adreservations).`merchantId`、[adCalendarLocks](#t-adcalendarlocks).`scope`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 管理该商家的账号 → [accounts](#t-accounts).`_id` |
+| `subjectType` | String | 是 | 已准入的主体类别 |
+| `subjectRef` | String · 受限 | 是 | 受保护主体去重引用 |
+| `approvedProfileId` | String · FK | 条件 | 已审核经营档案 → [merchantProfiles](#t-merchantprofiles).`_id` |
+| `state` | Enum | 是 | 待审／已核准／暂停／关闭 |
+
+<a id="t-merchantprofiles"></a>
+
+#### 08.02 经营档案版本 · `merchantProfiles`
+
+更正后另存新版本，审核前继续使用原合规档案。
+
+**唯一约束**　`_id`、`merchantId+revision`。　**建议查询索引**　`state+submittedAt`。
+
+**反向引用**　[merchants](#t-merchants).`approvedProfileId`、[membershipOrders](#t-membershiporders).`profileId`、[postVersions](#t-postversions).`profileId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `merchantId` | String · FK | 是 | 经营主体 → [merchants](#t-merchants).`_id` |
+| `revision` | Int | 是 | 资料版号 |
+| `name` | String | 是 | 经营名称 |
+| `category` | String | 是 | 经营类别 |
+| `area` | String | 是 | 服务区域 |
+| `phone` | String · 受限 | 条件 | 商家另填的经营电话 |
+| `address` | String · 受限 | 条件 | 经营详细地址 |
+| `hours` | String | 条件 | 营业时间 |
+| `publicConsentAt` | Date | 条件 | 提交前确认对外展示字段的时间 |
+| `consentFields` | String[] | 条件 | 明确许可的字段名 |
+| `proofIds` | String[] · FK | 条件 | 必要审核材料 → [files](#t-files).`_id` |
+| `state` | Enum | 是 | 草稿／待审／待补／通过／拒绝 |
+| `submittedAt` | Date | 条件 | 提交成功时间 |
+| `reviewedAt` | Date | 条件 | 审核时间 |
+| `reason` | String · 受限 | 条件 | 审核或补充意见 |
+
+<a id="t-membershiporders"></a>
+
+#### 08.03 入驻或续期申请 · `membershipOrders`
+
+消息成功生成才启动适用付款窗口。真实付款后仍可能待开通。
+
+**唯一约束**　`_id`。　**建议查询索引**　`merchantId+state`、`state+payUntil`。
+
+**反向引用**　[chargeOrders](#t-chargeorders).`target`、[merchantRights](#t-merchantrights).`membershipId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `merchantId` | String · FK | 是 | 所属主体 → [merchants](#t-merchants).`_id` |
+| `profileId` | String · FK | 是 | 获批档案 → [merchantProfiles](#t-merchantprofiles).`_id` |
+| `kind` | Enum | 是 | 首次开通／续期 |
+| `planRef` | String | 是 | 已确认的方案版本 |
+| `priceFen` | Int · 分 | 是 | 订单价格快照 |
+| `days` | Int | 是 | 连续权益天数 |
+| `noticeId` | String · FK | 条件 | 审核通过站内消息 → [notifications](#t-notifications).`_id` |
+| `payUntil` | Date | 条件 | 适用时按实际通知生成加72小时 |
+| `paymentId` | String · FK | 条件 | 已核实并用于开通的付款 → [payments](#t-payments).`_id` |
+| `state` | Enum | 是 | 待通知／待付／待核实／待开通／已开通／超时／终止 |
+
+<a id="t-merchantrights"></a>
+
+#### 08.04 经营权益期间 · `merchantRights`
+
+从实际开通起算，续期以明确接续时点开始。到期限制新营销，不改变已领券条件。
+
+**唯一约束**　`_id`、`membershipId`。　**建议查询索引**　`merchantId+startAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `membershipId` | String · FK | 是 | 来源申请 → [membershipOrders](#t-membershiporders).`_id` |
+| `merchantId` | String · FK | 是 | 经营主体 → [merchants](#t-merchants).`_id` |
+| `startAt` | Date | 是 | 实际生效时刻 |
+| `endAt` | Date | 是 | 权益结束时刻 |
+| `state` | Enum | 是 | 待生效／有效／已到期／提前终止 |
+| `stoppedAt` | Date | 条件 | 实际提前终止时间 |
+
+<a id="t-merchantposts"></a>
+
+#### 08.05 商家主帖 · `merchantPosts`
+
+仅当前核准版可公开，同时核实当前商家展示资格。
+
+**唯一约束**　`_id`。　**建议查询索引**　`merchantId+state`、`state+publishedAt`。
+
+**反向引用**　[favorites](#t-favorites).`target`、[postVersions](#t-postversions).`postId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `merchantId` | String · FK | 是 | 主体 → [merchants](#t-merchants).`_id` |
+| `publicVersionId` | String · FK | 条件 | 当前公开版本 → [postVersions](#t-postversions).`_id` |
+| `pendingVersionId` | String · FK | 条件 | 送审中的版本 → [postVersions](#t-postversions).`_id` |
+| `state` | Enum | 是 | 未公开／公开／下架／归档 |
+| `publishedAt` | Date | 条件 | 当前版实际发布时间 |
+| `removalCaseId` | String · FK | 条件 | 风险处置依据 → [cases](#t-cases).`_id` |
+
+<a id="t-postversions"></a>
+
+#### 08.06 主帖版本 · `postVersions`
+
+图片顺序决定封面。主帖字段不接收私人号码、微信号或详细地址。
+
+**唯一约束**　`_id`、`postId+revision`。　**建议查询索引**　`state+submittedAt`。
+
+**反向引用**　[merchantPosts](#t-merchantposts).`publicVersionId`、[merchantPosts](#t-merchantposts).`pendingVersionId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `postId` | String · FK | 是 | 所属主帖 → [merchantPosts](#t-merchantposts).`_id` |
+| `profileId` | String · FK | 是 | 采用的经营档案版 → [merchantProfiles](#t-merchantprofiles).`_id` |
+| `revision` | Int | 是 | 内容版本 |
+| `title` | String | 是 | 送审时1–20个可见字符 |
+| `body` | String | 是 | 送审时1–1000个可见字符 |
+| `imageIds` | String[] · FK | 是 | 送审1–9张，首张封面，草稿可空 → [files](#t-files).`_id` |
+| `state` | Enum | 是 | 草稿／待检／待审／通过／拒绝／撤回 |
+| `submittedAt` | Date | 条件 | 送审时间 |
+| `reviewedAt` | Date | 条件 | 审核时间 |
+| `reviewReason` | String · 受限 | 条件 | 退回或拒绝原因 |
+
+### 09 活动、领券与核销
+
+SP25 · TX08。活动使用已审核版本，领券后锁定发放条件。每个微信账号在同一活动最多领一次，同券最多核销一次。
+
+![活动、领券与核销 ER 图](prd-technical-diagrams/ER-09.svg)
+
+<a id="t-campaigns"></a>
+
+#### 09.01 优惠活动 · `campaigns`
+
+审核通过后按当前版本发放，库存和领券记录同事务更新。
+
+**唯一约束**　`_id`。　**建议查询索引**　`merchantId+state`、`state+endAt`。
+
+**反向引用**　[campaignVersions](#t-campaignversions).`campaignId`、[coupons](#t-coupons).`campaignId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `merchantId` | String · FK | 是 | 发行商家 → [merchants](#t-merchants).`_id` |
+| `activeVersionId` | String · FK | 条件 | 活动当前版本 → [campaignVersions](#t-campaignversions).`_id` |
+| `stockTotal` | Int | 是 | 批准总量 |
+| `claimedCount` | Int | 是 | 已领数量，不超过上限 |
+| `startAt` | Date | 条件 | 生效开始 |
+| `endAt` | Date | 条件 | 生效截止 |
+| `state` | Enum | 是 | 草稿／审核中／发布／停领／已结束 |
+| `stoppedAt` | Date | 条件 | 停止发新券时刻 |
+| `pendingVersionId` | String · FK | 条件 | 当前待审活动条款 → [campaignVersions](#t-campaignversions).`_id` |
+
+<a id="t-campaignversions"></a>
+
+#### 09.02 活动条款版 · `campaignVersions`
+
+已发券读取原批准版，停领或新版本不削减已发权益。
+
+**唯一约束**　`_id`、`campaignId+revision`。
+
+**反向引用**　[campaigns](#t-campaigns).`activeVersionId`、[campaigns](#t-campaigns).`pendingVersionId`、[coupons](#t-coupons).`campaignVersionId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `campaignId` | String · FK | 是 | 活动 → [campaigns](#t-campaigns).`_id` |
+| `revision` | Int | 是 | 条款版本 |
+| `title` | String | 是 | 名称 |
+| `thresholdFen` | Int · 分 | 是 | 消费门槛 |
+| `discountFen` | Int · 分 | 是 | 优惠额 |
+| `quantity` | Int | 是 | 本版申请总量 |
+| `usage` | String | 是 | 使用条件 |
+| `startAt` | Date | 是 | 适用开始 |
+| `endAt` | Date | 是 | 适用截止 |
+| `reviewState` | Enum | 是 | 待审／通过／补充／拒绝 |
+| `reason` | String · 受限 | 条件 | 审核备注 |
+| `reviewedAt` | Date | 条件 | 审核完成时间 |
+
+<a id="t-coupons"></a>
+
+#### 09.03 居民持有券 · `coupons`
+
+同账号限领跨活动版本生效。换码必须使旧确认失效。
+
+**唯一约束**　`_id`、`campaignId+accountId`、`codeRef`。　**建议查询索引**　`accountId+endAt`。
+
+**反向引用**　[redemptions](#t-redemptions).`couponId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `campaignId` | String · FK | 是 | 原活动 → [campaigns](#t-campaigns).`_id` |
+| `campaignVersionId` | String · FK | 是 | 领券时的条款版 → [campaignVersions](#t-campaignversions).`_id` |
+| `accountId` | String · FK | 是 | 领取微信账号 → [accounts](#t-accounts).`_id` |
+| `merchantId` | String · FK | 是 | 唯一适用商家 → [merchants](#t-merchants).`_id` |
+| `codeRef` | String · 受限 | 是 | 可受控查询的当前券码引用 |
+| `codeVersion` | Int | 是 | 换码递增 |
+| `issuedAt` | Date | 是 | 实际领取时间 |
+| `startAt` | Date | 是 | 券有效起点 |
+| `endAt` | Date | 是 | 券有效截止 |
+| `state` | Enum | 是 | 未使用／已使用，过期按截止判断 |
+
+<a id="t-redemptions"></a>
+
+#### 09.04 核销凭据 · `redemptions`
+
+所属商家在有效期内一次核销，核销与券状态一起提交。
+
+**唯一约束**　`_id`、`couponId`。　**建议查询索引**　`merchantId+redeemedAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `couponId` | String · FK | 是 | 已核销券 → [coupons](#t-coupons).`_id` |
+| `merchantId` | String · FK | 是 | 实际核销商家 → [merchants](#t-merchants).`_id` |
+| `operatorId` | String · FK | 是 | 商家操作账号 → [accounts](#t-accounts).`_id` |
+| `codeVersion` | Int | 是 | 最终确认的券码版本 |
+| `redeemedAt` | Date | 是 | 核销实际成功时间 |
+
+### 10 广告制作、位置与排期
+
+F08 · SP26–SP28 · TX09。采用仓库后续确认的三位置、7／14／30 天及可选制作流程。价格和首发范围上线前复核，制作付款不锁广告位。
+
+![广告制作、位置与排期 ER 图](prd-technical-diagrams/ER-10.svg)
+
+<a id="t-ads"></a>
+
+#### 10.01 广告申请 · `ads`
+
+一笔投放申请可以有多个素材版本和先后失效的保留记录。
+
+**唯一约束**　`_id`。　**建议查询索引**　`merchantId+state`。
+
+**反向引用**　[adCreatives](#t-adcreatives).`adId`、[productionJobs](#t-productionjobs).`adId`、[adReservations](#t-adreservations).`adId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `merchantId` | String · FK | 是 | 申请主体 → [merchants](#t-merchants).`_id` |
+| `desiredSlot` | Enum | 是 | 首位／次位／末位 |
+| `desiredStart` | Date | 是 | 期望开始 |
+| `durationDays` | Int | 是 | 7、14或30 |
+| `currentCreativeId` | String · FK | 条件 | 当前合规素材 → [adCreatives](#t-adcreatives).`_id` |
+| `pendingCreativeId` | String · FK | 条件 | 唯一待审版 → [adCreatives](#t-adcreatives).`_id` |
+| `state` | Enum | 是 | 制作中／待审／待排期／待付款／已排期／投放中／停止／结束 |
+| `fallbackReason` | String | 条件 | 无可用档期时的说明 |
+
+<a id="t-adcreatives"></a>
+
+#### 10.02 广告素材版本 · `adCreatives`
+
+只展示已通过且有展示资格的版本。更换素材不重置投放时长。
+
+**唯一约束**　`_id`、`adId+revision`。　**建议查询索引**　`state+submittedAt`。
+
+**反向引用**　[ads](#t-ads).`currentCreativeId`、[ads](#t-ads).`pendingCreativeId`、[adReservations](#t-adreservations).`creativeId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `adId` | String · FK | 是 | 广告申请 → [ads](#t-ads).`_id` |
+| `revision` | Int | 是 | 素材版号 |
+| `heroId` | String · FK | 是 | 主图 → [files](#t-files).`_id` |
+| `title` | String | 是 | 广告标题 |
+| `businessName` | String | 是 | 经营名称 |
+| `description` | String | 是 | 详情 |
+| `area` | String | 是 | 服务区域 |
+| `hours` | String | 条件 | 营业时间 |
+| `extraIds` | String[] · FK | 条件 | 附图 → [files](#t-files).`_id` |
+| `publicPhone` | String · 受限 | 条件 | 另填经营电话 |
+| `phoneConsentAt` | Date | 条件 | 经营电话公开授权 |
+| `publicAddress` | String · 受限 | 条件 | 经营地址 |
+| `addressConsentAt` | Date | 条件 | 地址公开授权 |
+| `state` | Enum | 是 | 草稿／待审／通过／拒绝／撤回 |
+| `submittedAt` | Date | 条件 | 完整提交时间 |
+| `reviewedAt` | Date | 条件 | 审核完成时间 |
+| `reason` | String · 受限 | 条件 | 拒绝原因 |
+
+<a id="t-productionjobs"></a>
+
+#### 10.03 标准制作服务 · `productionJobs`
+
+与位置费分开下单及退款。开始后按实际工作核定退款。
+
+**唯一约束**　`_id`、`adId`。　**建议查询索引**　`state+updatedAt`。
+
+**反向引用**　[chargeOrders](#t-chargeorders).`target`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `adId` | String · FK | 是 | 广告申请 → [ads](#t-ads).`_id` |
+| `priceFen` | Int · 分 | 是 | 制作费快照 |
+| `paymentId` | String · FK | 条件 | 制作费实收 → [payments](#t-payments).`_id` |
+| `startedAt` | Date | 条件 | 实际开工时间 |
+| `designIds` | String[] · FK | 条件 | 交付的3个候选方案 → [files](#t-files).`_id` |
+| `selectedId` | String · FK | 条件 | 商家选定的候选 → [files](#t-files).`_id` |
+| `feedback` | String · 受限 | 条件 | 一轮集中微调内容 |
+| `revisionCount` | Int | 是 | 已微调轮数0或1 |
+| `state` | Enum | 是 | 待付／待制作／制作中／待选择／微调中／交付／终止 |
+| `deliveredAt` | Date | 条件 | 完成时间 |
+
+<a id="t-adreservations"></a>
+
+#### 10.04 广告保留与投放区间 · `adReservations`
+
+素材通过后实际保留24小时。位置和商家两类区间都要无冲突，支付未知不重售。
+
+**唯一约束**　`_id`。　**建议查询索引**　`slot+startAt`、`merchantId+startAt`、`state+holdUntil`。
+
+**反向引用**　[chargeOrders](#t-chargeorders).`target`、[adCalendarLocks](#t-adcalendarlocks).`lastReservationId`、[adDeliveryGaps](#t-addeliverygaps).`reservationId`、[adStats](#t-adstats).`reservationId`、[cases](#t-cases).`target`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `adId` | String · FK | 是 | 广告申请 → [ads](#t-ads).`_id` |
+| `merchantId` | String · FK | 是 | 经营主体 → [merchants](#t-merchants).`_id` |
+| `creativeId` | String · FK | 是 | 预订时已批准素材 → [adCreatives](#t-adcreatives).`_id` |
+| `slot` | Enum | 是 | 首位／次位／末位 |
+| `startAt` | Date | 是 | 预定开始 |
+| `endAt` | Date | 是 | 预定结束 |
+| `heldAt` | Date | 是 | 实际保留时间 |
+| `holdUntil` | Date | 是 | 原始保留截止 |
+| `priceConfigId` | String · FK | 是 | 九档价格配置 → [configVersions](#t-configversions).`_id` |
+| `priceFen` | Int · 分 | 是 | 广告位报价快照 |
+| `paymentId` | String · FK | 条件 | 位置费核实实收 → [payments](#t-payments).`_id` |
+| `state` | Enum | 是 | 保留／核款中／已排期／展示／释放／终止／结束 |
+| `actualStartAt` | Date | 条件 | 可实际展示的开始 |
+| `actualEndAt` | Date | 条件 | 实际停止时点 |
+| `releasedAt` | Date | 条件 | 核实允许重售的时刻 |
+| `stopReason` | String | 条件 | 终止或取消原因 |
+
+<a id="t-adcalendarlocks"></a>
+
+#### 10.05 广告排期版本 · `adCalendarLocks`
+
+候选实现。每个位置及每个商家各一条，区间查询前读两个版本，在事务中重新核对并同时推进。
+
+**唯一约束**　`_id`、`scope.type+scope.id`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `scope` | REF · 引用 R07 | 是 | 广告位置或经营主体，按多类型引用清单取值 |
+| `lastReservationId` | String · FK | 条件 | 最后变更的占用引用 → [adReservations](#t-adreservations).`_id` |
+
+<a id="t-addeliverygaps"></a>
+
+#### 10.06 广告未交付时段 · `adDeliveryGaps`
+
+按原投放区间合并重叠段，计算核实未交付秒数，退款总额受原付款限制。
+
+**唯一约束**　`_id`。　**建议查询索引**　`reservationId+startAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `reservationId` | String · FK | 是 | 关联投放 → [adReservations](#t-adreservations).`_id` |
+| `caseId` | String · FK | 是 | 核准依据 → [cases](#t-cases).`_id` |
+| `startAt` | Date | 是 | 未交付开始 |
+| `endAt` | Date | 是 | 未交付结束 |
+| `eligibleSeconds` | Int | 是 | 去重后可退款秒数 |
+| `refundId` | String · FK | 条件 | 合并核算后的退款 → [refunds](#t-refunds).`_id` |
+
+<a id="t-adstats"></a>
+
+#### 10.07 广告分日统计 · `adStats`
+
+按投放、日期统计，不保存可识别访客明细。
+
+**唯一约束**　`_id`、`reservationId+day`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `reservationId` | String · FK | 是 | 投放记录 → [adReservations](#t-adreservations).`_id` |
+| `day` | YYYY-MM-DD | 是 | 北京时间日期 |
+| `impressions` | Int | 条件 | 有效曝光次数 |
+| `clicks` | Int | 条件 | 有效点击次数 |
+| `cutoffAt` | Date | 是 | 统计截止 |
+| `state` | Enum | 是 | 可用／未采集／未知 |
+
+### 11 运营、审核、文件与通知
+
+F12 · SP10–SP12。统一关联原对象，按案件和用途授权。提醒、站内生成、微信投递、已读四个时点分别处理。
+
+![运营、审核、文件与通知 ER 图](prd-technical-diagrams/ER-11.svg)
+
+<a id="t-files"></a>
+
+#### 11.01 文件元数据 · `files`
+
+文件放受控云存储，数据库仅存引用。下载时重新核对业务权限。
+
+**唯一约束**　`_id`。　**建议查询索引**　`ownerId+purpose`、`state+expiresAt`。
+
+**反向引用**　[accounts](#t-accounts).`avatarId`、[providerProfiles](#t-providerprofiles).`imageIds`、[providerProfiles](#t-providerprofiles).`licenseId`、[demandRevisions](#t-demandrevisions).`imageIds`、[demandPrivate](#t-demandprivate).`attachmentIds`、[favorites](#t-favorites).`coverId`、[tradeChanges](#t-tradechanges).`imageIds`、[feeItems](#t-feeitems).`proofIds`、[objectionNotes](#t-objectionnotes).`proofIds`、[billDisputes](#t-billdisputes).`proofIds`、[ratingVersions](#t-ratingversions).`imageIds`、[merchantProfiles](#t-merchantprofiles).`proofIds`、[postVersions](#t-postversions).`imageIds`、[adCreatives](#t-adcreatives).`heroId`、[adCreatives](#t-adcreatives).`extraIds`、[productionJobs](#t-productionjobs).`designIds`、[productionJobs](#t-productionjobs).`selectedId`、[cases](#t-cases).`target`、[cases](#t-cases).`proofIds`、[caseActions](#t-caseactions).`evidenceIds`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `ownerId` | String · FK | 是 | 上传账号 → [accounts](#t-accounts).`_id` |
+| `storageRef` | String · 受限 | 是 | 云文件定位，不保存长期公开链接 |
+| `purpose` | Enum | 是 | 头像／公开图／执照／地址附件／交易凭据／举报证据／评价／商家／广告 |
+| `mime` | String | 是 | 已验证内容类型 |
+| `sizeBytes` | Int | 是 | 实际字节数 |
+| `visibility` | Enum | 是 | 私有／按对象授权／已核准公开 |
+| `state` | Enum | 是 | 待检／可用／拒绝／已撤销／已删除 |
+| `expiresAt` | Date | 条件 | 经E03确认的清理时刻 |
+| `deletedAt` | Date | 条件 | 清理完成时间 |
+| `safetyState` | Enum | 是 | 未送检／检测中／通过／拒绝／未知 |
+| `safetyProof` | String · 受限 | 条件 | 安全检测凭据引用 |
+
+<a id="t-cases"></a>
+
+#### 11.02 举报、申诉与业务核查 · `cases`
+
+原对象、提交人和内部处置分开。补充材料不能重置首次响应计时。
+
+**唯一约束**　`_id`。　**建议查询索引**　`target.type+target.id`、`state+firstResponseDueAt`、`reporterId+createdAt`。
+
+**反向引用**　[commissionAdjustments](#t-commissionadjustments).`caseId`、[billDisputes](#t-billdisputes).`caseId`、[credits](#t-credits).`source`、[refunds](#t-refunds).`caseId`、[reviewEligibility](#t-revieweligibility).`source`、[merchantPosts](#t-merchantposts).`removalCaseId`、[adDeliveryGaps](#t-addeliverygaps).`caseId`、[cases](#t-cases).`parentId`、[caseActions](#t-caseactions).`caseId`、[restrictions](#t-restrictions).`source`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `target` | REF · 引用 R08 | 是 | 受理的原始业务对象，按多类型引用清单取值 |
+| `kind` | Enum | 是 | 举报／申诉／核查／更正／券争议／退款／历史经历 |
+| `reporterId` | String · FK | 是 | 发起账号，严禁对被举报方披露 → [accounts](#t-accounts).`_id` |
+| `parentId` | String · FK | 条件 | 原案件，申诉时引用 → [cases](#t-cases).`_id` |
+| `reasonCode` | Enum | 条件 | 诈骗／虚假／违规／骚扰隐私／服务费用／其它 |
+| `description` | String · 受限 | 条件 | 其它举报或申诉必填，至多1000 |
+| `proofIds` | String[] · FK | 条件 | 附件0–9 → [files](#t-files).`_id` |
+| `state` | Enum | 是 | 待受理／处理中／待补／已结案 |
+| `firstResponseDueAt` | Date | 条件 | 适用的首次回应截止 |
+| `firstRespondedAt` | Date | 条件 | 首次实际回应时间 |
+| `decisionDueAt` | Date | 条件 | 适用的审核或处理截止 |
+| `closedAt` | Date | 条件 | 结案时间 |
+| `counterpartyId` | String · FK | 条件 | 历史经历的另一当事人 → [accounts](#t-accounts).`_id` |
+| `historyRef` | String · 受限 | 条件 | 历史合法来源去重标记，历史经历核实时必填 |
+| `conclusion` | String · 受限 | 条件 | 结案时必填的处理结论 |
+
+<a id="t-caseactions"></a>
+
+#### 11.03 案件历次动作 · `caseActions`
+
+追加历史，不用最后一次结论覆盖全部过程。
+
+**唯一约束**　`_id`。　**建议查询索引**　`caseId+createdAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `caseId` | String · FK | 是 | 所属案件 → [cases](#t-cases).`_id` |
+| `actorId` | String · FK | 是 | 实际登录账号 → [accounts](#t-accounts).`_id` |
+| `action` | String | 是 | 补充、首次回应、核准等动作 |
+| `beforeState` | String | 是 | 原状态 |
+| `afterState` | String | 是 | 新状态 |
+| `reason` | String · 受限 | 是 | 运营动作理由1–1000 |
+| `evidenceIds` | String[] · FK | 条件 | 补充材料 → [files](#t-files).`_id` |
+
+<a id="t-restrictions"></a>
+
+#### 11.04 独立限制原因 · `restrictions`
+
+欠费和违规分开处理，解除一个原因不清除另一原因。
+
+**唯一约束**　`_id`。　**建议查询索引**　`accountId+state`、`source.type+source.id`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `accountId` | String · FK | 是 | 受限账号 → [accounts](#t-accounts).`_id` |
+| `source` | REF · 引用 R09 | 是 | 原案件或逾期应缴段，按多类型引用清单取值 |
+| `scope` | Enum | 是 | 新申请／新承接／卖出确认／对应运营范围 |
+| `reason` | String | 是 | 原因码 |
+| `state` | Enum | 是 | 生效／解除 |
+| `startAt` | Date | 是 | 实际开始 |
+| `endAt` | Date | 条件 | 实际解除时间 |
+
+<a id="t-configversions"></a>
+
+#### 11.05 运营配置版本 · `configVersions`
+
+存放非佣金配置。佣金标准仅归commissionPolicies。
+
+**唯一约束**　`_id`、`key+revision`。　**建议查询索引**　`key+effectiveAt`。
+
+**反向引用**　[adReservations](#t-adreservations).`priceConfigId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `key` | String | 是 | 配置项编码 |
+| `revision` | Int | 是 | 配置版本 |
+| `value` | 配置对象 | 是 | 与配置项匹配的类型化值 |
+| `operatorId` | String · FK | 是 | 发布管理账号 → [accounts](#t-accounts).`_id` |
+| `reason` | String | 是 | 变更依据 |
+| `effectiveAt` | Date | 是 | 生效时间 |
+| `retiredAt` | Date | 条件 | 失效时间 |
+
+<a id="t-adminaccess"></a>
+
+#### 11.06 后台访问权 · `adminAccess`
+
+只标记经验证的后台账号和允许的范围。共用账号仅归因到账号。
+
+**唯一约束**　`_id`、`accountId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `accountId` | String · FK | 是 | 后台登录主体 → [accounts](#t-accounts).`_id` |
+| `permissions` | String[] | 是 | 允许的审核、配置、对账或只读统计操作 |
+| `state` | Enum | 是 | 有效／暂停 |
+| `grantedAt` | Date | 是 | 授予时间 |
+| `revokedAt` | Date | 条件 | 撤回时间 |
+
+<a id="t-auditlogs"></a>
+
+#### 11.07 操作审计 · `auditLogs`
+
+记录非敏感事实，办案正文留在案件内。
+
+**唯一约束**　`_id`。　**建议查询索引**　`target.type+target.id+createdAt`、`requestId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `target` | REF · 引用 R10 | 是 | 被操作的对象，按多类型引用清单取值 |
+| `actorId` | String · FK | 条件 | 人工操作必填 → [accounts](#t-accounts).`_id` |
+| `actorKind` | Enum | 是 | 用户／管理账号／系统／渠道 |
+| `requestId` | String | 是 | 贯穿请求的标识 |
+| `operation` | String | 是 | 操作名 |
+| `beforeState` | String | 条件 | 状态或版本摘要 |
+| `afterState` | String | 条件 | 状态或版本摘要 |
+| `result` | String | 是 | 结果分类 |
+
+<a id="t-commandresults"></a>
+
+#### 11.08 命令结果与幂等 · `commandResults`
+
+采用现有确定性文档ID候选。同键同内容返回原结果，同键异内容拒绝。
+
+**唯一约束**　`_id`。　**建议查询索引**　`requestId`、`actorId+createdAt`。
+
+**反向引用**　[aiRequests](#t-airequests).`commandId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `scopeRef` | String · 受限 | 是 | 可信模块和身份归属的受保护引用 |
+| `actorId` | String · FK | 条件 | 用户命令必填 → [accounts](#t-accounts).`_id` |
+| `operation` | String | 是 | 允许的操作名 |
+| `requestId` | String | 是 | 原请求追踪号 |
+| `payloadDigest` | String · 受限 | 是 | 规范化业务载荷摘要 |
+| `target` | REF · 引用 R10 | 条件 | 业务对象，创建成功后可关联，按多类型引用清单取值 |
+| `status` | Enum | 是 | succeeded／rejected／failed／processing／unknown |
+| `result` | 结果对象 | 条件 | 必要的业务引用、版本或安全错误 |
+| `expiresAt` | Date | 条件 | 恢复与保留期获确认后填写 |
+| `receivedAt` | Date | 是 | 可信接收时间，区别于数据库提交时刻 |
+
+<a id="t-outbox"></a>
+
+#### 11.09 待投递事件 · `outbox`
+
+业务变更与事件同写。每个目标渠道一条，同一业务版本的同一事件仅一次。
+
+**唯一约束**　`_id`、`eventKey+recipientKey+channel`。　**建议查询索引**　`state+nextRunAt`。
+
+**反向引用**　[notifications](#t-notifications).`eventId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `source` | REF · 引用 R10 | 是 | 事件源对象，按多类型引用清单取值 |
+| `sourceVersion` | Int | 是 | 源版本 |
+| `eventKey` | String | 是 | 源对象、版本、动作及事件序号组成的稳定键 |
+| `recipientKey` | String | 是 | 账号或系统消费方的稳定标识 |
+| `recipientId` | String · FK | 条件 | 面向用户时指定接收账号 → [accounts](#t-accounts).`_id` |
+| `channel` | Enum | 是 | 站内／微信／内部任务／渠道核对 |
+| `requestId` | String | 是 | 原请求标识 |
+| `state` | Enum | 是 | 待处理／处理中／已交付／待核实／失败 |
+| `attempts` | Int | 是 | 处理次数 |
+| `nextRunAt` | Date | 条件 | 下次允许处理时间 |
+| `lastError` | String | 条件 | 非敏感错误码 |
+| `deliveredAt` | Date | 条件 | 已证实投递的时间 |
+
+<a id="t-notifications"></a>
+
+#### 11.10 站内消息 · `notifications`
+
+以实际写入成功时间作为适用业务窗口的起点，已读和外部送达独立。
+
+**唯一约束**　`_id`、`eventId`。　**建议查询索引**　`recipientId+generatedAt`。
+
+**反向引用**　[billDisputes](#t-billdisputes).`noticeId`、[membershipOrders](#t-membershiporders).`noticeId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `eventId` | String · FK | 是 | 站内投递意图 → [outbox](#t-outbox).`_id` |
+| `recipientId` | String · FK | 是 | 接收账号 → [accounts](#t-accounts).`_id` |
+| `template` | String | 是 | 消息模板编码 |
+| `summary` | String | 是 | 无私密信息的摘要 |
+| `generatedAt` | Date | 是 | 实际生成成功时间 |
+| `readAt` | Date | 条件 | 首次已读时间 |
+
+### 12 AI 次数与运营统计
+
+F17、F18 · SP31–SP33。候选文本仅本次页面使用，主动保存才进入私人草稿。月赠次数按自然人，购买次数按账号。充值余额仍待决，本版不建余额钱包。
+
+![AI 次数与运营统计 ER 图](prd-technical-diagrams/ER-12.svg)
+
+<a id="t-airequests"></a>
+
+#### 12.01 文字整理请求 · `aiRequests`
+
+不保存居民原始输入、原始模型输出和私密信息。失败不扣次，未知先核对原请求。
+
+**唯一约束**　`_id`、`commandId`。　**建议查询索引**　`accountId+startedAt`。
+
+**反向引用**　[aiUsage](#t-aiusage).`requestId`、[aiDebits](#t-aidebits).`requestId`、[aiAdoptions](#t-aiadoptions).`requestId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `commandId` | String · FK | 是 | 唯一业务操作 → [commandResults](#t-commandresults).`_id` |
+| `accountId` | String · FK | 是 | 本人 → [accounts](#t-accounts).`_id` |
+| `kind` | 业务枚举 | 是 | 目标业务 |
+| `formVersion` | Int | 是 | 提交的表单版本 |
+| `providerRef` | String · 受限 | 条件 | 供应商调用引用 |
+| `modelVersion` | String | 是 | 模型版本 |
+| `promptVersion` | String | 是 | 提示版本 |
+| `ruleVersion` | String | 是 | 候选校验规则版本 |
+| `state` | Enum | 是 | 处理中／可用／需选择／明确失败／未知 |
+| `startedAt` | Date | 是 | 服务端开始时间 |
+| `endedAt` | Date | 条件 | 实际结束时间 |
+| `errorCode` | String | 条件 | 安全错误分类 |
+| `inputVersion` | Int | 是 | 仅保留输入版号，避免旧结果覆盖 |
+
+<a id="t-aiusage"></a>
+
+#### 12.02 供应商用量 · `aiUsage`
+
+供应商未返回的数值留空。计价精度和人民币账单分开。
+
+**唯一约束**　`_id`、`requestId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `requestId` | String · FK | 是 | 整理请求 → [aiRequests](#t-airequests).`_id` |
+| `inputTokens` | Int | 条件 | 输入量 |
+| `cachedTokens` | Int | 条件 | 缓存量 |
+| `outputTokens` | Int | 条件 | 输出量 |
+| `reasoningTokens` | Int | 条件 | 思考量 |
+| `pricingRef` | String | 条件 | 计价版本与渠道 |
+| `estimatedCost` | String | 条件 | 十进制成本字符串，按供应商口径 |
+| `currency` | String | 条件 | 对应币种 |
+| `reconciliation` | Enum | 是 | 待对账／相符／差异／未知 |
+
+<a id="t-aipurchases"></a>
+
+#### 12.03 次数包订单 · `aiPurchases`
+
+仅直购候选。确认收款后才发放到购买账号。
+
+**唯一约束**　`_id`。　**建议查询索引**　`accountId+state`。
+
+**反向引用**　[chargeOrders](#t-chargeorders).`target`、[aiQuotas](#t-aiquotas).`purchaseId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `accountId` | String · FK | 是 | 购买账号 → [accounts](#t-accounts).`_id` |
+| `planRef` | String | 是 | 试行方案版本 |
+| `units` | Int | 是 | 本包次数 |
+| `priceFen` | Int · 分 | 是 | 价格快照 |
+| `validDays` | Int | 是 | 到账后有效天数 |
+| `paymentId` | String · FK | 条件 | 已核实付款 → [payments](#t-payments).`_id` |
+| `state` | Enum | 是 | 待付／待核／已发放／已关闭 |
+
+<a id="t-aiquotas"></a>
+
+#### 12.04 次数批次 · `aiQuotas`
+
+免费批次按自然人和自然月唯一，付费批次按原购买单唯一。
+
+**唯一约束**　`_id`、`grantKey`。　**建议查询索引**　`personId+month`、`accountId+expiresAt`。
+
+**反向引用**　[aiDebits](#t-aidebits).`quotaId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `grantKey` | String | 是 | 免费或购买前缀加对应来源键 |
+| `kind` | Enum | 是 | 月赠／购买 |
+| `personId` | String · FK | 条件 | 仅月赠必填 → [personKeys](#t-personkeys).`_id` |
+| `month` | YYYY-MM | 条件 | 月赠归属月 |
+| `accountId` | String · FK | 条件 | 购买批次必填 → [accounts](#t-accounts).`_id` |
+| `purchaseId` | String · FK | 条件 | 购买批次必填 → [aiPurchases](#t-aipurchases).`_id` |
+| `granted` | Int | 是 | 发放次数 |
+| `used` | Int | 是 | 已成功扣除次数 |
+| `grantedAt` | Date | 是 | 实际获得时间 |
+| `expiresAt` | Date | 是 | 到期时刻 |
+
+<a id="t-aidebits"></a>
+
+#### 12.05 扣次明细 · `aiDebits`
+
+仅产生可用结果时在同一事务扣减批次并写唯一扣次记录。
+
+**唯一约束**　`_id`、`requestId`。　**建议查询索引**　`quotaId+createdAt`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `quotaId` | String · FK | 是 | 实际使用批次 → [aiQuotas](#t-aiquotas).`_id` |
+| `requestId` | String · FK | 是 | 可用结果对应请求 → [aiRequests](#t-airequests).`_id` |
+| `units` | Int | 是 | 当前每次成功扣1 |
+
+<a id="t-aiadoptions"></a>
+
+#### 12.06 采用与发布关联 · `aiAdoptions`
+
+只统计最后一次有效采用。不保存候选原文或私人字段，生产比较需E03放行。
+
+**唯一约束**　`_id`。　**建议查询索引**　`requestId+createdAt`、`demandId`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `requestId` | String · FK | 是 | 被采用请求 → [aiRequests](#t-airequests).`_id` |
+| `formVersion` | Int | 是 | 采用时表单版本 |
+| `fields` | String[] | 是 | 主动采用的非私密字段名 |
+| `publishedFieldsChanged` | String[] | 条件 | 获准比较后有变化的字段名 |
+| `demandId` | String · FK | 条件 | 最终首次发布时关联，重发不继承 → [demands](#t-demands).`_id` |
+| `adoptedAt` | Date | 是 | 明确采用时间 |
+
+<a id="t-metricsnapshots"></a>
+
+#### 12.07 运营汇总快照 · `metricSnapshots`
+
+仅运营授权读取。区分事件和同批转化，不推断居民线下实付或GMV。
+
+**唯一约束**　`_id`、`metric+kind+cohort+startDay+endDay+revision`。
+
+| 字段 | 类型 | 必填 | 业务含义与关联 |
+| --- | --- | --- | --- |
+| `_id` | String · PK | 是 | 主键，服务端生成或由业务唯一键确定 |
+| `createdAt` | Date | 是 | 首次落库时间，创建后不变 |
+| `updatedAt` | Date | 是 | 最后一次成功写入时间 |
+| `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
+| `metric` | String | 是 | 指标编码 |
+| `kind` | Enum | 是 | 全部／维修／跑腿／闲置／其它 |
+| `startDay` | YYYY-MM-DD | 是 | 统计首日 |
+| `endDay` | YYYY-MM-DD | 是 | 统计末日 |
+| `cohort` | Enum | 是 | 同批需求／期间事件／时点库存 |
+| `unit` | Enum | 是 | 次／笔／分／个计数单位 |
+| `value` | Int · 合计 | 条件 | 已知时填非负整数，比例另存分子分母 |
+| `numerator` | Int | 条件 | 比例分子 |
+| `denominator` | Int | 条件 | 比例分母 |
+| `state` | Enum | 是 | 可用／未知／未采集／无样本 |
+| `cutoffAt` | Date | 是 | 统计截止 |
+| `revision` | Int | 是 | 数据版本 |
+| `sourceBatch` | String | 是 | 可追溯的来源批次 |
+
+
+### 从一笔订单核对数据
+
+下列编号是便于对照的示例。每步按需保存原命令结果、真实权限范围和必要的事件意图。表中的外部渠道只在核实后写入实收。
+
+| 场景 | 具体记录与关联 | 可以验证的结果 |
+| --- | --- | --- |
+| 发布和申请 | 需求 D1 的当前轮次 R1，R1 下有申请 A1、A2。服务费 1200 分，垫付货款 5000 分 | 未选中的候选人不能读取私密快照 |
+| 确认 A1 | 按 R1 写唯一交易 T1，绑定 A1 的准确版本。约定条款、佣金标准快照、授权和通知意图同写 | 第二个选择不能再生成 T2。若合法重开，生成另一轮 R2 |
+| 正常到期 | 交易 T1 的费用结论只以 1200 分服务费为基数。按历史快照锁定的 1500 万分比计算 | 主计佣 C1 为 180 分。5000 分货款排除。适用首批试运营费率时，本例为 36 分。居民付款另行核实 |
+| 成功出账（沿用历史例） | 账单 B1 的项目 L1 指向 C1，应缴段 U1 为 180 分 | 实际出账后开始 72 小时缴款期 |
+| 分次缴纳 | 第一次核实付款 P1 为 100 分，分配给 U1。第二次另一真实付款 P2 为 100 分，仅分配 80 分 | U1 未清额为 0。两笔实收合计 200 分，已抵付 180 分，多收待退 20 分 |
+| 多收退回 | 退款 F1 关联 P2，核实退回 20 分。重复渠道通知命中原事件或流水 | 退回后净实收 180 分，U1 仍为已清，不再生成欠费 |
+
+#### 跨表写入和核对规则
+
+| 事务 | 一起读取或提交的事实 | 验收条件 |
+| --- | --- | --- |
+| TX01 保存地址示例 | 本人范围的 `commandResults`、`addresses`、`addressBooks` | 同键同内容优先重放，同键不同内容拒绝。新操作再比版本。未知结果沿原键查回 |
+| TX02 选人 | `rounds`、申请版本或闲置约定、`trades`、`tradeTerms`、`contactGrants`、`outbox` | 同轮最多一笔。承接、标准、联系授权和通知任务缺一则不提交 |
+| TX03 费用和变更 | 按 `trades` 的当前指针核对 `tradeChanges`、`feeVersions` 和 `feeStages` | 同时需要内容和费用同意时一起生效。仅当前阶段的有效版本计入合计 |
+| TX04 到期 | `trades`、`objections`、`tradeProtections`、`incidents` 及权限 | 截止瞬间有效收到的异议优先，严格超过截止且无阻断才结束。应验证可信接收时点和持久化先后关系 |
+| TX05 主计佣 | `feeSettlements`、`trades` 和 `commissions` | 未知不填零。只有 PRD 7.4 对应情形才等待首份费用生效后 72 小时。主记录唯一 |
+| TX06 实收抵付 | `payments`、`allocations`、`dues` 和适用的 `credits` | 本段未清＝原应缴－实收分配－核准抵扣。暂缓部分跳过，优先最早到期。多收另退，不转抵扣 |
+| TX07 退款 | 原付款、`refunds` 与核对事件 | 已退加占用不得超过可退金额，未知保留在途额度。多收退款只影响多收部分，原抵付不撤回 |
+| TX08 领券核销 | `campaigns`、`coupons`、`redemptions` | 领最后一张不超发，旧码不能核销，已核销券不再成功 |
+| TX09 广告时段 | 同时核对位置和经营主体的 `adCalendarLocks` 版本，更新 `adReservations` | 候选区间按左闭右开比较。任何占用新增、改期或释放都要推进两种版本。实测隔离与索引可见性后才采用，未知支付不释放 |
+| TX10 评分 | `reviewEligibility`、`ratings`、`ratingVersions`、`ratingReplies`、`ratingSummaries` | 同一方向一次修改，历史审核结果不得覆盖新版。分值与图文分开 |
+| TX11 入驻窗口 | `notifications` 与 `membershipOrders` | 站内消息真正生成后才启动适用付款时间，不等微信送达 |
+| TX12 月账单 | 先按批次准备 `billItems` 和 `dues`，核对数量、金额、来源后再发布 `bills` | 未发布的应缴段不参与查询、催缴和抵付。实际成功出账才起算。大账单分批协议仍需验证 |
+
+**物理实现注意事项。** [CloudBase 事务文档](https://docs.cloudbase.net/database/transaction)限制事务内按文档操作，不能依赖事务内的 `where` 查询。列表筛出候选对象，事务按 ID 重读轮次、交易、库存或应缴段。用确定性 ID 处理适用的唯一写入，先验证 SDK 实际接受的 ID、并发冲突和失败回滚。不得用无条件覆盖代替独占新增。外部通知、渠道调用、AI 调用均在事务外执行。
+
+**版本与循环引用。** 提前分配主记录和首版的 ID，同事务建立双向引用。例如先确定 D1、R1 和内容版 V1 的 ID，三者一起提交。若历史记录与指针不同步，按事务证据核对，不用“最近更新时间”猜测生效版。版本号变化后旧提案须按原约定重新确认。
+
+**哪些字段能公开。** 地址簿和身份数据仅按用途读取。公开需求查询不返回私密快照，候选人看不到竞争者信息。评价统计不返回自然人标识。运营按原始授权对象取证，审计不记完整电话、地址、证件、模型输入或密钥。活动券和广告的公开字段按获准版本输出。
+
+### 依据与待确认事项
+
+1. [主需求文档第 3、5–10、13 节](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md)与[对象归属表](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-object-ownership-map-20261105.md)规定了角色、业务规则和可见性。跑腿附件读者、接单时段的展示页面及[数据留存和清理](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp03-data-privacy-deletion-20261104.md)仍需确认。
+2. [后端架构合同](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/backend-architecture-contract-20261103.md)、[幂等候选方案](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-idempotency-physical-mapping-20261106.md)与[数据库能力映射](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/sp08-database-capability-map-20261105.md)是本稿的事务依据。物理索引按[官方索引说明](https://docs.cloudbase.net/database/data-index)和目标环境实测确定。
+3. [经营验收记录](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/commerce-acceptance-20261027.md)、[广告制作与档期规则](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/banner-standard-service-confirmed-20261026.md)、[AI 次数包方案](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/resident-ai-balance-confirmed-20261018.md)用于设计扩展。商家收费、广告批次及免费展示与[11 月策略讨论](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/pricing-strategy-discussion-20261123.md)存在口径差异，实际价格和上线范围由业务方确认。
+4. 本稿只提供数据结构和关联设计。新字段、索引、角色授权、事务、对账及清理策略都须经过相应任务验证，未执行生产数据操作。
+
+<a id="prd-api-design"></a>
+
+## 20. 后端 API、权限与联调
+
+**采用说明。** 以下是逻辑操作候选。现行范围以[首批上线执行计划](first-release-plan-20261123.md)为准。首批覆盖维修、跑腿及其佣金账单、缴纳和退款闭环，商家首批免费试用基础展示。闲置、其它、收费商家权益、优惠券、广告、AI 和复杂看板留在后续范围。 F04 首发已确认暂缓附件上传和下载，首发仅验证无附件发布、带附件请求拦截、入口关闭和纯文字争议。后续附件传输与撤权按[首发计划的 F04 记录](first-release-plan-20261123.md#f04--sp10-私密附件读取与撤权验收)验证。 第 0 节已确认人员目录、找人及服务资料、时段、忙碌入口退出当前页面范围。技术正文保留相关模型和操作供追溯，首发仍按首发计划核对必要接单资料和权限。 首批基础展示免费试用。后续经营版按已确认的 99 元／30 天规则，基础店铺主页及草稿免费，发现页新增营销动态由有效经营版提交审核。详见[首批计划](first-release-plan-20261123.md)和[经营确认记录](merchant-commerce-preview-confirmed-20261211.md)。 [隐私与清理验收记录](sp03-data-privacy-deletion-20261104.md)已记录 SP09 正式 PG Document 环境中的合成真机撤回、回执查询、并发顺序、定时清理及积压告警送达，以及正式撤回入口的增量更新。对应证据适用于 SP09，首批业务集成和提审状态读该记录及首批计划。
+
+**开发评审稿 · v1 · 2026-12-20**　依据 [O2O 568a0e8](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da)、[后端设计](#prd-backend-design)与[82 张逻辑表的数据库字典](#prd-database-design)。
+
+本稿定义 **173 个逻辑操作**，包括 64 个只读查询、94 个业务命令、2 个渠道通知和 13 个内部作业。建议共用 CloudBase 云函数入口和 shared 用例，按调用主体隔离权限。一个操作不需要单独部署一个函数。路径、业务错误码、对象字段和作业名称是拟议合同，仓库尚未实现这些业务端点。
+
+**联调起点**　先验证 `addressBook.update` 与 `operation.getResult`。再用两个账号依次执行 `demand.publish`、`application.submit`、`application.ackPolicy`、`trade.selectApplicant`、`trade.get`。计佣、出账和支付各用独立证据验收。
+
+### 调用方式与通用参数
+
+| 场景 | 建议入口 | 请求与响应 |
+| --- | --- | --- |
+| 微信小程序、Web 查询或命令 | `POST /api/v1/{模块}/{操作}`，JSON 请求体 | 用 POST 携带结构化查询，避免将地址、券码等数据写入 URL。查询没有业务副作用 |
+| 小程序云调用 | 对应用户入口，传 `{module, request}` | request 与同操作的 HTTP 请求体相同，复用用例。运营、任务、回调分开部署或隔离路由 |
+| 运营 | `POST /admin/v1/{模块}/{操作}` | 使用运营登录上下文。仅列明运营权限的操作允许映射到此入口 |
+| 渠道回调 | `POST /callbacks/v1/channel/{操作}` | 原始请求、验签和应答依渠道协议。第 07 组列接入适配后的内部对象 |
+| 定时或事件任务 | `job.操作名`，仅内部调度 | 不对前端暴露 HTTP 路由。按目标 ID 重读当前事实，禁止调用方传入伪造当前时间 |
+
+`addressBook.update` 中模块为 `addressBook`，操作为 `update`。路由决定模块，正文 `operation` 只填后半段且必须一致。表中列的是实际建议路径。`session.open`、`session.me`、`session.close` 在运营端也可走后台前缀。案件、广告统计等双角色查询用相同模块和操作，通过对应前缀进入，后端仍按授权范围裁剪结果。
+
+#### 请求公共字段
+
+| 字段 | 类型 | 适用范围 | 含义 |
+| --- | --- | --- | --- |
+| `protocolVersion` | Int | 查询、命令必填 | 固定 1 |
+| `requestId` | Id | 查询、命令必填 | 单次请求追踪号。与业务对象编号、操作键分开 |
+| `objectId` | Id | 查询、命令必填 | 见每节“目标”。写有具体字段名时填它的值。`me`、`session`、`catalog`、`feed`、`home`、`queue`、`policy`、`config`、`audit`、`incidents`、`dashboard`、`scan` 为固定字符串。读取本人时由会话确定身份 |
+| `operation` | Str | 查询、命令必填 | 模块内白名单操作名，区分大小写 |
+| `operationKey` | Id | 命令必填，查询不传 | 用户一次明确操作的原始键。在结果不明时保留原键及原业务参数。保留键的非空首尾字符和空格 |
+| `expectedVersion` | Ver | 标为版本命令时必填，其余不传 | 目标记录上次读取的版本，不是客户端拟写入的版本。创建子记录若以父记录为目标，比较父版本 |
+| `payload` | Object | 查询、命令必填 | 仅包含操作列出的业务参数。无参数时传 `{}`。不接受额外字段 |
+
+命令沿用 [CommandEnvelope](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/command.ts)。查询使用本稿建议的独立只读信封，不经过要求 operationKey 的写命令解析器。`C` 类命令不需要外层版本；如批量设置时段，具体目标版本逐项放在 payload。操作者、管理权限、经营归属、可信接收时间、费率计算结果及支付成功状态都来自可信服务端上下文。业务申请中允许提交的目标账号编号不能替代操作者。
+
+#### 返回公共字段
+
+沿用 [CommandResult](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/result.ts)。除渠道适配和任务外，正常到达应用层的响应返回下面五种 JSON 之一。每项的“成功返回”均为 `value` 的完整字段集合。“提交成功”只说明该动作已完成，例如提交审核成功后，内容状态仍可为待审。
+
+| status | 除 status 外的字段 | 调用方处理 |
+| --- | --- | --- |
+| `succeeded` | `requestId:Id`、`value:Object` | 按返回的业务状态和版本更新页面 |
+| `rejected` | `requestId:Id`、`error:Error` | 请求已明确拒绝。按错误处理权限、输入或版本 |
+| `failed` | `requestId:Id`、`error:Error` | 已确认处理失败。保留输入并提示原因，不能凭超时构造此状态 |
+| `processing` | `requestId:Id` | 已受理仍处理中，按原操作查询 |
+| `unknown` | `requestId:Id` | 暂时无法确认。保留原操作并查询，不自动换键、重新扣款或重复调用模型 |
+
+`Error` 仅含 `category:Str`、`code:Str`、`requestId:Id`，内外 requestId 一致。`Result` 表示以上联合类型。建议已解析的业务结果使用 HTTP 200，由 status 判定；请求无法解析、身份失效、无权访问、版本冲突可分别返回 HTTP 400、401、403、409 和相应错误体。依赖明确失败或服务内部明确失败使用 502 或 500。网关断开、无有效业务体或超时只表示没有得到结论。
+
+| category | 常见 code 或判断条件 | 后续动作 |
+| --- | --- | --- |
+| `invalid-input` | `INVALID_FIELD`、`INVALID_OBJECT`，或字段、枚举、参数组合不符合约定 | 修正原输入 |
+| `unauthenticated` | `SESSION_EXPIRED`、`IDENTITY_UNVERIFIED` | 重新建立可信会话后先查原操作 |
+| `forbidden` | `ACCESS_DENIED`、对象不可见或无对应权限 | 停止访问，不向无权者透露对象是否存在 |
+| `version-conflict` | `VERSION_CONFLICT`、`ADDRESS_VERSION_STALE`、过期版本或不一致的已告知条件 | 保留编辑内容并重新加载，再由用户决定是否提交新操作 |
+| `business-rejected` | `OPERATION_KEY_REUSED` 及各操作列出的其它明确业务拒绝 | 同键不同载荷拒绝。按当前业务状态提示 |
+| `dependency-failure`、`internal-failure` | 经确认未完成的依赖或内部错误 | 保留请求号排查。凡仍可能已提交，优先回到原单核对 |
+
+各操作的“异常示例”是便于联调的建议代码。处于处理中或未知时，示例代码只供内部日志分类，不给这两类响应添加 error 字段。收到回放结果时保持原始 requestId 与原业务版本，查询请求号单独记录。登录建会话在平台完成身份确认后绑定操作范围，退出失联通过重新检查会话恢复。
+
+#### 类型、分页和权限
+
+- `参数名:类型` 为必填，`参数名?:类型` 为可缺省或按条件必填，`[]` 为数组，斜线分隔可选值。`Id/null` 表示字段始终存在且可为 null。`Str` 为字符串，`Id` 为非空字符串，`Ver` 为正整数版本，`Int` 为整数，`Bool` 为布尔值。`version` 默认属于同一返回对象中的主要 ID。创建子记录时返回子记录版本，需要继续修改父对象时重读父对象。
+- `Time` 为 Unix 毫秒整数。`Local` 为北京时间 `YYYY-MM-DDTHH:mm`，`Day` 为 `YYYY-MM-DD`，`Month` 为 `YYYY-MM`。`Days` 仅取整数 7、14、30。`Yuan` 为十进制元字符串，至多两位小数，单笔按适用规则上限 99,999.99 元。`Fen` 为非负整数分，`SignedFen` 允许有符号差额。`Decimal` 为十进制字符串。`rateBps` 以万分比表示，1500 即 15%。
+- `Kind` 取维修、跑腿、闲置、其它。`ServiceKind` 排除闲置。`Role` 为服务方、客户、卖家或买家，与业务匹配。`SlotName` 为首位、次位、末位。`ReviewType` 见审核矩阵。状态字符串对应数据库字典中同对象的状态集合。`version` 为行版本，`revision` 为历史版号，不能替代彼此。
+- 列表首次省略 `cursor`，下页原样传 `nextCursor`，末页无该字段。建议每页20条，按稳定排序字段与 ID 翻页。切换账号、筛选条件或汇总版本后从首页开始。内容字段按既有字符口径裁剪。评价图、异议图和费用凭据采用 JPEG 或 PNG，每张至多5MB，其他用途按已批准规则执行。
+- 本人指服务端当前账号，发布、申请、正式确认和评分另查发布或接单资格、年龄、当前限制和自然人关系，不能跨账号自接、自买、自评。运营必须验证 `adminAccess` 对应操作权限及目标范围。商家操作只限所属经营主体。文件票据、电话、一次性凭据和 AI 原文不进入通用日志和永久结果，恢复时重新授权或返回不可恢复提示。
+- 每个命令统一使用 `commandResults` 处理幂等，关键写入和必要 `outbox` 事件同一事务，运营动作追加 `auditLogs`。各接口表只列主要读写对象，省略通用横切记录。相同范围和键的旧结果优先于新版本比较。没有查到原记录也不能确定操作失败。
+
+### 权限怎么管理
+
+#### 来源快照的仓库现状与协议优先级
+
+| 优先级 | 已看到的事实 | 开发前要补的内容 |
+| --- | --- | --- |
+| 首先 | [云端包](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/package.json)尚无可部署业务入口。[可信上下文解析器](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/command.ts#L140-L173)只验证字段形状 | 微信和 Web 分别验证真实会话，再由服务器生成 actorId 和接收时刻。客户端上传的角色、账号、费率和时钟不能作为事实 |
+| 首先 | [F09 同键决策](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/cloud-functions/src/application/private-address-book-idempotency.ts#L63-L76)要求调用方先完成本人范围读取 | 在读、写、下载和查原结果四处都落实对象归属。只查主键会遗漏归属限制。当前没有证据说明已发生线上数据泄露 |
+| 首先 | [正式 Web 入口](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/apps/admin-web/src/App.tsx)还是占位页。审核和看板在 HTML 原型中使用合成数据 | 将模拟身份切换替换为真实后台会话，接通操作权限清单和审计。生产入口排除预览脚本 |
+| 联调前 | 上一版数据库中部分确认依据只有当前值，缺历史版本或确认人 | 见文末“字段衔接与缺口”，尤其要补佣金知悉、闲置提时、异议解除和双方费用意见 |
+| 上线前 | 真实身份、存储访问、支付及退款、期限任务等尚未完成业务级验证 | 先完成合成账号的权限矩阵测试，再按正式任务验收真实渠道、数据保留及恢复 |
+
+#### 每次请求的授权顺序
+
+1. **分入口。** 只登记允许的路径和操作，默认拒绝未登记操作。用户会话、后台会话、渠道事件、内部调度凭据不互相替代。
+2. **验身份。** 从已验证会话取 `accounts._id` 和账号状态。只有需要发布或承接等资格时读取 `identityChecks` 与受保护的 `personKeys`。普通访客可以查看获准公开的内容。
+3. **验动作。** 后台查 `adminAccess.accountId`、`state` 和 `permissions`，按操作匹配明确权限码。业务用户结合 `restrictions` 判断当前动作是否可用。欠费限制新承接，不应封住原交易履约、申诉和缴款。
+4. **验对象。** 按目标记录读取所有人、当前轮次、交易双方、商家主体及有效授权。列表查询从允许范围开始，写操作在事务内按当前事实再次决定能否生效。接收外部参数时做一次格式解析，业务层只判断当前权限与业务条件。
+5. **裁剪字段。** 公开卡片、候选、交易双方、案件经办人各有返回白名单。电话号码、详细地址、证件和凭据不能先完整返回再由客户端遮挡。旧链接、重放结果、导出和文件访问也适用当前授权。
+6. **留痕。** 操作记录保留账号、请求号、目标、前后版本、处理结论和必要原因。对已撤权的账号，后续请求不再采信旧的前端权限缓存。
+
+当前产品保留**一个共用管理账号**。可通过权限码限制该账号在哪些入口能做哪些动作，但两人共用同一凭据时，日志只能追溯到账号，无法识别具体操作人。这里不增加成员管理、独立伙伴账号或双人审批。首个管理账号的绑定、授权和停用由受控配置流程维护，不开放用户给自己提权的接口。
+
+上述授权方案参考 [OWASP 授权检查建议](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)。[CloudBase 权限说明](https://docs.cloudbase.net/database/security-rules)区分不同数据库模式可用的权限能力。实际环境类型仍需核实。建议敏感集合禁止客户端直接读写，所有业务访问经云端执行，不能假设所有环境都具备逐文档安全规则。
+
+#### 谁能操作哪条数据
+
+| 调用者 | 最小准入条件 | 允许 | 拒绝或裁剪 |
+| --- | --- | --- | --- |
+| 访客 | 内容当前公开且可展示 | 公开需求、主帖、广告、合规评价 | 私人地址、候选列表、未审材料 |
+| 登录本人 | 记录 ownerId 或业务归属等于可信账号 | 本人地址、草稿、消息、账单和原操作结果 | 他人数据，即使知道对象编号 |
+| 发布者 | 当前需求 publisherId 等于本人 | 查看本轮候选，选择当前有效申请 | 代申请人确认费率、代对方同意变更 |
+| 申请者 | 申请 applicantId 等于本人且轮次允许 | 编辑、撤回本人申请及接受新时间 | 其他申请人的内容、选人、未授权联系方式 |
+| 交易双方 | 属于该笔交易且相关自然人及授权仍有效 | 约定、费用、按权限读取联系方式或提交异议 | 代替另一方确认、查看过期凭据、手动结束 |
+| 商家 | 记录 merchantId 反查所属主体，再核对账号与权益 | 本店活动、广告、核销本店有效券 | 他店券、仅凭自报商家 ID 管理他店。入驻到期后仅保留适用的存量服务 |
+| 运营 | 后台会话、有效授权、具体操作码、对象范围同时满足 | 相应审核、资金复核、配置及报表 | 默认读取任意隐私、代双方解除异议、手工标记实收 |
+| 渠道和作业 | 分别经渠道适配器或调度环境认证 | 仅本类事件或指定作业 | 普通用户或运营登录身份直接调用内部入口 |
+
+#### 后台页面、接口与权限码
+
+仓库已提供以下 HTML 原型，均用演示数据。链接指向固定版本源文件，有源码时可在本地打开对应 HTML。正式管理页和接口需要继续开发。
+
+| 原型 | 建议映射的接口 | 最小权限范围 |
+| --- | --- | --- |
+| [V15 运营处理](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v15.html) | admin.queue、admin.inspect、case.get、admin.caseAction、admin.restrict、admin.liftRestriction、admin.hideContent | 对应队列读权、case.read、case.handle、restriction.write、moderation.hide 分开配置 |
+| [V16 经营配置](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v16.html) | admin.getConfig、admin.setCommission、admin.publishConfig、admin.saveCatalog、admin.audit | config.read、commission.configure、config.write、catalog.write、audit.read 独立 |
+| [V20 评价审核](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v20.html) | admin.queue、admin.inspect、admin.review、case.get | review.rating 或 review.reply 对应 read、decide，个案核查另需 case.read |
+| [V21 运营看板](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v21.html) | stats.dashboard | dashboard.read 只看授权汇总，不能因此读取个人账单或发起退款 |
+| [V27 经营审核](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v27.html) | admin.queue、admin.inspect、admin.review | review.merchant、review.post、review.campaign 分别配置 read 和 decide |
+| [广告制作与排期](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/banner-admin.html) | production.deliver、admin.review、admin.recordGap、ad.stats | 制作、素材审批、故障核查和看统计分开授权 |
+| [V15 值班](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v15-duty.html)、[V20 值班](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/previews/v20-duty.html) | admin.queue、admin.inspect 的只读摘要视图 | 仅经验证的管理账号，另取值班入口允许范围的交集。服务端只返提醒和摘要，禁止材料原图、费率编辑及高风险处置 |
+
+**权限码使用例。** 账号只有 `review.rating.read` 时可以读取评价队列及必要详情，不能审批。获得 `review.rating.decide` 才允许提交该类结论。`review.{type}.read` 中的 type 从下表枚举映射，禁止把任意客户端字符串当作通配权限。双角色接口的运营码只适用于后台路径，居民或商家路径仍需本人归属。运营查原操作结果、读取审核文件时还须持有原动作对应的当前访问权。
+
+#### 审核矩阵
+
+| ReviewType | 定位对象 | 通过后的动作 |
+| --- | --- | --- |
+| demand | demandRevisions | 切换需求公开版，按新条件处理旧申请 |
+| merchant | merchantProfiles | 更新已审批档案。适用时产生入驻通知任务，计时从站内通知生成起算 |
+| post | postVersions | 仅在所属商家拥有相应权益时发布，原合规版本保留至切换成功 |
+| campaign | campaignVersions | 再查活动期限、主体资格及库存，按当前条款开放 |
+| creative | adCreatives | 初次通过触发自动排期，已在投放的替换稿不重新起算 |
+| rating、reply | ratingVersions、ratingReplies | 仅切换对应公开图文或回应。合法数值不随拒稿删除 |
+| case | cases | 仅查看队列和详情，答复与结案由 admin.caseAction 执行 |
+
+提交补充材料只适用于允许退补的经营档案和活动。须检测的内容未经安全检测通过不允许公开。审核人员仅处理当前指定候选版本，不能直接改写发布者提交的原稿。
+
+### 联调请求与返回示例
+
+以下是合成数据。每组依次给出请求体和成功响应体。选择接单人示例假设已完成审核、申请及告知。
+
+#### 1 更新地址
+
+[addressBook.update](#op-addressbook-update)　只比较新操作的地址版本。成功后地址版本为4，默认地址指向这条记录。
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "req-addr-01",
+  "objectId": "addr-17",
+  "operation": "update",
+  "operationKey": "edit-17-once-01",
+  "expectedVersion": 3,
+  "payload": {
+    "addressId": "addr-17",
+    "draft": {
+      "contact": "测试甲",
+      "phone": "00000000000",
+      "community": "示例社区",
+      "detailAddress": "测试楼 101 室",
+      "remark": ""
+    },
+    "makeDefault": true
+  }
+}
+```
+
+```json
+{
+  "status": "succeeded",
+  "requestId": "req-addr-01",
+  "value": {
+    "addressId": "addr-17",
+    "version": 4,
+    "defaultAddressId": "addr-17"
+  }
+}
+```
+
+#### 2 响应丢失后查原结果
+
+[operation.getResult](#op-operation-getresult)　查询请求有自己的追踪号。内部 original 保留首次请求号，不泄露其它账号的结果。
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "req-lookup-02",
+  "objectId": "addr-17",
+  "operation": "getResult",
+  "payload": {
+    "module": "addressBook",
+    "originalOperation": "update",
+    "originalOperationKey": "edit-17-once-01"
+  }
+}
+```
+
+```json
+{
+  "status": "succeeded",
+  "requestId": "req-lookup-02",
+  "value": {
+    "original": {
+      "status": "succeeded",
+      "requestId": "req-addr-01",
+      "value": {
+        "addressId": "addr-17",
+        "version": 4,
+        "defaultAddressId": "addr-17"
+      }
+    }
+  }
+}
+```
+
+#### 3 发布一笔跑腿需求
+
+[demand.publish](#op-demand-publish)　12 元为服务费，50 元是代买估值。两者分别存储，审核通过才能进入公开列表。
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "req-pub-01",
+  "objectId": "me",
+  "operation": "publish",
+  "operationKey": "pub-1",
+  "payload": {
+    "form": {
+      "kind": "跑腿",
+      "title": "代买日用品",
+      "description": "请按清单到店购买",
+      "communityId": "community-01",
+      "categoryId": "cat-buy",
+      "serviceFeeYuan": "12.00",
+      "time": {
+        "startDateTime": "2026-12-23T10:00",
+        "endDateTime": "2026-12-23T11:00"
+      }
+    },
+    "privateData": {
+      "estimatedGoodsYuan": "50.00",
+      "purchaseDetail": "按本人确认的清单购买",
+      "destination": {
+        "contact": "测试甲",
+        "phone": "00000000000",
+        "community": "示例社区",
+        "detailAddress": "测试楼 101 室",
+        "remark": ""
+      }
+    }
+  }
+}
+```
+
+```json
+{
+  "status": "succeeded",
+  "requestId": "req-pub-01",
+  "value": {
+    "demandId": "demand-31",
+    "version": 1,
+    "revisionId": "demand-rev-31-1",
+    "roundId": "round-51",
+    "roundVersion": 1,
+    "state": "审核中"
+  }
+}
+```
+
+#### 4 选择已知悉佣金规则的接单人
+
+[trade.selectApplicant](#op-trade-selectapplicant)　假设此时轮次已推进到6，需求版本为4。订单仅锁定标准，正常结束且满足条件后才会按1200分服务费形成180分佣金。
+
+```json
+{
+  "protocolVersion": 1,
+  "requestId": "req-select-01",
+  "objectId": "round-51",
+  "operation": "selectApplicant",
+  "operationKey": "choose-51-01",
+  "expectedVersion": 6,
+  "payload": {
+    "demandVersion": 4,
+    "applicationId": "app-13",
+    "applicationVersion": 3,
+    "applicationRevisionId": "app-rev-13-2",
+    "timeVersion": 2,
+    "priceVersion": 1,
+    "policyId": "policy-errand-7"
+  }
+}
+```
+
+```json
+{
+  "status": "succeeded",
+  "requestId": "req-select-01",
+  "value": {
+    "tradeId": "trade-88",
+    "version": 1,
+    "termsId": "terms-88-1",
+    "dueAt": 1797994800000,
+    "rateBps": 1500
+  }
+}
+```
+
+#### 版本冲突的返回示例
+
+```json
+{
+  "status": "rejected",
+  "requestId": "req-addr-03",
+  "error": {
+    "category": "version-conflict",
+    "code": "ADDRESS_VERSION_STALE",
+    "requestId": "req-addr-03"
+  }
+}
+```
+
+### 操作索引
+
+点击操作名查看路径、权限和规则。参数带链接时，点击可定位到对象内部字段。涉及表名链接至数据字典。
+
+| 业务组 | 操作数 | 操作名 |
+| --- | ---: | --- |
+| 01 登录、账号与操作结果 | 9 | [session.open](#op-session-open)、[session.me](#op-session-me)、[session.close](#op-session-close)、[account.update](#op-account-update)、[account.bindPhone](#op-account-bindphone)、[identity.verify](#op-identity-verify)、[account.requestClosure](#op-account-requestclosure)、[operation.getResult](#op-operation-getresult)、[catalog.list](#op-catalog-list) |
+| 02 地址、接单资料与文件 | 13 | [addressBook.list](#op-addressbook-list)、[addressBook.create](#op-addressbook-create)、[addressBook.update](#op-addressbook-update)、[addressBook.delete](#op-addressbook-delete)、[provider.listMine](#op-provider-listmine)、[provider.create](#op-provider-create)、[provider.update](#op-provider-update)、[provider.setBusy](#op-provider-setbusy)、[provider.setSchedule](#op-provider-setschedule)、[file.prepare](#op-file-prepare)、[file.complete](#op-file-complete)、[file.getAccess](#op-file-getaccess)、[provider.card](#op-provider-card) |
+| 03 需求、搜索、收藏和草稿 | 16 | [demand.list](#op-demand-list)、[demand.detail](#op-demand-detail)、[demand.mine](#op-demand-mine)、[demand.getEdit](#op-demand-getedit)、[demand.publish](#op-demand-publish)、[demand.update](#op-demand-update)、[demand.close](#op-demand-close)、[demand.reopen](#op-demand-reopen)、[draft.list](#op-draft-list)、[draft.get](#op-draft-get)、[draft.create](#op-draft-create)、[draft.update](#op-draft-update)、[draft.delete](#op-draft-delete)、[favorite.list](#op-favorite-list)、[favorite.add](#op-favorite-add)、[favorite.remove](#op-favorite-remove) |
+| 04 申请、选人和闲置交易 | 17 | [commission.preview](#op-commission-preview)、[application.submit](#op-application-submit)、[application.update](#op-application-update)、[application.acceptTime](#op-application-accepttime)、[application.ackPolicy](#op-application-ackpolicy)、[application.withdraw](#op-application-withdraw)、[application.list](#op-application-list)、[application.mine](#op-application-mine)、[trade.selectApplicant](#op-trade-selectapplicant)、[contact.request](#op-contact-request)、[contact.list](#op-contact-list)、[contact.decide](#op-contact-decide)、[idle.proposeTime](#op-idle-proposetime)、[idle.offer](#op-idle-offer)、[idle.get](#op-idle-get)、[idle.confirmTrade](#op-idle-confirmtrade)、[idle.dismiss](#op-idle-dismiss) |
+| 05 订单、履约和异议 | 11 | [trade.list](#op-trade-list)、[trade.get](#op-trade-get)、[trade.getContact](#op-trade-getcontact)、[trade.proposeChange](#op-trade-proposechange)、[trade.proposeExtension](#op-trade-proposeextension)、[trade.requestCancel](#op-trade-requestcancel)、[trade.raiseObjection](#op-trade-raiseobjection)、[trade.objectionDetail](#op-trade-objectiondetail)、[trade.requestRelease](#op-trade-requestrelease)、[trade.decideChange](#op-trade-decidechange)、[trade.withdrawChange](#op-trade-withdrawchange) |
+| 06 费用、佣金和月账单 | 12 | [fee.get](#op-fee-get)、[fee.propose](#op-fee-propose)、[fee.history](#op-fee-history)、[fee.decide](#op-fee-decide)、[fee.withdraw](#op-fee-withdraw)、[commission.get](#op-commission-get)、[commission.requestAdjustment](#op-commission-requestadjustment)、[bill.list](#op-bill-list)、[bill.get](#op-bill-get)、[bill.dispute](#op-bill-dispute)、[bill.getDispute](#op-bill-getdispute)、[bill.paymentHistory](#op-bill-paymenthistory) |
+| 07 平台收款、查单和退款 | 9 | [payment.prepare](#op-payment-prepare)、[payment.start](#op-payment-start)、[payment.getStatus](#op-payment-getstatus)、[refund.preview](#op-refund-preview)、[refund.request](#op-refund-request)、[refund.get](#op-refund-get)、[channel.payment](#op-channel-payment)、[channel.refund](#op-channel-refund)、[payment.mine](#op-payment-mine) |
+| 08 评价、回应与汇总 | 6 | [rating.eligibility](#op-rating-eligibility)、[rating.submit](#op-rating-submit)、[rating.edit](#op-rating-edit)、[rating.reply](#op-rating-reply)、[rating.mine](#op-rating-mine)、[rating.publicList](#op-rating-publiclist) |
+| 09 商家入驻与内容 | 12 | [merchant.submit](#op-merchant-submit)、[merchant.getMine](#op-merchant-getmine)、[merchant.revise](#op-merchant-revise)、[membership.apply](#op-membership-apply)、[membership.get](#op-membership-get)、[post.create](#op-post-create)、[post.update](#op-post-update)、[post.withdraw](#op-post-withdraw)、[post.unpublish](#op-post-unpublish)、[post.list](#op-post-list)、[post.get](#op-post-get)、[post.mine](#op-post-mine) |
+| 10 活动、领券与核销 | 9 | [campaign.submit](#op-campaign-submit)、[campaign.revise](#op-campaign-revise)、[campaign.list](#op-campaign-list)、[campaign.stop](#op-campaign-stop)、[coupon.claim](#op-coupon-claim)、[coupon.mine](#op-coupon-mine)、[coupon.get](#op-coupon-get)、[coupon.previewRedemption](#op-coupon-previewredemption)、[coupon.redeem](#op-coupon-redeem) |
+| 11 广告、制作与档期 | 15 | [ad.prices](#op-ad-prices)、[ad.create](#op-ad-create)、[ad.get](#op-ad-get)、[ad.mine](#op-ad-mine)、[production.request](#op-production-request)、[production.deliver](#op-production-deliver)、[production.select](#op-production-select)、[production.feedback](#op-production-feedback)、[ad.submitCreative](#op-ad-submitcreative)、[ad.withdrawCreative](#op-ad-withdrawcreative)、[ad.availability](#op-ad-availability)、[ad.reserve](#op-ad-reserve)、[ad.live](#op-ad-live)、[ad.detail](#op-ad-detail)、[ad.stats](#op-ad-stats) |
+| 12 通知、举报与后台处置 | 18 | [notification.list](#op-notification-list)、[notification.read](#op-notification-read)、[case.report](#op-case-report)、[case.append](#op-case-append)、[case.get](#op-case-get)、[admin.queue](#op-admin-queue)、[admin.inspect](#op-admin-inspect)、[admin.review](#op-admin-review)、[admin.caseAction](#op-admin-caseaction)、[admin.restrict](#op-admin-restrict)、[admin.liftRestriction](#op-admin-liftrestriction)、[admin.setCommission](#op-admin-setcommission)、[admin.publishConfig](#op-admin-publishconfig)、[admin.saveCatalog](#op-admin-savecatalog)、[admin.audit](#op-admin-audit)、[case.mine](#op-case-mine)、[admin.getConfig](#op-admin-getconfig)、[admin.hideContent](#op-admin-hidecontent) |
+| 13 资金复核、运营故障与退款 | 7 | [admin.adjustCommission](#op-admin-adjustcommission)、[admin.resolveDispute](#op-admin-resolvedispute)、[admin.refundDecision](#op-admin-refunddecision)、[admin.recordGap](#op-admin-recordgap)、[admin.incident](#op-admin-incident)、[admin.recover](#op-admin-recover)、[admin.finance](#op-admin-finance) |
+| 14 AI 整理、次数与看板 | 6 | [ai.quota](#op-ai-quota)、[ai.purchase](#op-ai-purchase)、[ai.organize](#op-ai-organize)、[ai.adopt](#op-ai-adopt)、[stats.myErrands](#op-stats-myerrands)、[stats.dashboard](#op-stats-dashboard) |
+| 15 后台作业与接入适配 | 13 | [job.scanDue](#op-job-scandue)、[job.expireTrade](#op-job-expiretrade)、[job.formCommission](#op-job-formcommission)、[job.issueBill](#op-job-issuebill)、[job.checkDues](#op-job-checkdues)、[job.reconcile](#op-job-reconcile)、[job.sendRefund](#op-job-sendrefund)、[job.fulfillCharge](#op-job-fulfillcharge)、[job.dispatch](#op-job-dispatch)、[job.scheduleAd](#op-job-schedulead)、[job.checkMedia](#op-job-checkmedia)、[job.recordAdStats](#op-job-recordadstats)、[job.buildMetrics](#op-job-buildmetrics) |
+
+### 共用对象与嵌套参数
+
+以下结构均为 API 字段白名单。问号表示条件出现或可省略，未标注的字段在该对象存在时必填。业务对象中的 ID 均为字符串。
+
+#### 账号与通用对象
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-versionref"></a>**VersionRef** | `id:Id`、`version:Ver` | 同一目标的主键和所见版本。批量时每项独立核实。 |
+| <a id="dto-ref"></a>**Ref** | `type:Str`、`id:Id` | type 只能取数据库字典 引用 R01–R10 中该场景允许的集合，不能仅凭类型和编号授予访问权。 |
+| <a id="dto-community"></a>**Community** | `id:Id`、`version:Ver`、`name:Str`、`region:Str` | 启用的社区及上级地区。 |
+| <a id="dto-category"></a>**Category** | `id:Id`、`version:Ver`、`kind:Kind`、`label:Str`、`parentId?:Id` | 分类、任务类型和可选上级。 |
+| <a id="dto-addressdraft"></a>**AddressDraft** | `contact:Str`、`phone:Str`、`community:Str`、`detailAddress:Str`、`remark?:Str` | 联系人1–20，电话11位数字，community 为有效社区名称，详址1–200，备注0–100。社区重名时不能猜测匹配。 |
+| <a id="dto-address"></a>**Address** | `addressId:Id`、`version:Ver`、[`draft:AddressDraft`](#dto-addressdraft)、`updatedAt:Time` | 默认选择只以列表的 defaultAddressId 为准。 |
+| <a id="dto-slot"></a>**Slot** | `weekday:Int`、`startMinute:Int`、`endMinute:Int` | 周一至周日1–7，0≤开始＜结束≤1440。 |
+| <a id="dto-profileinput"></a>**ProfileInput** | `displayName:Str`、`introduction:Str`、`communityIds:Id[]`、`categoryIds?:Id[]`、`imageIds?:Id[]`、`licenseId?:Id`、`showWechat:Bool` | 名称1–30，介绍1–500，社区至少1个，公开图至多9张，执照一张且只供授权读取。 |
+| <a id="dto-profile"></a>**Profile** | `profileId:Id`、`version:Ver`、`kind:ServiceKind`、[`profile:ProfileInput`](#dto-profileinput)、[`slots:Slot[]`](#dto-slot)、`busy:Bool`、`licenseState:Str` | 资料所有者专用，候选卡另行裁剪。 |
+| <a id="dto-servicetime"></a>**ServiceTime** | `startDateTime:Local`、`endDateTime:Local` | 上海时间，开始早于结束，选人时开始仍在未来，初始到期距确认时刻至多720小时。 |
+
+#### 发布与申请
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-conditions"></a>**Conditions** | [`time?:ServiceTime`](#dto-servicetime)、`priceMode?:定价/面议`、`priceFen?:Fen`、`serviceFeeFen?:Fen`、`timeVersion:Ver`、`priceVersion:Ver` | 公开生效条件。闲置面议无价格值，跑腿服务费明确且为正。 |
+| <a id="dto-demandcard"></a>**DemandCard** | `demandId:Id`、`version:Ver`、`roundId:Id`、`roundVersion:Ver`、`revisionId:Id`、`kind:Kind`、`title:Str`、`communityId:Id`、`state:Str`、`coverId?:Id`、`listedAt?:Time`、[`terms:Conditions`](#dto-conditions) | version 为需求版，roundVersion 用于申请和选人。未上架的本人条目可无时间。 |
+| <a id="dto-demandform"></a>**DemandForm** | `kind:Kind`、`title:Str`、`description:Str`、`communityId:Id`、`categoryId?:Id`、`landmark?:Str`、`imageIds?:Id[]`、[`time?:ServiceTime`](#dto-servicetime)、`serviceFeeYuan?:Yuan`、`priceMode?:定价/面议`、`priceYuan?:Yuan` | 标题1–30，说明1–1000，地标0–50，公开图0–9。维修、跑腿及闲置需对应分类。服务类必填时间，跑腿必填正服务费。闲置必填价格模式，定价为正，面议不传价格。 |
+| <a id="dto-privateinput"></a>**PrivateInput** | [`serviceAddress?:AddressDraft`](#dto-addressdraft)、[`pickup?:AddressDraft`](#dto-addressdraft)、[`destination?:AddressDraft`](#dto-addressdraft)、`purchaseDetail?:Str`、`estimatedGoodsYuan?:Yuan`、`attachmentIds?:Id[]`、`otherDetails?:Str` | 仅必要私密资料，取送类按任务要求提供取件或送达点。代买商品估值不计佣。附件0–9，未核定权限前不开放。 |
+| <a id="dto-draftfields"></a>**DraftFields** | `title?:Str`、`description?:Str`、`communityId?:Id`、`categoryId?:Id`、`landmark?:Str`、`imageIds?:Id[]`、[`time?:ServiceTime`](#dto-servicetime)、`serviceFeeYuan?:Yuan`、`priceMode?:定价/面议`、`priceYuan?:Yuan`、`estimatedGoodsYuan?:Yuan`、`purchaseDetail?:Str` | 可缺字段。保存已有合法内容，重新提交时走完整发布校验。 |
+| <a id="dto-draftcard"></a>**DraftCard** | `draftId:Id`、`version:Ver`、`kind:Kind`、`usage:草稿/常用模板`、`title?:Str`、`updatedAt:Time` | 草稿可能没有标题。 |
+| <a id="dto-favorite"></a>**Favorite** | `favoriteId:Id`、`version:Ver`、[`target:Ref`](#dto-ref)、`title:Str`、`coverId?:Id`、`available:Bool` | 失效时不返回受限资源。 |
+| <a id="dto-applyinput"></a>**ApplyInput** | `note?:Str`、`estimateYuan?:Yuan`、`willingToAdvance?:Bool`、`advanceLimitYuan?:Yuan` | 说明至多300。维修或其它可给估计价。跑腿不得报价，必须明确垫付意愿，愿意则上限必须为正；不愿意时清空上限。 |
+| <a id="dto-applicant"></a>**Applicant** | `applicationId:Id`、`version:Ver`、`applicationRevisionId:Id`、`roundId:Id`、`demandId:Id`、`displayName:Str`、`profileRef:Id`、`state:Str`、`rankAt:Time`、`note?:Str`、`estimateFen?:Fen`、`willingToAdvance?:Bool`、`advanceLimitFen?:Fen/null`、`timeVersion:Ver`、`priceVersion:Ver`、`acknowledgedPolicyId?:Id` | 仅展示必要资料。profileRef 为可审核来源的受限展示引用。跑腿金额读取发布方已接受条件。 |
+| <a id="dto-contact"></a>**Contact** | `contactRequestId:Id`、`version:Ver`、`roundId:Id`、`state:Str`、`reapplyAt?:Time`、`maskedPhone?:Str`、`timeVersion?:Ver`、`dueAt?:Time`、`offerId?:Id` | 待确认也只显示打码信息。再申请起点由服务端决定。 |
+
+#### 履约和异议
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-tradecard"></a>**TradeCard** | `tradeId:Id`、`version:Ver`、`roundId:Id`、`kind:Kind`、`side:发布方/相对方`、`state:Str`、`termsId:Id`、`dueAt:Time`、`endedAt?:Time` | 发布方在闲置中是卖家，相对方是买家；服务中分别为客户和接单人。 |
+| <a id="dto-terms"></a>**Terms** | `termsId:Id`、`revision:Ver`、`content:Str`、`startAt?:Time`、`dueAt:Time`、`serviceFeeFen?:Fen`、`saleFen?:Fen`、`advanceAllowed?:Bool`、`advanceLimitFen?:Fen` | 双方有效约定。联系及地址走专用授权接口。 |
+| <a id="dto-changeinput"></a>**ChangeInput** | `content?:Str`、`serviceFeeYuan?:Yuan`、`saleYuan?:Yuan`、`advanceLimitYuan?:Yuan`、[`serviceAddress?:AddressDraft`](#dto-addressdraft)、[`pickup?:AddressDraft`](#dto-addressdraft)、[`destination?:AddressDraft`](#dto-addressdraft) | 至少一项且须为业务允许的变更。新期限走专用延期接口，费用明细用费用方案。 |
+| <a id="dto-change"></a>**Change** | `changeId:Id`、`version:Ver`、`kind:Str`、`state:Str`、`baseTermsId:Id`、[`proposal?:ChangeInput`](#dto-changeinput)、`dueAt?:Time`、`reason?:Str`、`linkedFeeVersionId?:Id`、`objectionId?:Id`、`decisionAllowed:Bool` | 返回拟议内容供另一方核对。金额按原十进制字符串回显，私密细节按有效授权裁剪。 |
+| <a id="dto-objection"></a>**Objection** | `objectionId:Id`、`version:Ver`、`kind:交付/费用`、`state:Str`、`receivedAt:Time`、`lastNoteSeq:Int` | 序号用于核对解除涵盖范围。 |
+| <a id="dto-objectionnote"></a>**ObjectionNote** | `seq:Int`、`body:Str`、`proofIds:Id[]`、`receivedAt:Time`、`byMe:Bool` | 不提供原始凭据地址。 |
+
+#### 费用与收款
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-feelineinput"></a>**FeeLineInput** | `name:Str`、`kind:服务费/实际支出`、`amountYuan:Yuan`、`note?:Str`、`proofIds?:Id[]` | 项目名1–30，金额明确可为0，备注至多300。仅实际支出可有0–3张凭据。 |
+| <a id="dto-feeline"></a>**FeeLine** | `lineNo:Int`、`name:Str`、`kind:服务费/实际支出`、`amountFen:Fen`、`note?:Str`、`proofIds?:Id[]` | 凭据引用只在仍可读取时出现。 |
+| <a id="dto-feeplan"></a>**FeePlan** | `feeVersionId:Id`、`version:Ver`、`stageId:Id`、`revision:Ver`、`name:Str`、`state:Str`、[`items:FeeLine[]`](#dto-feeline)、`willingToAdvance:Bool`、`advanceLimitFen?:Fen`、`serviceFen:Fen`、`expenseFen:Fen`、`expiresAt?:Time` | 阶段方案及该版本合计，version 是操作前提，revision 是阶段内版号。 |
+| <a id="dto-stage"></a>**Stage** | `stageId:Id`、`stageNo:Int`、`name:Str`、[`active?:FeePlan`](#dto-feeplan) | 允许同名阶段，未生效时无 active。 |
+| <a id="dto-feesummary"></a>**FeeSummary** | `state:Str`、`serviceFen?:Fen`、`expenseFen?:Fen`、`saleFen?:Fen`、`firstEffectiveAt?:Time`、`supplementUntil?:Time` | 仅适用首次补费才有截止。未知费用保留为空。 |
+| <a id="dto-adjustment"></a>**Adjustment** | `adjustmentId:Id`、`seq:Int`、`oldFen:Fen`、`newFen:Fen`、`deltaFen:SignedFen`、`state:Str`、`month?:Month` | 当次旧值到新值的差额，拒绝记录不进入后续账单。 |
+| <a id="dto-bill"></a>**Bill** | `billId:Id`、`version:Ver`、`month:Month`、`grossFen:SignedFen`、`dueFen:Fen`、`paidFen:Fen`、`creditUsedFen:Fen`、`pausedFen:Fen`、`outstandingFen:Fen`、`payableFen:Fen`、`state:Str`、`issuedAt:Time`、`dueAt?:Time` | grossFen 含调整。outstandingFen 为未清含暂缓，payableFen 为当前可缴，paidFen 仅本账单已抵付的实际款。 |
+| <a id="dto-due"></a>**Due** | `dueId:Id`、`version:Ver`、`originalFen:Fen`、`appliedFen:Fen`、`creditFen:Fen`、`remainingFen:Fen`、`dueAt:Time`、`state:Str` | 仅叶子应缴段参与分配。未清＝原额减已分配和核准抵扣。 |
+| <a id="dto-billline"></a>**BillLine** | `itemId:Id`、`lineNo:Int`、[`source:Ref`](#dto-ref)、`amountFen:SignedFen`、[`dues:Due[]`](#dto-due) | 来源为主计佣或获准更正，负差额没有正应缴段。 |
+| <a id="dto-credit"></a>**Credit** | `creditId:Id`、`amountFen:Fen`、`usedFen:Fen`、`state:Str` | 核准抵扣仅限本人，不是可提现余额。 |
+| <a id="dto-allocation"></a>**Allocation** | `allocationId:Id`、[`source:Ref`](#dto-ref)、`dueId:Id`、`amountFen:Fen`、`appliedAt:Time` | 资金来源仅为已核实付款或核准抵扣。 |
+| <a id="dto-receipt"></a>**Receipt** | `paymentId:Id`、`version:Ver`、`receivedFen:Fen`、`appliedFen:Fen`、`overpaidFen:Fen`、`refundedFen:Fen`、`refundPendingFen:Fen`、`paidAt:Time`、`verifiedAt:Time` | 一条对应一笔已核实付款，不暴露商户内部凭据。 |
+| <a id="dto-channelevent"></a>**ChannelEvent** | `channel:Str`、`merchantRef:Str`、`eventRef:Str`、`currency:Str`、`amountFen:Fen`、`result:成功/失败/处理中/未知`、`occurredAt:Time` | 由可信适配器核实后构造。付款指实收金额，退款指本次退款额，币种须与原单CNY一致。 |
+
+#### 评价与商家
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-ratinginput"></a>**RatingInput** | `attitude:Int`、`efficiency:Int`、`communication:Int`、`body?:Str`、`imageIds?:Id[]` | 三项各1–5整数。文字有则1–300，图片至多3张。完整修改时无文字且无图片表示清空图文。 |
+| <a id="dto-myrating"></a>**MyRating** | `ratingId:Id`、`version:Ver`、`kind:Kind`、`role:Role`、`attitude:Int`、`efficiency:Int`、`communication:Int`、`reviewState:Str`、`editCount:Int`、`editUntil:Time`、`replyState?:Str`、`reason?:Str` | 仅作者可见本人的拒绝说明，接收方看自己的回应审核进度。 |
+| <a id="dto-scoresummary"></a>**ScoreSummary** | `count:Int`、`attitudeTotal:Int`、`efficiencyTotal:Int`、`communicationTotal:Int`、`sourceVersion:Ver`、`cutoffAt:Time` | 汇总只计合法最新数值，无样本显示无数据。 |
+| <a id="dto-publicrating"></a>**PublicRating** | `ratingId:Id`、`attitude:Int`、`efficiency:Int`、`communication:Int`、`body?:Str`、`imageIds?:Id[]`、`reply?:Str`、`firstSubmittedAt:Time` | 公开内容和回应各取自己通过审核的版本。 |
+| <a id="dto-merchantinput"></a>**MerchantInput** | `subjectType:Str`、`subjectProofRef:Str`、`name:Str`、`category:Str`、`area:Str`、`phone?:Str`、`address?:Str`、`hours?:Str`、`consentFields:Str[]`、`proofIds?:Id[]` | 主体凭据仅供核验。经营名称、类别、区域必填，公开哪些字段须明确同意。 |
+| <a id="dto-merchantstatus"></a>**MerchantStatus** | `merchantId:Id`、`version:Ver`、`state:Str`、`profileId?:Id`、`profileVersion?:Ver`、`profileState?:Str`、`reason?:Str`、`membershipId?:Id`、`payUntil?:Time`、`startAt?:Time`、`endAt?:Time` | 主体、档案和权益独立。尚无生效期时起止字段缺省。 |
+| <a id="dto-publicmerchant"></a>**PublicMerchant** | `merchantId:Id`、`name:Str`、`category:Str`、`area:Str`、`hours?:Str`、`phone?:Str`、`address?:Str` | 电话或地址仅在对应字段授权且当前场景允许时返回。 |
+| <a id="dto-postinput"></a>**PostInput** | `title?:Str`、`body?:Str`、`imageIds?:Id[]` | 允许不完整草稿，提交必须满足F22，图片按数组顺序展示。 |
+| <a id="dto-postcard"></a>**PostCard** | `postId:Id`、`title:Str`、`coverId:Id`、`merchantId:Id`、`name:Str`、`publishedAt:Time` | 仅当前公开版。 |
+| <a id="dto-postmanage"></a>**PostManage** | `postId:Id`、`version:Ver`、`state:Str`、`publicVersionId?:Id`、`pendingVersionId?:Id`、[`content:PostInput`](#dto-postinput)、`reason?:Str` | 取当前可编辑版本，不改变正在公开的版本。 |
+
+#### 活动与广告
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-campaigninput"></a>**CampaignInput** | `title:Str`、`thresholdYuan:Yuan`、`discountYuan:Yuan`、`quantity:Int`、`usage:Str`、`startAt:Time`、`endAt:Time` | 门槛和优惠额均为正，数量为正整数，结束晚于开始。具体活动适用范围按获准规则执行。 |
+| <a id="dto-campaign"></a>**Campaign** | `campaignId:Id`、`version:Ver`、`campaignVersionId:Id`、[`terms:CampaignInput`](#dto-campaigninput)、`state:Str`、`claimable:Bool`、`remaining:Int` | 条款金额按原元字符串回显，剩余量只作展示，实际领取事务重验。 |
+| <a id="dto-coupon"></a>**Coupon** | `couponId:Id`、`version:Ver`、`merchantId:Id`、`title:Str`、`thresholdFen:Fen`、`discountFen:Fen`、`usage:Str`、`startAt:Time`、`endAt:Time`、`state:Str` | 对应领券时已批准的活动版本。 |
+| <a id="dto-rate"></a>**Rate** | `slot:SlotName`、`days:Int`、`priceFen:Fen` | 三位置各有连续7、14、30天档，使用已核准的价格配置。 |
+| <a id="dto-reservation"></a>**Reservation** | `reservationId:Id`、`version:Ver`、`slot:SlotName`、`startAt:Time`、`endAt:Time`、`holdUntil:Time`、`state:Str`、`priceFen:Fen`、`orderId?:Id`、`actualStartAt?:Time`、`actualEndAt?:Time` | 保留期和实际展示期分开。 |
+| <a id="dto-production"></a>**Production** | `jobId:Id`、`version:Ver`、`state:Str`、`designIds:Id[]`、`selectedId?:Id`、`revisionCount:Int`、`priceFen:Fen`、`orderId?:Id` | 最多一次集中反馈，候选稿仅所属商家和获准经办人能读。 |
+| <a id="dto-adcard"></a>**AdCard** | `adId:Id`、`version:Ver`、`state:Str`、`desiredSlot:SlotName`、`desiredStart:Time`、`durationDays:Int` | 期望档期不代表已经占用。 |
+| <a id="dto-brief"></a>**Brief** | `theme:优惠促销/主打服务/门店展示`、`businessName:Str`、`highlights:Str`、[`destination:Ref`](#dto-ref)、`title?:Str`、`offerUntil?:Time`、`photoIds?:Id[]` | 真实经营资料和获准的内部跳转目标，照片须可用于制作。 |
+| <a id="dto-creativeinput"></a>**CreativeInput** | `heroId:Id`、`title:Str`、`businessName:Str`、`description:Str`、`area:Str`、`hours?:Str`、`extraIds?:Id[]`、`publicPhone?:Str`、`publicAddress?:Str`、`phoneConsent?:Bool`、`addressConsent?:Bool` | 提交电话或详细地址须逐项明确授权。对外响应仅含获准展示字段，省略授权操作参数。 |
+| <a id="dto-banner"></a>**Banner** | `slot:SlotName`、`kind:广告/招商/公益`、`imageId:Id`、`reservationId?:Id`、`action:广告详情/合作说明/无` | 商家投放才有保留编号，公益不跳转。 |
+| <a id="dto-adday"></a>**AdDay** | `day:Day`、`state:Str`、`impressions?:Int`、`clicks?:Int`、`cutoffAt:Time` | 未采集不补零，汇总比率为总有效点击除以总有效曝光。 |
+
+#### 运营、AI 与统计
+
+| 对象 | 字段与类型 | 约束及含义 |
+| --- | --- | --- |
+| <a id="dto-notice"></a>**Notice** | `noticeId:Id`、`version:Ver`、`summary:Str`、`template:Str`、[`target?:Ref`](#dto-ref)、`generatedAt:Time`、`readAt?:Time` | target 只作导航线索。 |
+| <a id="dto-caseaction"></a>**CaseAction** | `id:Id`、`action:Str`、`body:Str`、`createdAt:Time` | 按调用者裁剪处置内容。 |
+| <a id="dto-task"></a>**Task** | [`target:Ref`](#dto-ref)、`version:Ver`、`state:Str`、`submittedAt:Time`、`dueAt?:Time` | target 指向待审候选版本或原案件，不能以主对象旧版替代。 |
+| <a id="dto-reviewcontent"></a>**ReviewContent** | `title?:Str`、`body?:Str`、[`form?:DemandForm`](#dto-demandform)、[`post?:PostInput`](#dto-postinput)、[`merchant?:PublicMerchant`](#dto-publicmerchant)、[`activity?:CampaignInput`](#dto-campaigninput)、[`creative?:CreativeInput`](#dto-creativeinput)、`reason?:Str` | 仅返回对应类型的一组材料。案件详情另走 case.get，评价数值不作为图文准入条件。 |
+| <a id="dto-config"></a>**Config** | `enabled:Bool`、`label:Str`、[`rates?:Rate[]`](#dto-rate)、`templateId?:Str` | 广告档位配置传 rates，消息模板传 templateId，其他配置须先定义契约。 |
+| <a id="dto-cataloginput"></a>**CatalogInput** | `code:Str`、`name:Str`、`sortNo:Int`、`state:启用/停用`、`region?:Str`、`kind?:Kind`、`parentId?:Id` | 社区必填 region，分类必填 kind，分类名称映射 label。 |
+| <a id="dto-audit"></a>**Audit** | `id:Id`、[`target:Ref`](#dto-ref)、`actorKind:Str`、`actorId?:Id`、`requestId:Str`、`operation:Str`、`beforeState?:Str`、`afterState?:Str`、`result:Str`、`createdAt:Time` | 只给获授权的后台账号返回必要操作痕迹。 |
+| <a id="dto-quota"></a>**Quota** | `quotaId:Id`、`kind:月赠/购买`、`remaining:Int`、`expiresAt:Time` | 不返回去重身份和其它账号购买记录。 |
+| <a id="dto-candidate"></a>**Candidate** | `title?:Str`、`description?:Str`、`categoryId?:Id`、`communityId?:Id`、`landmark?:Str`、`priceMode?:定价/面议`、`priceYuan?:Yuan`、`serviceFeeYuan?:Yuan`、`estimatedGoodsYuan?:Yuan`、[`time?:ServiceTime`](#dto-servicetime) | 仅本次文字明确给出且校验通过的非私密候选字段，缺失或不确定单列。 |
+| <a id="dto-metric"></a>**Metric** | `metric:Str`、`unit:Str`、`state:可用/未知/未采集/无样本`、`value?:Int`、`numerator?:Int`、`denominator?:Int` | 比率给原分子分母。分母为0不出比率，金额按分。 |
+| <a id="dto-charge"></a>**Charge** | `orderId:Id`、`version:Ver`、[`target:Ref`](#dto-ref)、`state:Str`、`requestedFen:Fen`、`createdAt:Time`、`refundIds:Id[]` | 按来源用途筛选，退款逐笔按编号查询。 |
+| <a id="dto-publiccreative"></a>**PublicCreative** | `heroId:Id`、`title:Str`、`businessName:Str`、`description:Str`、`area:Str`、`hours?:Str`、`extraIds?:Id[]`、`publicPhone?:Str`、`publicAddress?:Str` | 只展示逐项得到授权的经营信息，不回传授权操作参数和草稿。 |
+
+### 01 登录、账号与操作结果
+
+V05 · SP08、SP09。身份认证、资料填写和发布资格分别完成。后台身份由受信会话提供，前端无法指定管理权限。
+
+<a id="op-session-open"></a>
+
+#### 01.01 建立会话 · `session.open`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/session/open` 或 `POST /admin/v1/session/open` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `session` |
+| 权限 | 微信用户或运营登录入口 |
+| 请求 payload | `realm:微信/后台`、`credentialRef?:Str` |
+| 成功返回 value | `accountId:Id`、`version:Ver`、`nickname?:Str`、`profileReady:Bool`、`eligible:Bool`、`permissions:Str[]` |
+| 业务处理 | 微信从云端可信调用上下文取主体，后台使用已验证的登录凭据引用。按域和主体定位账号，只有后台已授予的权限可返回。会话由平台承载。 返回账号版本。 |
+| 异常示例 | `IDENTITY_UNVERIFIED` |
+| 主要数据表 | [accounts](#t-accounts)、[identityChecks](#t-identitychecks)、[adminAccess](#t-adminaccess) |
+
+<a id="op-session-me"></a>
+
+#### 01.02 查询本人 · `session.me`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/session/me` 或 `POST /admin/v1/session/me` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 登录本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `accountId:Id`、`version:Ver`、`nickname?:Str`、`avatarId?:Id`、`maskedPhone?:Str`、`wechatHandle?:Str`、`identityState:Str`、`ageEligible?:Bool`、`restrictions:Str[]`、`permissions:Str[]` |
+| 业务处理 | 只返回本人当前可见资料、已核实资格和生效限制，不返回证件或自然人标识。 |
+| 异常示例 | `SESSION_EXPIRED` |
+| 主要数据表 | [accounts](#t-accounts)、[identityChecks](#t-identitychecks)、[restrictions](#t-restrictions)、[adminAccess](#t-adminaccess) |
+
+<a id="op-session-close"></a>
+
+#### 01.03 退出登录 · `session.close`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/session/close` 或 `POST /admin/v1/session/close` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `session` |
+| 权限 | 当前会话本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `closed:Bool` |
+| 业务处理 | 关闭当前会话并清理客户端会话状态。平台撤销方式随登录适配确定，不能一并注销账号。 |
+| 异常示例 | `SESSION_CLOSE_PENDING` |
+| 主要数据表 | [accounts](#t-accounts)、[adminAccess](#t-adminaccess) |
+
+<a id="op-account-update"></a>
+
+#### 01.04 更新公开资料 · `account.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/account/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `accountId` |
+| 权限 | 账号本人 |
+| 请求 payload | `nickname:Str`、`avatarId?:Id`、`wechatHandle?:Str` |
+| 成功返回 value | `accountId:Id`、`version:Ver`、`contactVersion:Ver` |
+| 业务处理 | 昵称1–20，微信号可空或1–50，头像须属本人并可用。全量替换可选项，联系方式变更更新权限及必要通知。 |
+| 异常示例 | `AVATAR_UNAVAILABLE` |
+| 主要数据表 | [accounts](#t-accounts)、[files](#t-files)、[contactGrants](#t-contactgrants)、[contactRequests](#t-contactrequests)、[outbox](#t-outbox) |
+
+<a id="op-account-bindphone"></a>
+
+#### 01.05 验证并更换手机 · `account.bindPhone`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/account/bindPhone` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `accountId` |
+| 权限 | 本人明确授权 |
+| 请求 payload | `phoneCode:Str` |
+| 成功返回 value | `maskedPhone:Str`、`verifiedAt:Time`、`version:Ver`、`contactVersion:Ver` |
+| 业务处理 | 只凭平台换取的已核实手机号更新。过期的一般联系授权撤回，履约中合法双方按现行规则获取新号并收到通知。 |
+| 异常示例 | `PHONE_PROOF_INVALID` |
+| 主要数据表 | [accounts](#t-accounts)、[contactGrants](#t-contactgrants)、[contactRequests](#t-contactrequests)、[outbox](#t-outbox) |
+
+<a id="op-identity-verify"></a>
+
+#### 01.06 资格核验 · `identity.verify`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/identity/verify` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `accountId` |
+| 权限 | 本人，身份能力获准后 |
+| 请求 payload | `proofToken:Str`、`consentVersion:Str` |
+| 成功返回 value | `checkId:Id`、`state:Str`、`ageEligible?:Bool`、`eligible:Bool`、`version:Ver` |
+| 业务处理 | 建议使用供应商一次性凭据引用。核实二要素及满16岁资格，按受保护标识去重。结果未知不得放行。原始证件、姓名和凭据不进入摘要、日志或回放结果。 |
+| 异常示例 | `VERIFICATION_PENDING` |
+| 主要数据表 | [accounts](#t-accounts)、[identityChecks](#t-identitychecks)、[personKeys](#t-personkeys) |
+
+<a id="op-account-requestclosure"></a>
+
+#### 01.07 申请注销 · `account.requestClosure`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/account/requestClosure` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `accountId` |
+| 权限 | 本人二次确认 |
+| 请求 payload | `confirmed:Bool` |
+| 成功返回 value | `caseId:Id`、`state:Str`、`outstandingFen:Fen`、`creditFen:Fen`、`version:Ver` |
+| 业务处理 | 受理后核查在履约交易和未结资金，有抵扣时人工核对。申请成功仅表示已受理，不直接清空账户。 |
+| 异常示例 | `CONFIRMATION_REQUIRED` |
+| 主要数据表 | [accounts](#t-accounts)、[cases](#t-cases)、[trades](#t-trades)、[dues](#t-dues)、[credits](#t-credits) |
+
+<a id="op-operation-getresult"></a>
+
+#### 01.08 原操作结果查询 · `operation.getResult`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/operation/getResult` 或 `POST /admin/v1/operation/getResult` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `原objectId` |
+| 权限 | 原操作发起账号及原归属。运营调用须重验来源对象及权限 |
+| 请求 payload | `module:Str`、`originalOperation:Str`、`originalOperationKey:Str` |
+| 成功返回 value | `original:Result` |
+| 业务处理 | 按原对象、原范围、操作、键查结果，复核原对象权限和结果可见性。尚无可靠记录时外层返回unknown。原结果中的requestId保持原值，查询本身用新请求号。 |
+| 异常示例 | `RESULT_NOT_VISIBLE` |
+| 主要数据表 | [commandResults](#t-commandresults) |
+
+<a id="op-catalog-list"></a>
+
+#### 01.09 可用地区和类别 · `catalog.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/catalog/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `catalog` |
+| 权限 | 公开 |
+| 请求 payload | `kind?:Kind`、`parentId?:Id` |
+| 成功返回 value | [`communities:Community[]`](#dto-community)、[`categories:Category[]`](#dto-category) |
+| 业务处理 | 仅返回已启用项目，按配置排序。parentId仅筛类别，不改变可用社区。 |
+| 异常示例 | `CATEGORY_INVALID` |
+| 主要数据表 | [communities](#t-communities)、[categories](#t-categories) |
+
+### 02 地址、接单资料与文件
+
+V09、V10 · SP10、SP14。地址簿写操作沿用现有 F09 专用解析器，operation 分别为 create、update 和 delete。
+
+<a id="op-addressbook-list"></a>
+
+#### 02.01 本人地址列表 · `addressBook.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/addressBook/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:Address[]`](#dto-address)、`defaultAddressId:Id/null`、`nextCursor?:Str` |
+| 业务处理 | 按更新时间倒序返回本人地址。空指针表示无默认，首条不自动当默认。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [addresses](#t-addresses)、[addressBooks](#t-addressbooks) |
+
+<a id="op-addressbook-create"></a>
+
+#### 02.02 新增地址 · `addressBook.create`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/addressBook/create` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | [`draft:AddressDraft`](#dto-addressdraft)、`makeDefault:Bool` |
+| 成功返回 value | `addressId:Id`、`version:Ver`、`defaultAddressId:Id/null` |
+| 业务处理 | 核对社区，生成新地址ID，按默认意图更新指针。同事务写入原命令结果。 |
+| 异常示例 | `COMMUNITY_DISABLED` |
+| 主要数据表 | [addresses](#t-addresses)、[addressBooks](#t-addressbooks)、[communities](#t-communities)、[commandResults](#t-commandresults) |
+
+<a id="op-addressbook-update"></a>
+
+#### 02.03 修改地址 · `addressBook.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/addressBook/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `addressId` |
+| 权限 | 地址所有者 |
+| 请求 payload | `addressId:Id`、[`draft:AddressDraft`](#dto-addressdraft)、`makeDefault:Bool` |
+| 成功返回 value | `addressId:Id`、`version:Ver`、`defaultAddressId:Id/null` |
+| 业务处理 | 两处地址ID须一致。先查同键结果，再比较新操作版本。取消默认仅在该地址正是默认时清空。历史任务保留旧快照。 |
+| 异常示例 | `ADDRESS_VERSION_STALE` |
+| 主要数据表 | [addresses](#t-addresses)、[addressBooks](#t-addressbooks)、[communities](#t-communities)、[commandResults](#t-commandresults) |
+
+<a id="op-addressbook-delete"></a>
+
+#### 02.04 删除地址 · `addressBook.delete`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/addressBook/delete` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `addressId` |
+| 权限 | 地址所有者 |
+| 请求 payload | `addressId:Id` |
+| 成功返回 value | `addressId:Id`、`deleted:Bool`、`defaultAddressId:Id/null` |
+| 业务处理 | 删除当前默认时同事务清空指针。只重放本人的原删除结果，不重建旧地址。 |
+| 异常示例 | `ADDRESS_NOT_FOUND` |
+| 主要数据表 | [addresses](#t-addresses)、[addressBooks](#t-addressbooks)、[commandResults](#t-commandresults) |
+
+<a id="op-provider-listmine"></a>
+
+#### 02.05 本人接单资料 · `provider.listMine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/listMine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`items:Profile[]`](#dto-profile) |
+| 业务处理 | 按维修、跑腿、其它返回本人资料，执照只给受控文件引用。没有面向访客的人员列表。 |
+| 异常示例 | `PROFILE_UNAVAILABLE` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles)、[accounts](#t-accounts)、[files](#t-files) |
+
+<a id="op-provider-create"></a>
+
+#### 02.06 新建接单资料 · `provider.create`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/create` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 有对应资格的本人 |
+| 请求 payload | `kind:ServiceKind`、[`profile:ProfileInput`](#dto-profileinput) |
+| 成功返回 value | `profileId:Id`、`version:Ver`、`busy:Bool` |
+| 业务处理 | 同账号同业务唯一，复用已验证手机号，至少一个有效社区。执照选填，忙碌默认否。 |
+| 异常示例 | `PROFILE_EXISTS` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles)、[accounts](#t-accounts)、[communities](#t-communities)、[categories](#t-categories)、[files](#t-files) |
+
+<a id="op-provider-update"></a>
+
+#### 02.07 修改接单资料 · `provider.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `profileId` |
+| 权限 | 资料所有者 |
+| 请求 payload | [`profile:ProfileInput`](#dto-profileinput) |
+| 成功返回 value | `profileId:Id`、`version:Ver`、`licenseState:Str` |
+| 业务处理 | 检查归属、地区、展示图和执照。更换执照撤下旧核查标识，不改变已成立交易。 |
+| 异常示例 | `PROFILE_AREA_INVALID` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles)、[communities](#t-communities)、[categories](#t-categories)、[files](#t-files) |
+
+<a id="op-provider-setbusy"></a>
+
+#### 02.08 切换忙碌 · `provider.setBusy`
+
+**当前范围。** 保留历史候选。对应时段或忙碌操作入口按第 0 节处理。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/setBusy` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `profileId` |
+| 权限 | 资料所有者 |
+| 请求 payload | `busy:Bool` |
+| 成功返回 value | `busy:Bool`、`version:Ver` |
+| 业务处理 | 仅改变本业务提示，不能取消交易或限制申请数量。 |
+| 异常示例 | `PROFILE_INACTIVE` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles) |
+
+<a id="op-provider-setschedule"></a>
+
+#### 02.09 批量设置时段 · `provider.setSchedule`
+
+**当前范围。** 保留历史候选。对应时段或忙碌操作入口按第 0 节处理。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/setSchedule` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 所选资料均属本人 |
+| 请求 payload | [`profiles:VersionRef[]`](#dto-versionref)、[`slots:Slot[]`](#dto-slot) |
+| 成功返回 value | [`updated:VersionRef[]`](#dto-versionref)、[`slots:Slot[]`](#dto-slot) |
+| 业务处理 | 先比对每份版本和权限，再按星期合并重叠时段并覆盖明确选择的资料。空数组清空时段。 |
+| 异常示例 | `PROFILE_VERSION_STALE` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles) |
+
+<a id="op-file-prepare"></a>
+
+#### 02.10 申请上传 · `file.prepare`
+
+**当前范围。** F04 首发暂缓附件上传和下载。其他文件用途按对应功能、授权和验收条款核对。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/file/prepare` 或 `POST /admin/v1/file/prepare` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 具备对应用途的登录用户。运营调用须重验来源对象及权限 |
+| 请求 payload | `purpose:Str`、`mime:Str`、`sizeBytes:Int`、[`target?:Ref`](#dto-ref) |
+| 成功返回 value | `fileId:Id`、`version:Ver`、`uploadTicket:Str`、`expiresAt:Time` |
+| 业务处理 | 按用途核实目标和格式，分配私有上传位置。未确定可见规则的跑腿附件保持关闭。票据过期须重新授权。 |
+| 异常示例 | `FILE_TYPE_DENIED` |
+| 主要数据表 | [files](#t-files) |
+
+<a id="op-file-complete"></a>
+
+#### 02.11 确认文件上传 · `file.complete`
+
+**当前范围。** F04 首发暂缓附件上传和下载。其他文件用途按对应功能、授权和验收条款核对。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/file/complete` 或 `POST /admin/v1/file/complete` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `fileId` |
+| 权限 | 上传人。运营调用须重验来源对象及权限 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `fileId:Id`、`version:Ver`、`state:Str`、`safetyState:Str` |
+| 业务处理 | 读取存储端实际文件信息，检查大小与用途，创建检测任务。成功只表示上传确认。 |
+| 异常示例 | `FILE_NOT_READY` |
+| 主要数据表 | [files](#t-files)、[outbox](#t-outbox) |
+
+<a id="op-file-getaccess"></a>
+
+#### 02.12 获取文件访问权 · `file.getAccess`
+
+**当前范围。** F04 首发暂缓附件上传和下载。其他文件用途按对应功能、授权和验收条款核对。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/file/getAccess` 或 `POST /admin/v1/file/getAccess` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `fileId` |
+| 权限 | 公开已发布资源或当前授权读者。运营调用须重验来源对象及权限 |
+| 请求 payload | [`target:Ref`](#dto-ref)、`purpose:Str` |
+| 成功返回 value | `accessTicket:Str`、`expiresAt:Time` |
+| 业务处理 | 核对文件在目标有效版本中的用途和读者。结束后旧费用凭据不可再取。仅签发短期访问能力。 |
+| 异常示例 | `FILE_ACCESS_DENIED` |
+| 主要数据表 | [files](#t-files)、[contactGrants](#t-contactgrants)、[feeVersions](#t-feeversions)、[trades](#t-trades) |
+
+<a id="op-provider-card"></a>
+
+#### 02.13 查看候选资料 · `provider.card`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/provider/card` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `applicationId` |
+| 权限 | 该需求发布者或申请人本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `profileRef:Id`、`displayName:Str`、`introduction:Str`、`busy:Bool`、`imageIds:Id[]`、`licenseState:Str`、[`slots?:Slot[]`](#dto-slot) |
+| 业务处理 | 核实申请与轮次的归属，按许可返回时段。禁止返回执照原图、完整联系方式或独立人员目录。 |
+| 异常示例 | `APPLICANT_NOT_VISIBLE` |
+| 主要数据表 | [providerProfiles](#t-providerprofiles)、[applications](#t-applications)、[rounds](#t-rounds)、[demands](#t-demands) |
+
+### 03 需求、搜索、收藏和草稿
+
+V01、V02、V04、V06、V09 · SP15。公开接口只返回公开投影，私密地址由本人或交易授权入口另取。
+
+<a id="op-demand-list"></a>
+
+#### 03.01 搜索需求 · `demand.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `feed` |
+| 权限 | 公开 |
+| 请求 payload | `kinds?:Kind[]`、`keyword?:Str`、`communityId?:Id`、`cursor?:Str` |
+| 成功返回 value | [`items:DemandCard[]`](#dto-demandcard)、`nextCursor?:Str` |
+| 业务处理 | 分类间取或，再与社区和标题或公开说明关键词取交集。空分类等于全部。按上架时间倒序每页20条。 |
+| 异常示例 | `FILTER_INVALID` |
+| 主要数据表 | [demands](#t-demands)、[demandRevisions](#t-demandrevisions) |
+
+<a id="op-demand-detail"></a>
+
+#### 03.02 查看公开需求 · `demand.detail`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/detail` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `demandId` |
+| 权限 | 公开可见需求 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`card:DemandCard`](#dto-demandcard)、`description:Str`、`imageIds:Id[]`、`landmark?:Str`、`categoryId?:Id`、[`terms:Conditions`](#dto-conditions) |
+| 业务处理 | 仅返回当前可展示版本和公开约定，私密地址、候选和联系方式均排除。 |
+| 异常示例 | `DEMAND_NOT_VISIBLE` |
+| 主要数据表 | [demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[rounds](#t-rounds) |
+
+<a id="op-demand-mine"></a>
+
+#### 03.03 我的发布 · `demand.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 发布者本人 |
+| 请求 payload | `kind?:Kind`、`state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:DemandCard[]`](#dto-demandcard)、`nextCursor?:Str` |
+| 业务处理 | 包含本人历史、已关和待审项，最新待审内容单独通过编辑入口读取。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[demandRevisions](#t-demandrevisions) |
+
+<a id="op-demand-getedit"></a>
+
+#### 03.04 获取本人编辑数据 · `demand.getEdit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/getEdit` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `demandId` |
+| 权限 | 需求所有者 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `demandId:Id`、`version:Ver`、`revisionId:Id`、[`form:DemandForm`](#dto-demandform)、[`privateData?:PrivateInput`](#dto-privateinput)、`pendingRevisionId?:Id` |
+| 业务处理 | 按本人当前可编辑版还原，地址返回副本。进入履约后不从此接口重开私密访问。 |
+| 异常示例 | `DEMAND_EDIT_LOCKED` |
+| 主要数据表 | [demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[demandPrivate](#t-demandprivate) |
+
+<a id="op-demand-publish"></a>
+
+#### 03.05 发布需求 · `demand.publish`
+
+**首发取值。** F04 走首批计划中现有无附件发布路径。下表附件参数和对应图表用于后续附件能力评审。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/publish` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 已验证、可发布该类的本人 |
+| 请求 payload | [`form:DemandForm`](#dto-demandform)、[`privateData?:PrivateInput`](#dto-privateinput)、`draftId?:Id`、`adoptionId?:Id` |
+| 成功返回 value | `demandId:Id`、`version:Ver`、`revisionId:Id`、`roundId:Id`、`roundVersion:Ver`、`state:Str` |
+| 业务处理 | 按类别核对字段和时间，私密部分分存。生成首版和第一轮，通过审核才公开。仅关联本人最后有效AI采用。 |
+| 异常示例 | `DEMAND_FIELDS_INVALID` |
+| 主要数据表 | [demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[demandPrivate](#t-demandprivate)、[rounds](#t-rounds)、[drafts](#t-drafts)、[aiAdoptions](#t-aiadoptions) |
+
+<a id="op-demand-update"></a>
+
+#### 03.06 编辑需求 · `demand.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `demandId` |
+| 权限 | 未选人的发布者 |
+| 请求 payload | [`form:DemandForm`](#dto-demandform)、[`privateData?:PrivateInput`](#dto-privateinput) |
+| 成功返回 value | `revisionId:Id`、`version:Ver`、`state:Str`、`timeVersion:Ver`、`priceVersion:Ver` |
+| 业务处理 | 保留旧版。新版生效时按关键字段令旧申请失效并通知。跑腿时间变化保留原申请供重新接受，金额过期不能选。普通编辑不置顶。 |
+| 异常示例 | `DEMAND_ALREADY_ASSIGNED` |
+| 主要数据表 | [demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[demandPrivate](#t-demandprivate)、[rounds](#t-rounds)、[applications](#t-applications)、[outbox](#t-outbox) |
+
+<a id="op-demand-close"></a>
+
+#### 03.07 关闭需求 · `demand.close`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/close` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `demandId` |
+| 权限 | 未正式承接的发布者 |
+| 请求 payload | `roundId:Id`、`reason?:Str` |
+| 成功返回 value | `state:Str`、`closedAt:Time`、`version:Ver` |
+| 业务处理 | 检查当前轮次和选人结果。原因至多300仅对相关人可见，终止本轮有效申请并通知。 |
+| 异常示例 | `ROUND_ALREADY_TAKEN` |
+| 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[applications](#t-applications)、[outbox](#t-outbox) |
+
+<a id="op-demand-reopen"></a>
+
+#### 03.08 重新开放 · `demand.reopen`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/demand/reopen` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `demandId` |
+| 权限 | 允许重开的原发布者 |
+| 请求 payload | `previousRoundId:Id`、[`time?:ServiceTime`](#dto-servicetime) |
+| 成功返回 value | `roundId:Id`、`roundVersion:Ver`、`listedAt:Time`、`version:Ver` |
+| 业务处理 | 未选关闭、维修或其它取消、闲置取消按规则新开一轮。核实未来时间，保留首次发布时间，不继承旧申请和授权。已售再卖须发新帖。 |
+| 异常示例 | `REOPEN_NOT_ALLOWED` |
+| 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[trades](#t-trades)、[demandRevisions](#t-demandrevisions) |
+
+<a id="op-draft-list"></a>
+
+#### 03.09 本人草稿 · `draft.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/draft/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `usage?:草稿/常用模板`、`cursor?:Str` |
+| 成功返回 value | [`items:DraftCard[]`](#dto-draftcard)、`nextCursor?:Str` |
+| 业务处理 | 只返回本人主动保存的条目和更新时间。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [drafts](#t-drafts) |
+
+<a id="op-draft-get"></a>
+
+#### 03.10 读取草稿 · `draft.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/draft/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `draftId` |
+| 权限 | 草稿所有者 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`draft:DraftCard`](#dto-draftcard)、[`fields:DraftFields`](#dto-draftfields) |
+| 业务处理 | 复用时重新确认地址、时间和费用，不带出旧联系人、支付或AI调用。 |
+| 异常示例 | `DRAFT_NOT_FOUND` |
+| 主要数据表 | [drafts](#t-drafts) |
+
+<a id="op-draft-create"></a>
+
+#### 03.11 保存草稿 · `draft.create`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/draft/create` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `kind:Kind`、`usage:草稿/常用模板`、[`fields:DraftFields`](#dto-draftfields)、`sourceId?:Id` |
+| 成功返回 value | `draftId:Id`、`version:Ver` |
+| 业务处理 | 允许不完整字段。仅从本人有权来源复制，剔除旧授权、凭据和模型原文。 |
+| 异常示例 | `DRAFT_SOURCE_DENIED` |
+| 主要数据表 | [drafts](#t-drafts)、[demands](#t-demands) |
+
+<a id="op-draft-update"></a>
+
+#### 03.12 更新草稿 · `draft.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/draft/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `draftId` |
+| 权限 | 本人 |
+| 请求 payload | [`fields:DraftFields`](#dto-draftfields) |
+| 成功返回 value | `version:Ver`、`updatedAt:Time` |
+| 业务处理 | 只替换该草稿白名单内容，不发布、不调用AI。 |
+| 异常示例 | `DRAFT_VERSION_STALE` |
+| 主要数据表 | [drafts](#t-drafts) |
+
+<a id="op-draft-delete"></a>
+
+#### 03.13 删除草稿 · `draft.delete`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/draft/delete` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `draftId` |
+| 权限 | 本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `deleted:Bool` |
+| 业务处理 | 仅删除本人草稿，不改变原帖或既有交易。 |
+| 异常示例 | `DRAFT_NOT_FOUND` |
+| 主要数据表 | [drafts](#t-drafts) |
+
+<a id="op-favorite-list"></a>
+
+#### 03.14 我的收藏 · `favorite.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/favorite/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:Favorite[]`](#dto-favorite)、`nextCursor?:Str` |
+| 业务处理 | 原对象失效时展示可保留摘要并禁用入口。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [favorites](#t-favorites)、[demands](#t-demands)、[merchantPosts](#t-merchantposts) |
+
+<a id="op-favorite-add"></a>
+
+#### 03.15 收藏公开对象 · `favorite.add`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/favorite/add` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 登录本人 |
+| 请求 payload | [`target:Ref`](#dto-ref) |
+| 成功返回 value | `favoriteId:Id`、`version:Ver` |
+| 业务处理 | 限需求或商家主帖。按本人和目标去重，只复制公开卡片摘要。 |
+| 异常示例 | `FAVORITE_TARGET_HIDDEN` |
+| 主要数据表 | [favorites](#t-favorites)、[demands](#t-demands)、[merchantPosts](#t-merchantposts) |
+
+<a id="op-favorite-remove"></a>
+
+#### 03.16 取消收藏 · `favorite.remove`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/favorite/remove` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `favoriteId` |
+| 权限 | 收藏所有者 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `deleted:Bool` |
+| 业务处理 | 允许移除失效项，不删除原业务对象。 |
+| 异常示例 | `FAVORITE_NOT_FOUND` |
+| 主要数据表 | [favorites](#t-favorites) |
+
+### 04 申请、选人和闲置交易
+
+V03、V07、V08 · SP16–SP18。服务申请人是佣金承担方，闲置由卖家承担。涉及双方时按有效自然人核验，不能换账号自接、自买。
+
+<a id="op-commission-preview"></a>
+
+#### 04.01 查看佣金规则 · `commission.preview`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/commission/preview` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `roundId` |
+| 权限 | 申请者、发布者或获准买家 |
+| 请求 payload | `offerId?:Id` |
+| 成功返回 value | `available:Bool`、`policyId?:Id`、`rateBps?:Int`、`capFen?:Fen`、`estimatedFen?:Fen`、`monthly:Bool` |
+| 业务处理 | 取适用标准并按已知基数试算。暂无标准仍可发帖或申请，估价未知不填0。 标准缺失时同时返回available=false。 |
+| 异常示例 | `ROUND_NOT_OPEN` |
+| 主要数据表 | [rounds](#t-rounds)、[demandRevisions](#t-demandrevisions)、[commissionPolicies](#t-commissionpolicies)、[idleOffers](#t-idleoffers) |
+
+<a id="op-application-submit"></a>
+
+#### 04.02 提交或重新申请 · `application.submit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/submit` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `roundId` |
+| 权限 | 具备接单资格且非发布者 |
+| 请求 payload | `revisionId:Id`、`timeVersion:Ver`、`priceVersion:Ver`、`profileId:Id`、[`terms:ApplyInput`](#dto-applyinput)、`policyId?:Id`、`acknowledged?:Bool` |
+| 成功返回 value | `applicationId:Id`、`version:Ver`、`applicationRevisionId:Id`、`rankAt:Time`、`state:Str` |
+| 业务处理 | 核实当前时间、金额、申请资料和欠费限制。每人每轮一份有效申请。撤回后重申重新排序。有明确确认时留计佣依据，缺标准也可申请。 |
+| 异常示例 | `APPLICATION_EXISTS` |
+| 主要数据表 | [rounds](#t-rounds)、[demands](#t-demands)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[providerProfiles](#t-providerprofiles)、[commissionPolicies](#t-commissionpolicies)、[restrictions](#t-restrictions)、[auditLogs](#t-auditlogs) |
+
+<a id="op-application-update"></a>
+
+#### 04.03 修改申请 · `application.update`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `applicationId` |
+| 权限 | 本人且尚未选定 |
+| 请求 payload | [`terms:ApplyInput`](#dto-applyinput)、`revisionId:Id`、`timeVersion:Ver`、`priceVersion:Ver` |
+| 成功返回 value | `version:Ver`、`applicationRevisionId:Id`、`rankAt:Time` |
+| 业务处理 | 同一申请追加版本，不改变本轮首次有效申请时间。跑腿不得自行改变发布者服务费。 |
+| 异常示例 | `APPLICATION_LOCKED` |
+| 主要数据表 | [applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[rounds](#t-rounds)、[demandRevisions](#t-demandrevisions) |
+
+<a id="op-application-accepttime"></a>
+
+#### 04.04 接受新时间 · `application.acceptTime`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/acceptTime` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `applicationId` |
+| 权限 | 本人跑腿申请仍待重认 |
+| 请求 payload | `revisionId:Id`、`timeVersion:Ver`、`priceVersion:Ver` |
+| 成功返回 value | `version:Ver`、`applicationRevisionId:Id`、`state:Str` |
+| 业务处理 | 比对原需求当前金额、时间和可申请期限，只接受指定新版。 |
+| 异常示例 | `TERMS_STALE` |
+| 主要数据表 | [applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[demandRevisions](#t-demandrevisions)、[rounds](#t-rounds) |
+
+<a id="op-application-ackpolicy"></a>
+
+#### 04.05 确认计佣告知 · `application.ackPolicy`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/ackPolicy` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `applicationId` |
+| 权限 | 本人申请尚有效 |
+| 请求 payload | `policyId:Id`、`applicationRevisionId:Id`、`confirmed:Bool` |
+| 成功返回 value | `policyId:Id`、`acknowledgedAt:Time`、`version:Ver` |
+| 业务处理 | 绑定当前申请版本和已展示标准，建议补充告知记录。标准或已告知条件发生变化时要求重新知悉，不能由发布者代签。 |
+| 异常示例 | `POLICY_CHANGED` |
+| 主要数据表 | [applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[commissionPolicies](#t-commissionpolicies)、[auditLogs](#t-auditlogs) |
+
+<a id="op-application-withdraw"></a>
+
+#### 04.06 撤回申请 · `application.withdraw`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/withdraw` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `applicationId` |
+| 权限 | 申请人本人 |
+| 请求 payload | `roundId:Id` |
+| 成功返回 value | `state:Str`、`version:Ver` |
+| 业务处理 | 仅本轮未选定申请可撤回，记录撤回版并通知发布者。 |
+| 异常示例 | `APPLICATION_SELECTED` |
+| 主要数据表 | [rounds](#t-rounds)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[outbox](#t-outbox) |
+
+<a id="op-application-list"></a>
+
+#### 04.07 候选列表 · `application.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `roundId` |
+| 权限 | 发布者看本轮全部，申请人仅本人 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:Applicant[]`](#dto-applicant)、`nextCursor?:Str` |
+| 业务处理 | 按首次成功时间及ID稳定升序，不按报价和评分排序。未获授权不返回完整联系方式。 |
+| 异常示例 | `ROUND_ACCESS_DENIED` |
+| 主要数据表 | [rounds](#t-rounds)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[providerProfiles](#t-providerprofiles) |
+
+<a id="op-application-mine"></a>
+
+#### 04.08 我的申请 · `application.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/application/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `kind?:ServiceKind`、`state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:Applicant[]`](#dto-applicant)、`nextCursor?:Str` |
+| 业务处理 | 从本人申请追溯轮次和需求，区分待重新接受、撤回与未选中。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [applications](#t-applications)、[rounds](#t-rounds)、[demands](#t-demands) |
+
+<a id="op-trade-selectapplicant"></a>
+
+#### 04.09 确认唯一接单人 · `trade.selectApplicant`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/selectApplicant` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `roundId` |
+| 权限 | 当前需求发布者，核实双方资格 |
+| 请求 payload | `demandVersion:Ver`、`applicationId:Id`、`applicationVersion:Ver`、`applicationRevisionId:Id`、`timeVersion:Ver`、`priceVersion:Ver`、`policyId:Id` |
+| 成功返回 value | `tradeId:Id`、`version:Ver`、`termsId:Id`、`dueAt:Time`、`rateBps:Int`、`capFen?:Fen` |
+| 业务处理 | TX02。核实本轮、申请和承担方知悉的标准，开始仍在未来。一次写入轮次胜者、交易、条款、费率快照、授权和通知任务。其余申请按本轮结果失效，不要求接单人再确认。缺标准拒绝确认。 |
+| 异常示例 | `ROUND_ALREADY_TAKEN` |
+| 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[commissionPolicies](#t-commissionpolicies)、[trades](#t-trades)、[tradeTerms](#t-tradeterms)、[contactGrants](#t-contactgrants)、[outbox](#t-outbox)、[auditLogs](#t-auditlogs) |
+
+<a id="op-contact-request"></a>
+
+#### 04.10 申请闲置联系 · `contact.request`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/contact/request` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `roundId` |
+| 权限 | 非卖家的登录买家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `contactRequestId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 只针对开放的闲置帖，每人同目标仅一待处理。拒绝、撤回或撤销后满24小时才能重申。 |
+| 异常示例 | `CONTACT_COOLDOWN` |
+| 主要数据表 | [rounds](#t-rounds)、[contactRequests](#t-contactrequests)、[accounts](#t-accounts) |
+
+<a id="op-contact-list"></a>
+
+#### 04.11 查询联系记录 · `contact.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/contact/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 联系申请双方 |
+| 请求 payload | `side:发送/收到`、`cursor?:Str` |
+| 成功返回 value | [`items:Contact[]`](#dto-contact)、`nextCursor?:Str` |
+| 业务处理 | 仅列本人收发记录和可重申时点，联系同意仍保持打码。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [contactRequests](#t-contactrequests)、[contactGrants](#t-contactgrants) |
+
+<a id="op-contact-decide"></a>
+
+#### 04.12 处理联系申请 · `contact.decide`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/contact/decide` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `contactRequestId` |
+| 权限 | 卖家同意、拒绝或撤销，买家撤回 |
+| 请求 payload | `action:同意/拒绝/撤销/撤回` |
+| 成功返回 value | `state:Str`、`version:Ver`、`reapplyAt?:Time` |
+| 业务处理 | 复核动作主体和当前电话版本，交易前撤销相关授权并作废未确认约定，不能据此关闭履约中或有效争议中的联系。 |
+| 异常示例 | `CONTACT_ACTION_DENIED` |
+| 主要数据表 | [contactRequests](#t-contactrequests)、[contactGrants](#t-contactgrants)、[idleOffers](#t-idleoffers)、[trades](#t-trades) |
+
+<a id="op-idle-proposetime"></a>
+
+#### 04.13 买家提出到期时间 · `idle.proposeTime`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/idle/proposeTime` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `contactRequestId` |
+| 权限 | 已获准的该帖买家 |
+| 请求 payload | `dueAt:Time` |
+| 成功返回 value | `timeVersion:Ver`、`dueAt:Time`、`version:Ver` |
+| 业务处理 | 保留买家明确提出的有效时间，变更使前版不得确认。需补持久化依据，见文末差异。 |
+| 异常示例 | `IDLE_TIME_INVALID` |
+| 主要数据表 | [contactRequests](#t-contactrequests)、[idleOffers](#t-idleoffers)、[rounds](#t-rounds) |
+
+<a id="op-idle-offer"></a>
+
+#### 04.14 卖家发起交易 · `idle.offer`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/idle/offer` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `roundId` |
+| 权限 | 闲置卖家且可卖出 |
+| 请求 payload | `contactRequestId:Id`、`revisionId:Id`、`timeVersion:Ver`、`amountYuan:Yuan`、`policyId:Id`、`acknowledged:Bool` |
+| 成功返回 value | `offerId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 只选获准买家，使用买家当前时间和明确正数成交价。核实卖方计佣知悉后建立唯一待确认请求，修改须撤回重提。 |
+| 异常示例 | `OFFER_PENDING` |
+| 主要数据表 | [rounds](#t-rounds)、[idleOffers](#t-idleoffers)、[contactRequests](#t-contactrequests)、[commissionPolicies](#t-commissionpolicies)、[auditLogs](#t-auditlogs) |
+
+<a id="op-idle-get"></a>
+
+#### 04.15 查询闲置约定 · `idle.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/idle/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `offerId` |
+| 权限 | 本次买卖双方 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `offerId:Id`、`version:Ver`、`amountFen:Fen`、`dueAt:Time`、`timeVersion:Ver`、`policyId:Id`、`state:Str` |
+| 业务处理 | 返回当前需确认的价格与时间，未确认不开放完整联系。 |
+| 异常示例 | `OFFER_NOT_VISIBLE` |
+| 主要数据表 | [idleOffers](#t-idleoffers)、[rounds](#t-rounds) |
+
+<a id="op-idle-confirmtrade"></a>
+
+#### 04.16 买家确认交易 · `idle.confirmTrade`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/idle/confirmTrade` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `offerId` |
+| 权限 | 被指定的买家 |
+| 请求 payload | `amountYuan:Yuan`、`timeVersion:Ver`、`revisionId:Id`、`policyId:Id`、`confirmed:Bool` |
+| 成功返回 value | `tradeId:Id`、`version:Ver`、`termsId:Id`、`dueAt:Time` |
+| 业务处理 | TX02。比对卖家提案、现价、期限、同一轮及双方资格，原子创建交易、授权和卖方标准快照，成交后禁止第二笔。 |
+| 异常示例 | `OFFER_STALE` |
+| 主要数据表 | [idleOffers](#t-idleoffers)、[rounds](#t-rounds)、[trades](#t-trades)、[tradeTerms](#t-tradeterms)、[commissionPolicies](#t-commissionpolicies)、[contactGrants](#t-contactgrants)、[outbox](#t-outbox) |
+
+<a id="op-idle-dismiss"></a>
+
+#### 04.17 拒绝或撤回约定 · `idle.dismiss`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/idle/dismiss` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `offerId` |
+| 权限 | 买家拒绝或卖家撤回 |
+| 请求 payload | `action:拒绝/撤回`、`reason?:Str` |
+| 成功返回 value | `state:Str`、`version:Ver` |
+| 业务处理 | 买家拒绝理由1–300，释放本轮待确认位置，保留历史。未回应不自动同意。 |
+| 异常示例 | `OFFER_CLOSED` |
+| 主要数据表 | [idleOffers](#t-idleoffers)、[rounds](#t-rounds)、[outbox](#t-outbox) |
+
+### 05 订单、履约和异议
+
+V07 · SP18–SP20。交易正常结束只能由云端时钟判断。未决的取消和延期不会自行延后到期。不提供手动完成或确认收到的接口。
+
+<a id="op-trade-list"></a>
+
+#### 05.01 本人交易 · `trade.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 登录本人 |
+| 请求 payload | `side?:发布方/相对方`、`kind?:Kind`、`state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:TradeCard[]`](#dto-tradecard)、`nextCursor?:Str` |
+| 业务处理 | 按当前账号在原交易中的角色筛选，保留取消和已结束记录。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [trades](#t-trades)、[rounds](#t-rounds)、[demands](#t-demands) |
+
+<a id="op-trade-get"></a>
+
+#### 05.02 交易详情 · `trade.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `tradeId` |
+| 权限 | 交易双方 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`trade:TradeCard`](#dto-tradecard)、[`terms:Terms`](#dto-terms)、[`changes:Change[]`](#dto-change)、[`objections:Objection[]`](#dto-objection)、`protectionUntil?:Time`、`feeState:Str`、`actions:Str[]` |
+| 业务处理 | 只返回当前合法约定、未决提案、异议与可操作范围，不把私密凭据混入详情。 |
+| 异常示例 | `TRADE_NOT_VISIBLE` |
+| 主要数据表 | [trades](#t-trades)、[tradeTerms](#t-tradeterms)、[tradeChanges](#t-tradechanges)、[objections](#t-objections)、[tradeProtections](#t-tradeprotections)、[feeSettlements](#t-feesettlements) |
+
+<a id="op-trade-getcontact"></a>
+
+#### 05.03 读取履约信息 · `trade.getContact`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/getContact` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `tradeId` |
+| 权限 | 有当前授权的交易双方 |
+| 请求 payload | `scope:交易联系/履约地址` |
+| 成功返回 value | `phone?:Str`、`wechatHandle?:Str`、[`serviceAddress?:AddressDraft`](#dto-addressdraft)、[`pickup?:AddressDraft`](#dto-addressdraft)、[`destination?:AddressDraft`](#dto-addressdraft) |
+| 业务处理 | 重查当前双方、授权范围、电话版本和有效异议，仅返回本次所需字段。授权失效拒绝，不回放旧明文。 |
+| 异常示例 | `GRANT_EXPIRED` |
+| 主要数据表 | [trades](#t-trades)、[contactGrants](#t-contactgrants)、[accounts](#t-accounts)、[tradeTerms](#t-tradeterms)、[demandPrivate](#t-demandprivate) |
+
+<a id="op-trade-proposechange"></a>
+
+#### 05.04 提出内容或金额变更 · `trade.proposeChange`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/proposeChange` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `tradeId` |
+| 权限 | 进行中的交易双方 |
+| 请求 payload | `baseTermsId:Id`、[`proposal:ChangeInput`](#dto-changeinput)、`linkedFeeVersionId?:Id` |
+| 成功返回 value | `changeId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 保留原生效内容，另一方必须接受同一版。金额下降与减佣核验分开，关联费用须共同生效。 |
+| 异常示例 | `TERMS_STALE` |
+| 主要数据表 | [trades](#t-trades)、[tradeTerms](#t-tradeterms)、[tradeChanges](#t-tradechanges)、[feeVersions](#t-feeversions)、[outbox](#t-outbox) |
+
+<a id="op-trade-proposeextension"></a>
+
+#### 05.05 申请延期 · `trade.proposeExtension`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/proposeExtension` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `tradeId` |
+| 权限 | 当前交易双方 |
+| 请求 payload | `baseTermsId:Id`、`dueAt:Time` |
+| 成功返回 value | `changeId:Id`、`version:Ver`、`effectiveDueAt:Time` |
+| 业务处理 | 同交易只允许一份待确认延期，新到期须晚于原截止且最多延168小时。返回仍有效的原截止。 |
+| 异常示例 | `EXTENSION_PENDING` |
+| 主要数据表 | [trades](#t-trades)、[tradeTerms](#t-tradeterms)、[tradeChanges](#t-tradechanges)、[outbox](#t-outbox) |
+
+<a id="op-trade-requestcancel"></a>
+
+#### 05.06 提出取消 · `trade.requestCancel`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/requestCancel` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `tradeId` |
+| 权限 | 进行中的交易双方 |
+| 请求 payload | `reason:Str`、`imageIds?:Id[]`、`keepIncurredFee?:Bool` |
+| 成功返回 value | `changeId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 说明1–500、图片至多9张。是否保留全部已发生待定费用须双方明确表态，取消不代表结清。 |
+| 异常示例 | `CANCEL_PENDING` |
+| 主要数据表 | [trades](#t-trades)、[tradeChanges](#t-tradechanges)、[feeVersions](#t-feeversions)、[outbox](#t-outbox) |
+
+<a id="op-trade-raiseobjection"></a>
+
+#### 05.07 提交或补充异议 · `trade.raiseObjection`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/raiseObjection` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `tradeId` |
+| 权限 | 有权且仍在受理期限的双方 |
+| 请求 payload | `kind:交付/费用`、`body:Str`、`proofIds?:Id[]`、`feeVersionId?:Id` |
+| 成功返回 value | `objectionId:Id`、`version:Ver`、`receivedAt:Time`、`state:Str` |
+| 业务处理 | 说明1–500、图片至多9张。按可信接收时间受理，交付截止瞬间仍有效。同一未解事项合并追加，交付阻断结束，费用阻断相应计佣。 version 为异议记录版本。 |
+| 异常示例 | `OBJECTION_TOO_LATE` |
+| 主要数据表 | [trades](#t-trades)、[objections](#t-objections)、[objectionNotes](#t-objectionnotes)、[tradeProtections](#t-tradeprotections)、[feeSettlements](#t-feesettlements)、[outbox](#t-outbox) |
+
+<a id="op-trade-objectiondetail"></a>
+
+#### 05.08 查询异议 · `trade.objectionDetail`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/objectionDetail` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `objectionId` |
+| 权限 | 本笔交易双方 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`objection:Objection`](#dto-objection)、[`notes:ObjectionNote[]`](#dto-objectionnote)、`nextCursor?:Str` |
+| 业务处理 | 只列本事项的说明和允许访问的证据引用，按补充顺序返回。 |
+| 异常示例 | `OBJECTION_NOT_VISIBLE` |
+| 主要数据表 | [objections](#t-objections)、[objectionNotes](#t-objectionnotes)、[trades](#t-trades) |
+
+<a id="op-trade-requestrelease"></a>
+
+#### 05.09 提出解除异议 · `trade.requestRelease`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/requestRelease` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `objectionId` |
+| 权限 | 双方之一 |
+| 请求 payload | `lastNoteSeq:Int` |
+| 成功返回 value | `changeId:Id`、`version:Ver`、`coveredVersion:Ver` |
+| 业务处理 | 覆盖全部未解决说明，锁定所见版本，最多一个待确认解除请求。新补充不能被旧请求带过。 |
+| 异常示例 | `OBJECTION_CHANGED` |
+| 主要数据表 | [objections](#t-objections)、[objectionNotes](#t-objectionnotes)、[tradeChanges](#t-tradechanges)、[trades](#t-trades) |
+
+<a id="op-trade-decidechange"></a>
+
+#### 05.10 回复提案 · `trade.decideChange`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/decideChange` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `changeId` |
+| 权限 | 仅提案指定的另一方 |
+| 请求 payload | `decision:同意/拒绝`、`reason?:Str`、`keepIncurredFee?:Bool` |
+| 成功返回 value | `changeId:Id`、`state:Str`、`version:Ver`、`tradeVersion:Ver`、`termsId:Id`、`dueAt:Time` |
+| 业务处理 | 核对基准约定、相关费用或异议当前版。拒绝取消理由服务1–500、闲置1–300，拒绝延期或解除理由0–300。同意才更新约定或解除异议。取消回收授权并按双方费用意见处理，不追加72小时。 取消时只有双方确认待定方案全属已发生费用才保留，否则关闭原待定方案。 |
+| 异常示例 | `CHANGE_SUPERSEDED` |
+| 主要数据表 | [trades](#t-trades)、[tradeChanges](#t-tradechanges)、[tradeTerms](#t-tradeterms)、[objections](#t-objections)、[feeVersions](#t-feeversions)、[feeSettlements](#t-feesettlements)、[contactGrants](#t-contactgrants)、[outbox](#t-outbox) |
+
+<a id="op-trade-withdrawchange"></a>
+
+#### 05.11 撤回待确认提案 · `trade.withdrawChange`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/trade/withdrawChange` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `changeId` |
+| 权限 | 原发起人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `state:Str`、`version:Ver`、`tradeVersion:Ver` |
+| 业务处理 | 仅撤回仍待确认请求。移除对应待确认指针，保持原生效条款。 待处理关联项按原联动条件关闭。 |
+| 异常示例 | `CHANGE_CLOSED` |
+| 主要数据表 | [trades](#t-trades)、[tradeChanges](#t-tradechanges)、[objections](#t-objections)、[outbox](#t-outbox) |
+
+### 06 费用、佣金和月账单
+
+F20、F21 · SP17、SP19、SP20、SP29、SP30。服务费和实际支出分开累计。未确定、明确免费和已实收三者分别表达。
+
+<a id="op-fee-get"></a>
+
+#### 06.01 查询费用结论 · `fee.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/fee/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `tradeId` |
+| 权限 | 原交易双方 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`settlement:FeeSummary`](#dto-feesummary)、[`stages:Stage[]`](#dto-stage)、[`pending?:FeePlan`](#dto-feeplan) |
+| 业务处理 | 按生效版合计阶段。没有费用结论时只给待定状态，结束后不返回失效凭据。 |
+| 异常示例 | `FEE_NOT_VISIBLE` |
+| 主要数据表 | [trades](#t-trades)、[feeStages](#t-feestages)、[feeVersions](#t-feeversions)、[feeItems](#t-feeitems)、[feeSettlements](#t-feesettlements) |
+
+<a id="op-fee-propose"></a>
+
+#### 06.02 新建或修订费用 · `fee.propose`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/fee/propose` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `tradeId` |
+| 权限 | 维修或其它交易双方，有权处理本次费用 |
+| 请求 payload | `stageId?:Id`、`baseFeeVersionId?:Id`、`name:Str`、[`items:FeeLineInput[]`](#dto-feelineinput)、`willingToAdvance:Bool`、`advanceLimitYuan?:Yuan`、`linkedChangeId?:Id` |
+| 成功返回 value | `stageId:Id`、`feeVersionId:Id`、`version:Ver`、`serviceFen:Fen`、`expenseFen:Fen`、`expiresAt?:Time` |
+| 业务处理 | 阶段名1–30，1–20项。核对单项、方案及整次上限。愿垫付必须填上限，可为0。仅一份待确认，已发生的遗漏费用按补费窗口处理。 |
+| 异常示例 | `FEE_PLAN_PENDING` |
+| 主要数据表 | [trades](#t-trades)、[feeStages](#t-feestages)、[feeVersions](#t-feeversions)、[feeItems](#t-feeitems)、[feeSettlements](#t-feesettlements)、[tradeChanges](#t-tradechanges)、[files](#t-files) |
+
+<a id="op-fee-history"></a>
+
+#### 06.03 阶段历史 · `fee.history`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/fee/history` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `stageId` |
+| 权限 | 原交易双方 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:FeePlan[]`](#dto-feeplan)、`nextCursor?:Str` |
+| 业务处理 | 保留拒绝、替换和撤回版本，凭据按当次读取权限裁剪。 |
+| 异常示例 | `STAGE_NOT_VISIBLE` |
+| 主要数据表 | [feeStages](#t-feestages)、[feeVersions](#t-feeversions)、[feeItems](#t-feeitems)、[contactGrants](#t-contactgrants) |
+
+<a id="op-fee-decide"></a>
+
+#### 06.04 确认费用方案 · `fee.decide`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/fee/decide` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `feeVersionId` |
+| 权限 | 指定另一方 |
+| 请求 payload | `decision:同意/拒绝`、`reason?:Str`、`linkedChangeVersion?:Ver` |
+| 成功返回 value | `state:Str`、`version:Ver`、[`settlement:FeeSummary`](#dto-feesummary) |
+| 业务处理 | 只处理当前待定版。关联内容与费用须同版同意才一起切换。适用首次补费时首份生效后起算72小时，普通变更不重置窗口。 |
+| 异常示例 | `FEE_VERSION_STALE` |
+| 主要数据表 | [trades](#t-trades)、[feeVersions](#t-feeversions)、[feeStages](#t-feestages)、[tradeChanges](#t-tradechanges)、[tradeTerms](#t-tradeterms)、[feeSettlements](#t-feesettlements)、[outbox](#t-outbox) |
+
+<a id="op-fee-withdraw"></a>
+
+#### 06.05 撤回费用方案 · `fee.withdraw`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/fee/withdraw` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `feeVersionId` |
+| 权限 | 提议人本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `state:Str`、`version:Ver` |
+| 业务处理 | 清空本次待定指针，关停本次失效凭据授权，不覆盖已同意版。 |
+| 异常示例 | `FEE_ALREADY_DECIDED` |
+| 主要数据表 | [trades](#t-trades)、[feeVersions](#t-feeversions)、[contactGrants](#t-contactgrants) |
+
+<a id="op-commission-get"></a>
+
+#### 06.06 查看应计及更正 · `commission.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/commission/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `tradeId` |
+| 权限 | 佣金承担方本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `commissionId?:Id`、`version?:Ver`、`state:Str`、`basisFen?:Fen`、`rateBps:Int`、`capFen?:Fen`、`commissionFen?:Fen`、[`adjustments:Adjustment[]`](#dto-adjustment)、`month?:Month` |
+| 业务处理 | 返回原标准快照、核准差额和实际归账月。费用未定时不构造金额，垫款和材料费不计佣。 |
+| 异常示例 | `COMMISSION_NOT_VISIBLE` |
+| 主要数据表 | [trades](#t-trades)、[commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments)、[feeSettlements](#t-feesettlements) |
+
+<a id="op-commission-requestadjustment"></a>
+
+#### 06.07 申请核减佣金 · `commission.requestAdjustment`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/commission/requestAdjustment` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `commissionId` |
+| 权限 | 原佣金承担方 |
+| 请求 payload | `termsId:Id`、`reason:Str`、`proofIds?:Id[]` |
+| 成功返回 value | `caseId:Id`、`state:Str`、`version:Ver` |
+| 业务处理 | 说明1–500、图片0–9。关联双方有效降价事实，仅提交核验，不直接改主记录或旧账单。 |
+| 异常示例 | `ADJUSTMENT_UNSUPPORTED` |
+| 主要数据表 | [commissions](#t-commissions)、[tradeTerms](#t-tradeterms)、[cases](#t-cases) |
+
+<a id="op-bill-list"></a>
+
+#### 06.08 本人账单列表 · `bill.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/bill/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `month?:Month`、`state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:Bill[]`](#dto-bill)、`nextCursor?:Str` |
+| 业务处理 | 仅已完整发布账单，按月份倒序。不把计划出账时间当成功时间。 |
+| 异常示例 | `MONTH_INVALID` |
+| 主要数据表 | [bills](#t-bills)、[dues](#t-dues) |
+
+<a id="op-bill-get"></a>
+
+#### 06.09 账单明细 · `bill.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/bill/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `billId` |
+| 权限 | 账单本人 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`bill:Bill`](#dto-bill)、[`items:BillLine[]`](#dto-billline)、[`credits:Credit[]`](#dto-credit)、`nextCursor?:Str` |
+| 业务处理 | 金额总计基于整份账单，逐行给出来源、未清、暂缓及截止。拆分后的父段不重复计入。 |
+| 异常示例 | `BILL_NOT_ISSUED` |
+| 主要数据表 | [bills](#t-bills)、[billItems](#t-billitems)、[dues](#t-dues)、[allocations](#t-allocations)、[credits](#t-credits)、[billDisputes](#t-billdisputes) |
+
+<a id="op-bill-dispute"></a>
+
+#### 06.10 发起账单异议 · `bill.dispute`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/bill/dispute` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `dueId` |
+| 权限 | 该应缴段本人 |
+| 请求 payload | `amountYuan:Yuan`、`reason:Str`、`proofIds?:Id[]`、`previousCaseId?:Id` |
+| 成功返回 value | `disputeId:Id`、`caseId:Id`、`state:Str`、`pausedFen:Fen`、`version:Ver` |
+| 业务处理 | 金额须为未清部分内正数，原因1–500。仅有效受理的争议部分暂缓。旧理由重复提交不重启，客户拖欠不自动免佣。 version 指账单异议。 |
+| 异常示例 | `DISPUTE_AMOUNT_INVALID` |
+| 主要数据表 | [dues](#t-dues)、[billDisputes](#t-billdisputes)、[cases](#t-cases)、[bills](#t-bills)、[restrictions](#t-restrictions) |
+
+<a id="op-bill-getdispute"></a>
+
+#### 06.11 查询争议处理 · `bill.getDispute`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/bill/getDispute` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `disputeId` |
+| 权限 | 原提交人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `state:Str`、`remainingFen?:Fen`、`noticeId?:Id`、`newDueAt?:Time`、`caseId:Id`、`version:Ver` |
+| 业务处理 | 补缴余额确定且站内通知生成后才起算72小时，其余未争议部分期限不变。 |
+| 异常示例 | `DISPUTE_NOT_VISIBLE` |
+| 主要数据表 | [billDisputes](#t-billdisputes)、[dues](#t-dues)、[notifications](#t-notifications) |
+
+<a id="op-bill-paymenthistory"></a>
+
+#### 06.12 缴款分配记录 · `bill.paymentHistory`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/bill/paymentHistory` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `billId` |
+| 权限 | 账单本人 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:Allocation[]`](#dto-allocation)、`nextCursor?:Str` |
+| 业务处理 | 展示每次核实收款或核准抵扣的分配，分次支付不刷新原期限。 |
+| 异常示例 | `BILL_NOT_VISIBLE` |
+| 主要数据表 | [bills](#t-bills)、[allocations](#t-allocations)、[payments](#t-payments)、[credits](#t-credits)、[dues](#t-dues) |
+
+### 07 平台收款、查单和退款
+
+SP13、SP23、SP27、SP29–SP31。只处理平台自己的费用。真实支付通道、签约和回调协议尚未确定，外部通道字段均为归一化建议。
+
+<a id="op-payment-prepare"></a>
+
+#### 07.01 建立收费单 · `payment.prepare`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/payment/prepare` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `来源对象ID` |
+| 权限 | 账单债务人、经营主体所有者或次数包购买人 |
+| 请求 payload | `purpose:佣金/入驻/制作/广告位/次数包`、`amountYuan?:Yuan` |
+| 成功返回 value | `orderId:Id`、`orderNo:Str`、`version:Ver`、`requestedFen:Fen`、`state:Str`、`expiresAt?:Time` |
+| 业务处理 | 按用途加载账单、入驻申请、制作单、广告保留或AI购次单。仅佣金允许输入部分金额且不得超可缴额。其它价格从生效配置取，已有有效收费单则返回原单。 佣金以账单为目标，其它按相应用途单据版本。 |
+| 异常示例 | `CHARGE_NOT_PAYABLE` |
+| 主要数据表 | [chargeOrders](#t-chargeorders)、[bills](#t-bills)、[dues](#t-dues)、[membershipOrders](#t-membershiporders)、[productionJobs](#t-productionjobs)、[adReservations](#t-adreservations)、[aiPurchases](#t-aipurchases) |
+
+<a id="op-payment-start"></a>
+
+#### 07.02 发起渠道支付 · `payment.start`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/payment/start` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `orderId` |
+| 权限 | 本人未关闭收费单 |
+| 请求 payload | `channel:Str` |
+| 成功返回 value | `orderId:Id`、`version:Ver`、`state:Str`、`launchRef?:Str`、`expiresAt?:Time` |
+| 业务处理 | 复核归属、金额、适用期限和未核实旧请求，事务外调用渠道。返回短时支付启动引用，不能将客户端启动结果当作已付款。 |
+| 异常示例 | `PAYMENT_UNRESOLVED` |
+| 主要数据表 | [chargeOrders](#t-chargeorders)、[payments](#t-payments)、[channelEvents](#t-channelevents)、[outbox](#t-outbox) |
+
+<a id="op-payment-getstatus"></a>
+
+#### 07.03 查询支付状态 · `payment.getStatus`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/payment/getStatus` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `orderId` |
+| 权限 | 付款本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `orderId:Id`、`version:Ver`、`state:Str`、`requestedFen:Fen`、[`payments:Receipt[]`](#dto-receipt)、`nextCheckAt?:Time` |
+| 业务处理 | 只读本地已核实事实和待查状态。允许一单多笔真实收款；不向客户端暴露渠道原始报文。 |
+| 异常示例 | `ORDER_NOT_VISIBLE` |
+| 主要数据表 | [chargeOrders](#t-chargeorders)、[payments](#t-payments)、[channelEvents](#t-channelevents) |
+
+<a id="op-refund-preview"></a>
+
+#### 07.04 退款试算 · `refund.preview`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/refund/preview` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `paymentId` |
+| 权限 | 原付款人且对应费用允许退款 |
+| 请求 payload | `kind:入驻/制作/广告位/多收` |
+| 成功返回 value | `paymentId:Id`、`version:Ver`、`eligibleFen?:Fen`、`needsReview:Bool`、`asOf:Time` |
+| 业务处理 | 核实可退款余额和在途占用。未开始制作按原实付，已开工待人工核对，广告按实际剩余时长试算。试算不停止服务。 |
+| 异常示例 | `REFUND_NOT_APPLICABLE` |
+| 主要数据表 | [payments](#t-payments)、[refunds](#t-refunds)、[adReservations](#t-adreservations)、[membershipOrders](#t-membershiporders)、[productionJobs](#t-productionjobs) |
+
+<a id="op-refund-request"></a>
+
+#### 07.05 提交退款或退订 · `refund.request`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/refund/request` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `paymentId` |
+| 权限 | 本人可退付款 |
+| 请求 payload | `kind:入驻/制作/广告位/多收`、`confirmed:Bool`、`reason:Str`、`proofIds?:Id[]` |
+| 成功返回 value | `caseId:Id`、`refundId?:Id`、`state:Str`、`effectiveAt?:Time`、`reservedFen?:Fen`、`version:Ver` |
+| 业务处理 | 二次确认后按适用规则停止对应权益并固定时点，独立核算两种广告费用。待人工定额先建案件，明确可退才占用。核准0元不发渠道请求。 version 指案件。 |
+| 异常示例 | `REFUND_LIMIT_EXCEEDED` |
+| 主要数据表 | [payments](#t-payments)、[refunds](#t-refunds)、[cases](#t-cases)、[merchantRights](#t-merchantrights)、[productionJobs](#t-productionjobs)、[adReservations](#t-adreservations)、[adCalendarLocks](#t-adcalendarlocks)、[outbox](#t-outbox) |
+
+<a id="op-refund-get"></a>
+
+#### 07.06 查询退款 · `refund.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/refund/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `refundId` |
+| 权限 | 原付款人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `refundId:Id`、`version:Ver`、`state:Str`、`requestedFen:Fen`、`approvedFen?:Fen`、`settledFen?:Fen`、`settledAt?:Time` |
+| 业务处理 | 只显示已核实退款事实。处理中与未知保持占用，退款失败不自动恢复已终止投放。 |
+| 异常示例 | `REFUND_NOT_VISIBLE` |
+| 主要数据表 | [payments](#t-payments)、[refunds](#t-refunds) |
+
+<a id="op-channel-payment"></a>
+
+#### 07.07 接收付款通知 · `channel.payment`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /callbacks/v1/channel/payment` |
+| 调用方式 | 渠道回调，目标编号由适配器从已验事件提取。objectId 填 `orderNo` |
+| 权限 | 已验证渠道适配器 |
+| 归一化参数 | [`event:ChannelEvent`](#dto-channelevent)、`paymentNo:Str`、`paidAt:Time` |
+| 内部处理结果 | `accepted:Bool`、`duplicate:Bool`、`paymentId?:Id` |
+| 业务处理 | 按渠道、商户、外部流水及原收费单核对币种、实收额和归属。相同流水只确认一次，第二笔真实付款单独入账，交给job.fulfillCharge分配。 |
+| 异常示例 | `CHANNEL_MISMATCH` |
+| 主要数据表 | [channelEvents](#t-channelevents)、[chargeOrders](#t-chargeorders)、[payments](#t-payments)、[allocations](#t-allocations)、[dues](#t-dues)、[outbox](#t-outbox) |
+
+<a id="op-channel-refund"></a>
+
+#### 07.08 接收退款通知 · `channel.refund`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /callbacks/v1/channel/refund` |
+| 调用方式 | 渠道回调，目标编号由适配器从已验事件提取。objectId 填 `refundNo` |
+| 权限 | 已验证渠道适配器 |
+| 归一化参数 | [`event:ChannelEvent`](#dto-channelevent)、`externalRefundNo:Str`、`paymentNo:Str`、`settledAt?:Time` |
+| 内部处理结果 | `accepted:Bool`、`duplicate:Bool`、`refundId:Id`、`state:Str` |
+| 业务处理 | 核对原付款及本次退款号，按已证实结论更新在途额和已退额。未知先查单，不撤销原有效抵付。 |
+| 异常示例 | `REFUND_RECEIPT_MISMATCH` |
+| 主要数据表 | [channelEvents](#t-channelevents)、[refunds](#t-refunds)、[payments](#t-payments) |
+
+<a id="op-payment-mine"></a>
+
+#### 07.09 本人收费记录 · `payment.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/payment/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 付款本人 |
+| 请求 payload | `purpose?:佣金/入驻/制作/广告位/次数包`、`cursor?:Str` |
+| 成功返回 value | [`items:Charge[]`](#dto-charge)、`nextCursor?:Str` |
+| 业务处理 | 列出本人各用途订单及关联的退款编号，未知可按原编号继续核对。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [chargeOrders](#t-chargeorders)、[payments](#t-payments)、[refunds](#t-refunds) |
+
+### 08 评价、回应与汇总
+
+V18–V20 · SP21。评分、内容审核和回应分别生效。V17 保持归档，不增加新的目录经历申请入口。
+
+<a id="op-rating-eligibility"></a>
+
+#### 08.01 本人评价资格 · `rating.eligibility`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/eligibility` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `tradeId` |
+| 权限 | 原交易双方 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `eligibilityId?:Id`、`version?:Ver`、`allowed:Bool`、`firstEligibleAt?:Time`、`expiresAt?:Time`、`ratingId?:Id` |
+| 业务处理 | 从合法经历和当事人核验资格，未选中及同一自然人不可评。首评须在首次资格起点后7日截止之前。 |
+| 异常示例 | `EXPERIENCE_NOT_VISIBLE` |
+| 主要数据表 | [reviewEligibility](#t-revieweligibility)、[trades](#t-trades)、[ratings](#t-ratings)、[personKeys](#t-personkeys) |
+
+<a id="op-rating-submit"></a>
+
+#### 08.02 首次评价 · `rating.submit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/submit` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `eligibilityId` |
+| 权限 | 资格指定作者 |
+| 请求 payload | [`rating:RatingInput`](#dto-ratinginput) |
+| 成功返回 value | `ratingId:Id`、`version:Ver`、`scoreVersionId:Id`、`reviewState:Str`、`editUntil:Time` |
+| 业务处理 | 态度、效率、沟通三项均为1–5整数。按经历、自然人和方向唯一写入。数值独立生效，无图文不创建空审核。 |
+| 异常示例 | `RATING_ALREADY_EXISTS` |
+| 主要数据表 | [reviewEligibility](#t-revieweligibility)、[ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingSummaries](#t-ratingsummaries)、[outbox](#t-outbox) |
+
+<a id="op-rating-edit"></a>
+
+#### 08.03 修改一次评价 · `rating.edit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/edit` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `ratingId` |
+| 权限 | 原作者，未用过修改机会 |
+| 请求 payload | [`rating:RatingInput`](#dto-ratinginput) |
+| 成功返回 value | `version:Ver`、`scoreVersionId:Id`、`editCount:Int`、`reviewState:Str` |
+| 业务处理 | 首次评分成功7日截止前完整替换。成功才消耗一次机会。新版审核前保留旧合规图文，明确清空立即停止公开旧图文。 |
+| 异常示例 | `EDIT_WINDOW_CLOSED` |
+| 主要数据表 | [ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingSummaries](#t-ratingsummaries)、[outbox](#t-outbox) |
+
+<a id="op-rating-reply"></a>
+
+#### 08.04 回应或驳回后重提 · `rating.reply`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/reply` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `ratingId` |
+| 权限 | 原评分所指被评者本人 |
+| 请求 payload | `body:Str` |
+| 成功返回 value | `replyId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 文字1–300，无图片，同一位置只允许一个合规公开回应。拒绝可改后重提，公开后不可自行编辑。 |
+| 异常示例 | `REPLY_ALREADY_PUBLIC` |
+| 主要数据表 | [ratings](#t-ratings)、[ratingReplies](#t-ratingreplies)、[outbox](#t-outbox) |
+
+<a id="op-rating-mine"></a>
+
+#### 08.05 本人评价记录 · `rating.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `side:发出/收到`、`cursor?:Str` |
+| 成功返回 value | [`items:MyRating[]`](#dto-myrating)、`nextCursor?:Str` |
+| 业务处理 | 作者能看自己审核进度，接收者只读公开内容和自己回应的状态，双方均不取得自然人标识。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[reviewEligibility](#t-revieweligibility) |
+
+<a id="op-rating-publiclist"></a>
+
+#### 08.06 角色评价列表 · `rating.publicList`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/rating/publicList` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `profileRef` |
+| 权限 | 有权看到来源卡片的读者 |
+| 请求 payload | `kind:Kind`、`role:Role`、`cursor?:Str`、`sourceVersion?:Ver` |
+| 成功返回 value | [`summary:ScoreSummary`](#dto-scoresummary)、[`items:PublicRating[]`](#dto-publicrating)、`nextCursor?:Str` |
+| 业务处理 | 由受控展示引用解析被评者，按角色汇总。按首次评分倒序每页20条。只返回已公开文字、图片和回应。列表版本变化重新取首页。 |
+| 异常示例 | `SUMMARY_VERSION_CHANGED` |
+| 主要数据表 | [ratingSummaries](#t-ratingsummaries)、[ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies) |
+
+### 09 商家入驻与内容
+
+V23、V24、V27 · SP23、SP24。以下是待经营范围确认的设计。经营档案核准、权益开通与主帖公开分别判断。
+
+<a id="op-merchant-submit"></a>
+
+#### 09.01 提交入驻资料 · `merchant.submit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/merchant/submit` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 登录申请人 |
+| 请求 payload | [`profile:MerchantInput`](#dto-merchantinput) |
+| 成功返回 value | `merchantId:Id`、`version:Ver`、`profileId:Id`、`state:Str` |
+| 业务处理 | 核对主体去重和展示授权，创建主体、档案候选版及审核任务。不得直接复制居民身份联系方式。 返回主体版本。 |
+| 异常示例 | `SUBJECT_EXISTS` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[files](#t-files)、[outbox](#t-outbox) |
+
+<a id="op-merchant-getmine"></a>
+
+#### 09.02 查看经营状态 · `merchant.getMine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/merchant/getMine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 主体所有者 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`items:MerchantStatus[]`](#dto-merchantstatus) |
+| 业务处理 | 分别返回资料版本、审核意见、开通或续费窗口及实际权益，用于决定下一步。 |
+| 异常示例 | `MERCHANT_ACCESS_DENIED` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[membershipOrders](#t-membershiporders)、[merchantRights](#t-merchantrights) |
+
+<a id="op-merchant-revise"></a>
+
+#### 09.03 补正或更新档案 · `merchant.revise`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/merchant/revise` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `merchantId` |
+| 权限 | 所属商家 |
+| 请求 payload | [`profile:MerchantInput`](#dto-merchantinput)、`reason:Str` |
+| 成功返回 value | `profileId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 新建审核版本。到期后只准必要更正，原合法内容不被待审稿覆盖。 返回商家主体版本。 |
+| 异常示例 | `PROFILE_CHANGE_DENIED` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[outbox](#t-outbox) |
+
+<a id="op-membership-apply"></a>
+
+#### 09.04 申请开通或续期 · `membership.apply`
+
+**当前范围。** 付费经营版及新增营销动态按后续交付，首批基础展示免费试用。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/membership/apply` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `merchantId` |
+| 权限 | 档案已核准的本商家 |
+| 请求 payload | `profileId:Id`、`planRef:Str`、`kind:首次开通/续期` |
+| 成功返回 value | `membershipId:Id`、`version:Ver`、`priceFen:Fen`、`days:Int`、`state:Str`、`payUntil?:Time` |
+| 业务处理 | 若审核已产生有效订单则复用。明确购买方案，核对期限及当前权益。适用窗口从站内成功通知起72小时，过期须重核。 |
+| 异常示例 | `PLAN_NOT_AVAILABLE` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[membershipOrders](#t-membershiporders)、[merchantRights](#t-merchantrights)、[notifications](#t-notifications) |
+
+<a id="op-membership-get"></a>
+
+#### 09.05 查询本期订单 · `membership.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/membership/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `membershipId` |
+| 权限 | 订单所属商家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `membershipId:Id`、`version:Ver`、`state:Str`、`payUntil?:Time`、`orderId?:Id`、`startAt?:Time`、`endAt?:Time` |
+| 业务处理 | 已付款待开通时禁止再次付款。期限从实际开通或确认接续时刻开始。 |
+| 异常示例 | `MEMBERSHIP_NOT_VISIBLE` |
+| 主要数据表 | [membershipOrders](#t-membershiporders)、[merchantRights](#t-merchantrights)、[chargeOrders](#t-chargeorders) |
+
+<a id="op-post-create"></a>
+
+#### 09.06 创建商家主帖 · `post.create`
+
+**当前范围。** 付费经营版及新增营销动态按后续交付，首批基础展示免费试用。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/create` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `merchantId` |
+| 权限 | 已获准发布的商家 |
+| 请求 payload | `profileId:Id`、[`content:PostInput`](#dto-postinput)、`submit:Bool` |
+| 成功返回 value | `postId:Id`、`version:Ver`、`revisionId:Id`、`state:Str` |
+| 业务处理 | 选择草稿或直接提交，送审时校验1–9张图，首图封面，标题1–20、正文1–1000，不收私人联系字段。 version 指主帖。 |
+| 异常示例 | `POST_RIGHT_REQUIRED` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantRights](#t-merchantrights)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[files](#t-files) |
+
+<a id="op-post-update"></a>
+
+#### 09.07 修改或送审主帖 · `post.update`
+
+**当前范围。** 付费经营版及新增营销动态按后续交付，首批基础展示免费试用。
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/update` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `postId` |
+| 权限 | 所属商家且仍有权限 |
+| 请求 payload | [`content:PostInput`](#dto-postinput)、`submit:Bool` |
+| 成功返回 value | `revisionId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 另存候选，最多一版待审。审核通过前继续使用旧公开版。 |
+| 异常示例 | `POST_REVIEW_PENDING` |
+| 主要数据表 | [merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[merchantRights](#t-merchantrights)、[outbox](#t-outbox) |
+
+<a id="op-post-withdraw"></a>
+
+#### 09.08 撤回候选稿 · `post.withdraw`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/withdraw` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `postId` |
+| 权限 | 所属商家 |
+| 请求 payload | `revisionId:Id` |
+| 成功返回 value | `version:Ver`、`state:Str` |
+| 业务处理 | 撤回指定待审稿，保留历史及原公开版本。 |
+| 异常示例 | `POST_REVISION_STALE` |
+| 主要数据表 | [merchantPosts](#t-merchantposts)、[postVersions](#t-postversions) |
+
+<a id="op-post-unpublish"></a>
+
+#### 09.09 主动下架 · `post.unpublish`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/unpublish` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `postId` |
+| 权限 | 所属商家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `version:Ver`、`state:Str` |
+| 业务处理 | 停止公开展示，不影响入驻权益和其它主帖，保留处置历史。 |
+| 异常示例 | `POST_NOT_PUBLIC` |
+| 主要数据表 | [merchantPosts](#t-merchantposts)、[auditLogs](#t-auditlogs) |
+
+<a id="op-post-list"></a>
+
+#### 09.10 发现页 · `post.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `feed` |
+| 权限 | 公开 |
+| 请求 payload | `area?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:PostCard[]`](#dto-postcard)、`nextCursor?:Str` |
+| 业务处理 | 按审核和经营可见性取当前公开版，不返回审核草稿或内部身份。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantProfiles](#t-merchantprofiles)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[merchantRights](#t-merchantrights) |
+
+<a id="op-post-get"></a>
+
+#### 09.11 主帖详情 · `post.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `postId` |
+| 权限 | 公开可展示的主帖 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`card:PostCard`](#dto-postcard)、`body:Str`、`imageIds:Id[]`、[`merchant:PublicMerchant`](#dto-publicmerchant) |
+| 业务处理 | 仅输出已核准版本及获准展示的经营字段。 |
+| 异常示例 | `POST_NOT_PUBLIC` |
+| 主要数据表 | [merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[merchantProfiles](#t-merchantprofiles) |
+
+<a id="op-post-mine"></a>
+
+#### 09.12 商家内容管理 · `post.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/post/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `merchantId` |
+| 权限 | 所属商家 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:PostManage[]`](#dto-postmanage)、`nextCursor?:Str` |
+| 业务处理 | 分开列出当前公开版、草稿或待审版本及驳回原因。 |
+| 异常示例 | `MERCHANT_ACCESS_DENIED` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions) |
+
+### 10 活动、领券与核销
+
+V25、V26、V27 · SP25。领券需登录，登录成功不自动领券。停领和权益到期不改变已领券原有效期。
+
+<a id="op-campaign-submit"></a>
+
+#### 10.01 提交活动 · `campaign.submit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/campaign/submit` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `merchantId` |
+| 权限 | 有效经营权益的本商家 |
+| 请求 payload | [`terms:CampaignInput`](#dto-campaigninput) |
+| 成功返回 value | `campaignId:Id`、`version:Ver`、`revisionId:Id`、`state:Str` |
+| 业务处理 | 核对门槛、优惠、数量及有效期，生成待审活动版。 version 指活动。 |
+| 异常示例 | `CAMPAIGN_INVALID` |
+| 主要数据表 | [merchants](#t-merchants)、[merchantRights](#t-merchantrights)、[campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions) |
+
+<a id="op-campaign-revise"></a>
+
+#### 10.02 补正活动 · `campaign.revise`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/campaign/revise` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `campaignId` |
+| 权限 | 原商家且有权编辑 |
+| 请求 payload | [`terms:CampaignInput`](#dto-campaigninput) |
+| 成功返回 value | `revisionId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 只向原活动追加新稿。不可减少已有有效券权益或将总量调到已领数以下。 |
+| 异常示例 | `STOCK_BELOW_CLAIMED` |
+| 主要数据表 | [campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions)、[merchantRights](#t-merchantrights) |
+
+<a id="op-campaign-list"></a>
+
+#### 10.03 商家活动列表 · `campaign.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/campaign/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `merchantId` |
+| 权限 | 公开或本商家 |
+| 请求 payload | `scope:公开/管理`、`cursor?:Str` |
+| 成功返回 value | [`items:Campaign[]`](#dto-campaign)、`nextCursor?:Str` |
+| 业务处理 | 公开只展示已核准且可见版本。管理范围需另验本店归属，可见审核状态。 |
+| 异常示例 | `CAMPAIGN_SCOPE_DENIED` |
+| 主要数据表 | [campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions)、[merchantRights](#t-merchantrights) |
+
+<a id="op-campaign-stop"></a>
+
+#### 10.04 停止新领 · `campaign.stop`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/campaign/stop` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `campaignId` |
+| 权限 | 所属商家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `state:Str`、`stoppedAt:Time`、`version:Ver` |
+| 业务处理 | 停止新增领取，不作废既有券及核销资格。 |
+| 异常示例 | `CAMPAIGN_CLOSED` |
+| 主要数据表 | [campaigns](#t-campaigns) |
+
+<a id="op-coupon-claim"></a>
+
+#### 10.05 领取优惠券 · `coupon.claim`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/coupon/claim` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `campaignId` |
+| 权限 | 本人微信登录且符合活动条件 |
+| 请求 payload | `campaignVersionId:Id` |
+| 成功返回 value | `couponId:Id`、`version:Ver`、`startAt:Time`、`endAt:Time` |
+| 业务处理 | TX08。检查当前版本、领取期、入驻权益及库存，同账号同活动唯一。增加已领数与保存券同一事务。 |
+| 异常示例 | `COUPON_SOLD_OUT` |
+| 主要数据表 | [campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions)、[merchantRights](#t-merchantrights)、[coupons](#t-coupons) |
+
+<a id="op-coupon-mine"></a>
+
+#### 10.06 我的卡包 · `coupon.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/coupon/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 持券本人 |
+| 请求 payload | `state?:可用/已用/过期`、`cursor?:Str` |
+| 成功返回 value | [`items:Coupon[]`](#dto-coupon)、`nextCursor?:Str` |
+| 业务处理 | 按券快照和核销事实确定状态，不以商家后来停领为失效依据。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [coupons](#t-coupons)、[campaignVersions](#t-campaignversions)、[redemptions](#t-redemptions) |
+
+<a id="op-coupon-get"></a>
+
+#### 10.07 查看本人券码 · `coupon.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/coupon/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `couponId` |
+| 权限 | 持券本人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`coupon:Coupon`](#dto-coupon)、`code?:Str`、`codeVersion:Ver` |
+| 业务处理 | 只对当前可使用的本人券给出有效券码，已核销或过期只看历史。 |
+| 异常示例 | `COUPON_NOT_VISIBLE` |
+| 主要数据表 | [coupons](#t-coupons)、[campaignVersions](#t-campaignversions) |
+
+<a id="op-coupon-previewredemption"></a>
+
+#### 10.08 核销前核对 · `coupon.previewRedemption`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/coupon/previewRedemption` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `merchantId` |
+| 权限 | 发行商家授权人员 |
+| 请求 payload | `code:Str` |
+| 成功返回 value | `couponId:Id`、`version:Ver`、`codeVersion:Ver`、[`terms:CampaignInput`](#dto-campaigninput)、`endAt:Time` |
+| 业务处理 | 按当前码查找本店有效券，展示本次确认条款，不扣券。不能借此查询他店持券人。 |
+| 异常示例 | `COUPON_UNAVAILABLE` |
+| 主要数据表 | [merchants](#t-merchants)、[coupons](#t-coupons)、[campaignVersions](#t-campaignversions)、[redemptions](#t-redemptions) |
+
+<a id="op-coupon-redeem"></a>
+
+#### 10.09 确认核销 · `coupon.redeem`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/coupon/redeem` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `couponId` |
+| 权限 | 发行商家授权人员 |
+| 请求 payload | `code:Str`、`codeVersion:Ver`、`confirmed:Bool` |
+| 成功返回 value | `redemptionId:Id`、`version:Ver`、`redeemedAt:Time` |
+| 业务处理 | 同事务重读码、商家、期限和核销记录，仅核销一次。入驻到期仍可核销原有效券，不记居民付款。 返回券的新版本。 |
+| 异常示例 | `COUPON_ALREADY_USED` |
+| 主要数据表 | [coupons](#t-coupons)、[redemptions](#t-redemptions)、[merchants](#t-merchants) |
+
+### 11 广告、制作与档期
+
+V11–V13 · SP26–SP28。按业务开关开放。制作费和位置费有独立收费单。排期区间左闭右开，素材先审后换。
+
+<a id="op-ad-prices"></a>
+
+#### 11.01 查询位置价 · `ad.prices`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/prices` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `catalog` |
+| 权限 | 登录商家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `configId:Id`、[`rates:Rate[]`](#dto-rate)、`productionFen:Fen` |
+| 业务处理 | 读取生效的首、次、末位置和7、14、30天九档价及独立制作费。不凭此锁位。 |
+| 异常示例 | `AD_PRICING_UNAVAILABLE` |
+| 主要数据表 | [configVersions](#t-configversions) |
+
+<a id="op-ad-create"></a>
+
+#### 11.02 建立投放申请 · `ad.create`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/create` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `merchantId` |
+| 权限 | 准入的所属经营主体 |
+| 请求 payload | `slot:SlotName`、`startAt:Time`、`days:Days`、`configId:Id` |
+| 成功返回 value | `adId:Id`、`version:Ver`、`state:Str`、`quotedFen:Fen` |
+| 业务处理 | 核对排期条件和适用方案，记录期望时段。报价不预留库存。 |
+| 异常示例 | `AD_INTERVAL_INVALID` |
+| 主要数据表 | [ads](#t-ads)、[merchants](#t-merchants)、[configVersions](#t-configversions) |
+
+<a id="op-ad-get"></a>
+
+#### 11.03 本人广告详情 · `ad.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `adId` |
+| 权限 | 所属商家 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `adId:Id`、`version:Ver`、`state:Str`、`pendingCreativeId?:Id`、`activeCreativeId?:Id`、[`reservations:Reservation[]`](#dto-reservation)、[`production?:Production`](#dto-production) |
+| 业务处理 | 分别显示制作进度、素材审核、各期保留及订单引用。 |
+| 异常示例 | `AD_NOT_VISIBLE` |
+| 主要数据表 | [ads](#t-ads)、[adCreatives](#t-adcreatives)、[adReservations](#t-adreservations)、[productionJobs](#t-productionjobs)、[chargeOrders](#t-chargeorders) |
+
+<a id="op-ad-mine"></a>
+
+#### 11.04 本人广告列表 · `ad.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `merchantId` |
+| 权限 | 本商家 |
+| 请求 payload | `cursor?:Str` |
+| 成功返回 value | [`items:AdCard[]`](#dto-adcard)、`nextCursor?:Str` |
+| 业务处理 | 仅本主体广告，分开显示制作中和已排期。 |
+| 异常示例 | `MERCHANT_ACCESS_DENIED` |
+| 主要数据表 | [ads](#t-ads)、[merchants](#t-merchants) |
+
+<a id="op-production-request"></a>
+
+#### 11.05 申请标准制作 · `production.request`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/production/request` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `adId` |
+| 权限 | 广告所属商家 |
+| 请求 payload | [`brief:Brief`](#dto-brief)、`configId:Id` |
+| 成功返回 value | `jobId:Id`、`version:Ver`、`priceFen:Fen`、`state:Str` |
+| 业务处理 | 创建独立制作服务，核实制作费后开工，不提前占位。制作需求需补持久化字段。 |
+| 异常示例 | `PRODUCTION_EXISTS` |
+| 主要数据表 | [ads](#t-ads)、[productionJobs](#t-productionjobs)、[configVersions](#t-configversions) |
+
+<a id="op-production-deliver"></a>
+
+#### 11.06 交付制作稿 · `production.deliver`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/production/deliver` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `jobId` |
+| 权限 | 运营，制作权限。后台需 `production.deliver` |
+| 请求 payload | `stage:初稿/微调/平台纠错`、`designIds:Id[]` |
+| 成功返回 value | `jobId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 仅处理制作费已核实的订单。初稿3份，后续保留各版，平台纠错不消耗商家微调机会。 |
+| 异常示例 | `PRODUCTION_UNPAID` |
+| 主要数据表 | [productionJobs](#t-productionjobs)、[files](#t-files)、[payments](#t-payments)、[auditLogs](#t-auditlogs)、[adminAccess](#t-adminaccess) |
+
+<a id="op-production-select"></a>
+
+#### 11.07 选定制作方向 · `production.select`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/production/select` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `jobId` |
+| 权限 | 本单商家 |
+| 请求 payload | `designId:Id` |
+| 成功返回 value | `selectedId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 只能选择已交付候选之一。锁定方向，不自动审核通过。 |
+| 异常示例 | `DESIGN_NOT_OFFERED` |
+| 主要数据表 | [productionJobs](#t-productionjobs) |
+
+<a id="op-production-feedback"></a>
+
+#### 11.08 集中提出微调 · `production.feedback`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/production/feedback` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `jobId` |
+| 权限 | 本单商家 |
+| 请求 payload | `feedback:Str` |
+| 成功返回 value | `revisionCount:Int`、`version:Ver`、`state:Str` |
+| 业务处理 | 选稿后一次集中提交，整轮只扣一次。重复同键不再消耗。 |
+| 异常示例 | `REVISION_USED` |
+| 主要数据表 | [productionJobs](#t-productionjobs)、[outbox](#t-outbox) |
+
+<a id="op-ad-submitcreative"></a>
+
+#### 11.09 提交素材 · `ad.submitCreative`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/submitCreative` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `adId` |
+| 权限 | 广告所属商家 |
+| 请求 payload | [`creative:CreativeInput`](#dto-creativeinput) |
+| 成功返回 value | `creativeId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 检查主图、经营资料与明确公开授权。只允许一份待审，投放中的合规旧版继续展示。 version 指广告申请。 |
+| 异常示例 | `CREATIVE_PENDING` |
+| 主要数据表 | [ads](#t-ads)、[adCreatives](#t-adcreatives)、[files](#t-files) |
+
+<a id="op-ad-withdrawcreative"></a>
+
+#### 11.10 撤回待审素材 · `ad.withdrawCreative`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/withdrawCreative` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `adId` |
+| 权限 | 广告所属商家 |
+| 请求 payload | `creativeId:Id` |
+| 成功返回 value | `version:Ver`、`state:Str` |
+| 业务处理 | 撤回当前待审版本，不能撤回已核准版本覆盖投放状态。 |
+| 异常示例 | `CREATIVE_STALE` |
+| 主要数据表 | [ads](#t-ads)、[adCreatives](#t-adcreatives) |
+
+<a id="op-ad-availability"></a>
+
+#### 11.11 可选档期 · `ad.availability`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/availability` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `adId` |
+| 权限 | 广告所属商家 |
+| 请求 payload | `slot:SlotName`、`startAt:Time`、`days:Days` |
+| 成功返回 value | `available:Bool`、`alternatives:Time[]`、`quotedFen:Fen`、`configId:Id` |
+| 业务处理 | 检查位置与同主体重叠。只供选择，不能据此确认占用。 |
+| 异常示例 | `AD_INTERVAL_INVALID` |
+| 主要数据表 | [ads](#t-ads)、[adReservations](#t-adreservations)、[configVersions](#t-configversions) |
+
+<a id="op-ad-reserve"></a>
+
+#### 11.12 确认替代档期 · `ad.reserve`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/reserve` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `adId` |
+| 权限 | 已审核的本广告商家 |
+| 请求 payload | `creativeId:Id`、`slot:SlotName`、`startAt:Time`、`days:Days`、`configId:Id` |
+| 成功返回 value | [`reservation:Reservation`](#dto-reservation)、`version:Ver` |
+| 业务处理 | 素材通过后系统先自动复核原档期。冲突才由商家选替代日期。核对位置及主体的版本，共同创建24小时实际保留和收费单。冲突后重新查可选日期。 外层version指广告，保留记录另有版本。 |
+| 异常示例 | `AD_SLOT_CONFLICT` |
+| 主要数据表 | [ads](#t-ads)、[adCreatives](#t-adcreatives)、[adReservations](#t-adreservations)、[adCalendarLocks](#t-adcalendarlocks)、[chargeOrders](#t-chargeorders)、[configVersions](#t-configversions) |
+
+<a id="op-ad-live"></a>
+
+#### 11.13 首页轮播 · `ad.live`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/live` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `home` |
+| 权限 | 公开 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`items:Banner[]`](#dto-banner) |
+| 业务处理 | 按固定三位置返回已审核、已核款且当前可展示的广告，无库存用核准占位图，不自动升级其它广告。 投放入口关闭时回退为获准的占位素材。 |
+| 异常示例 | `BANNER_CONFIG_UNAVAILABLE` |
+| 主要数据表 | [ads](#t-ads)、[adReservations](#t-adreservations)、[adCreatives](#t-adcreatives)、[configVersions](#t-configversions) |
+
+<a id="op-ad-detail"></a>
+
+#### 11.14 查看投放详情 · `ad.detail`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/detail` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `reservationId` |
+| 权限 | 当前可展示广告的访客 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | [`creative:PublicCreative`](#dto-publiccreative)、`reservationId:Id` |
+| 业务处理 | 按本期有效素材返回内容，经营电话和详细地址仅在独立授权后公开，移除内部审核和凭据字段。 |
+| 异常示例 | `AD_NOT_LIVE` |
+| 主要数据表 | [adReservations](#t-adreservations)、[adCreatives](#t-adcreatives)、[ads](#t-ads) |
+
+<a id="op-ad-stats"></a>
+
+#### 11.15 查看投放统计 · `ad.stats`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ad/stats` 或 `POST /admin/v1/ad/stats` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `reservationId` |
+| 权限 | 所属商家或运营统计权限。后台需 `ad.stats.read` |
+| 请求 payload | `startDate:Day`、`endDate:Day` |
+| 成功返回 value | [`days:AdDay[]`](#dto-adday)、`impressions?:Int`、`clicks?:Int`、`ctr?:Decimal` |
+| 业务处理 | 按期和北京时间统计。曝光为0或未采集时不返回虚构点击率。 |
+| 异常示例 | `AD_STATS_DENIED` |
+| 主要数据表 | [adReservations](#t-adreservations)、[adStats](#t-adstats)、[adminAccess](#t-adminaccess) |
+
+### 12 通知、举报与后台处置
+
+V14–V16、V20、V27 · SP11、SP12。所有运营动作均验证 adminAccess、对象权限并写 auditLogs，只归因到实际登录的共用管理账号。
+
+<a id="op-notification-list"></a>
+
+#### 12.01 我的消息 · `notification.list`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/notification/list` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人 |
+| 请求 payload | `unreadOnly?:Bool`、`cursor?:Str` |
+| 成功返回 value | [`items:Notice[]`](#dto-notice)、`unreadCount:Int`、`nextCursor?:Str` |
+| 业务处理 | 按实际生成时间倒序，摘要中不含私密地址、联系或凭据，跳转后重新鉴权。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [notifications](#t-notifications)、[outbox](#t-outbox) |
+
+<a id="op-notification-read"></a>
+
+#### 12.02 标记已读 · `notification.read`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/notification/read` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `noticeId` |
+| 权限 | 消息接收人 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `readAt:Time`、`version:Ver` |
+| 业务处理 | 保留首次已读时刻，不调整通知窗口和交易期限。 |
+| 异常示例 | `NOTICE_NOT_VISIBLE` |
+| 主要数据表 | [notifications](#t-notifications) |
+
+<a id="op-case-report"></a>
+
+#### 12.03 提交举报或申诉 · `case.report`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/case/report` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 登录本人且可访问原对象 |
+| 请求 payload | [`target:Ref`](#dto-ref)、`kind:举报/申诉/券争议`、`reasonCode?:Str`、`description?:Str`、`proofIds?:Id[]`、`parentId?:Id` |
+| 成功返回 value | `caseId:Id`、`version:Ver`、`state:Str`、`firstResponseDueAt?:Time` |
+| 业务处理 | 举报原因必选，补充0–1000，选其它或申诉说明1–1000，图片至多9张。申诉引用本人原案。首次回应与结案分开。 |
+| 异常示例 | `CASE_REASON_REQUIRED` |
+| 主要数据表 | [cases](#t-cases)、[files](#t-files)、[outbox](#t-outbox) |
+
+<a id="op-case-append"></a>
+
+#### 12.04 补充证据 · `case.append`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/case/append` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `caseId` |
+| 权限 | 原提交人 |
+| 请求 payload | `body:Str`、`proofIds?:Id[]` |
+| 成功返回 value | `actionId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 追加补充记录，不刷新首次回应期限，不自动重启暂缓款。 返回原案版本。 |
+| 异常示例 | `CASE_NOT_OPEN` |
+| 主要数据表 | [cases](#t-cases)、[caseActions](#t-caseactions)、[files](#t-files) |
+
+<a id="op-case-get"></a>
+
+#### 12.05 查看案件进度 · `case.get`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/case/get` 或 `POST /admin/v1/case/get` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `caseId` |
+| 权限 | 原提交人或获授权经办账号。后台需 `case.read` |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `caseId:Id`、`version:Ver`、`state:Str`、`firstRespondedAt?:Time`、`conclusion?:Str`、[`actions:CaseAction[]`](#dto-caseaction) |
+| 业务处理 | 对用户只显示本人提交和可公开答复，隐藏内部核查及其他人身份。 |
+| 异常示例 | `CASE_NOT_VISIBLE` |
+| 主要数据表 | [cases](#t-cases)、[caseActions](#t-caseactions)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-queue"></a>
+
+#### 12.06 后台待办 · `admin.queue`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/queue` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `queue` |
+| 权限 | 运营，按队列权限。后台需 `review.{type}.read`。小程序值班仅摘要 |
+| 请求 payload | `type:ReviewType`、`state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:Task[]`](#dto-task)、`nextCursor?:Str` |
+| 业务处理 | 按来源类型定位原记录和当前候选版本，按截止顺序展示，不混合其它业务权限。 |
+| 异常示例 | `QUEUE_FORBIDDEN` |
+| 主要数据表 | [cases](#t-cases)、[merchantProfiles](#t-merchantprofiles)、[postVersions](#t-postversions)、[campaignVersions](#t-campaignversions)、[adCreatives](#t-adcreatives)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[demandRevisions](#t-demandrevisions)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-inspect"></a>
+
+#### 12.07 查看审核材料 · `admin.inspect`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/inspect` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `待审记录ID` |
+| 权限 | 运营，具有对应审核权限。后台需 `review.{type}.read`。小程序值班仅摘要 |
+| 请求 payload | `type:ReviewType` |
+| 成功返回 value | [`target:Ref`](#dto-ref)、`version:Ver`、`state:Str`、[`content:ReviewContent`](#dto-reviewcontent)、`fileIds:Id[]` |
+| 业务处理 | 核实当前版本和必要材料，只返回审核用途白名单。临时文件访问仍需独立鉴权。 |
+| 异常示例 | `REVIEW_NOT_ASSIGNED` |
+| 主要数据表 | [cases](#t-cases)、[merchantProfiles](#t-merchantprofiles)、[postVersions](#t-postversions)、[campaignVersions](#t-campaignversions)、[adCreatives](#t-adcreatives)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[demandRevisions](#t-demandrevisions)、[files](#t-files)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-review"></a>
+
+#### 12.08 内容或资料审核 · `admin.review`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/review` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `待审记录ID` |
+| 权限 | 运营，指定模块审核权限。后台需 `review.{type}.decide` |
+| 请求 payload | `type:ReviewType`、`decision:通过/拒绝/补充`、`reason:Str` |
+| 成功返回 value | [`target:Ref`](#dto-ref)、`version:Ver`、`state:Str`、`publishedId?:Id` |
+| 业务处理 | 原因1–1000。按下方审核矩阵检查检测结果及候选指针，拒绝旧版回调。只有允许补件的类型可退补。 version 指候选记录。 |
+| 异常示例 | `REVIEW_VERSION_STALE` |
+| 主要数据表 | [merchantProfiles](#t-merchantprofiles)、[merchants](#t-merchants)、[merchantPosts](#t-merchantposts)、[postVersions](#t-postversions)、[campaigns](#t-campaigns)、[campaignVersions](#t-campaignversions)、[ads](#t-ads)、[adCreatives](#t-adcreatives)、[ratings](#t-ratings)、[ratingVersions](#t-ratingversions)、[ratingReplies](#t-ratingreplies)、[demands](#t-demands)、[demandRevisions](#t-demandrevisions)、[outbox](#t-outbox)、[membershipOrders](#t-membershiporders)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-caseaction"></a>
+
+#### 12.09 回应及结案 · `admin.caseAction`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/caseAction` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `caseId` |
+| 权限 | 运营，案件处理权限。后台需 `case.handle` |
+| 请求 payload | `action:首次回应/要求补充/记录核查/结案`、`reason:Str`、`evidenceIds?:Id[]` |
+| 成功返回 value | `actionId:Id`、`version:Ver`、`state:Str`、`firstRespondedAt?:Time` |
+| 业务处理 | 理由1–1000。首次回应只记录一次。结案不代替双方解除交付异议、不直接改账。 资格更正、注销核对等另按来源任务执行。 返回原案版本。 |
+| 异常示例 | `CASE_ACTION_DENIED` |
+| 主要数据表 | [cases](#t-cases)、[caseActions](#t-caseactions)、[outbox](#t-outbox)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-restrict"></a>
+
+#### 12.10 施加运营限制 · `admin.restrict`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/restrict` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `caseId` |
+| 权限 | 运营，处置权限。后台需 `restriction.write` |
+| 请求 payload | `accountId:Id`、`scope:Str`、`reason:Str` |
+| 成功返回 value | `restrictionId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 仅可限制已核实案件关联账号和获准范围，欠费限制由账单流程单独维护。 |
+| 异常示例 | `RESTRICTION_SCOPE_INVALID` |
+| 主要数据表 | [cases](#t-cases)、[restrictions](#t-restrictions)、[accounts](#t-accounts)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-liftrestriction"></a>
+
+#### 12.11 解除运营限制 · `admin.liftRestriction`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/liftRestriction` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `restrictionId` |
+| 权限 | 运营，处置权限。后台需 `restriction.write` |
+| 请求 payload | `reason:Str` |
+| 成功返回 value | `state:Str`、`version:Ver` |
+| 业务处理 | 仅关闭本条已核实运营限制，不连带解除其它限制或欠费。 |
+| 异常示例 | `RESTRICTION_NOT_MANUAL` |
+| 主要数据表 | [restrictions](#t-restrictions)、[cases](#t-cases)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-setcommission"></a>
+
+#### 12.12 发布计佣标准 · `admin.setCommission`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/setCommission` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `policy` |
+| 权限 | 运营，费率配置权限。后台需 `commission.configure` |
+| 请求 payload | `kind:Kind`、`rateBps:Int`、`capYuan?:Yuan`、`effectiveAt:Time`、`previousId?:Id`、`reason:Str`、`previousVersion?:Ver` |
+| 成功返回 value | `policyId:Id`、`revision:Ver`、`effectiveAt:Time` |
+| 业务处理 | 比对上一版和生效区间，核对封顶适用性和公示条件。只影响新确认交易，旧单保留原标准。 接替旧版时previousId、previousVersion同时必填。 |
+| 异常示例 | `POLICY_OVERLAP` |
+| 主要数据表 | [commissionPolicies](#t-commissionpolicies)、[auditLogs](#t-auditlogs)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-publishconfig"></a>
+
+#### 12.13 发布配置 · `admin.publishConfig`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/publishConfig` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `config` |
+| 权限 | 运营，对应配置权限。后台需 `config.write` |
+| 请求 payload | `key:Str`、`previousId?:Id`、[`value:Config`](#dto-config)、`effectiveAt:Time`、`reason:Str`、`previousVersion?:Ver` |
+| 成功返回 value | `configId:Id`、`revision:Ver` |
+| 业务处理 | 按配置键限定结构，保留生效历史。此入口不能直接改佣金标准、真实通道准入或资金事实。 修改时previousId、previousVersion同时必填。 |
+| 异常示例 | `CONFIG_VERSION_STALE` |
+| 主要数据表 | [configVersions](#t-configversions)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-savecatalog"></a>
+
+#### 12.14 维护地区或分类 · `admin.saveCatalog`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/saveCatalog` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `catalog` |
+| 权限 | 运营，目录配置权限。后台需 `catalog.write` |
+| 请求 payload | `type:社区/分类`、[`current?:VersionRef`](#dto-versionref)、[`entry:CatalogInput`](#dto-cataloginput)、`reason:Str` |
+| 成功返回 value | `id:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 创建时编码唯一，修改时必须附现有ID及版本，停用不改历史快照，禁止分类环。 |
+| 异常示例 | `CATALOG_CONFLICT` |
+| 主要数据表 | [categories](#t-categories)、[communities](#t-communities)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-audit"></a>
+
+#### 12.15 查询操作记录 · `admin.audit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/audit` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `audit` |
+| 权限 | 运营，审计只读权限。后台需 `audit.read` |
+| 请求 payload | [`target?:Ref`](#dto-ref)、`requestIdFilter?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:Audit[]`](#dto-audit)、`nextCursor?:Str` |
+| 业务处理 | 按权限和对象查询脱敏操作摘要，不输出用户原文、凭据或后台秘密。 |
+| 异常示例 | `AUDIT_DENIED` |
+| 主要数据表 | [auditLogs](#t-auditlogs)、[adminAccess](#t-adminaccess) |
+
+<a id="op-case-mine"></a>
+
+#### 12.16 我的申诉和举报 · `case.mine`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/case/mine` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 原提交人 |
+| 请求 payload | `state?:Str`、`cursor?:Str` |
+| 成功返回 value | [`items:Task[]`](#dto-task)、`nextCursor?:Str` |
+| 业务处理 | 只列本人发起的案件摘要，编号用于查看或补证，不包含自己被他人举报的材料。 |
+| 异常示例 | `CURSOR_INVALID` |
+| 主要数据表 | [cases](#t-cases) |
+
+<a id="op-admin-getconfig"></a>
+
+#### 12.17 查看配置与费率 · `admin.getConfig`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/getConfig` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `config` |
+| 权限 | 运营，配置只读权限。后台需 `config.read` |
+| 请求 payload | `key:Str`、`kind?:Kind` |
+| 成功返回 value | `id:Id`、`version:Ver`、`revision:Ver`、`effectiveAt:Time`、[`value?:Config`](#dto-config)、`rateBps?:Int`、`capFen?:Fen` |
+| 业务处理 | 按配置名或业务读取当前发布版，区分佣金与非佣金数据。历史变更通过审计入口查阅。 |
+| 异常示例 | `CONFIG_NOT_FOUND` |
+| 主要数据表 | [commissionPolicies](#t-commissionpolicies)、[configVersions](#t-configversions)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-hidecontent"></a>
+
+#### 12.18 风险下架 · `admin.hideContent`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/hideContent` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `公开对象ID` |
+| 权限 | 运营，原案件关联的内容处置权限。后台需 `moderation.hide` |
+| 请求 payload | `type:需求/主帖/广告`、`caseId:Id`、`reason:Str` |
+| 成功返回 value | `version:Ver`、`state:Str` |
+| 业务处理 | 按生效处置停止对应内容展示并保留证据，不覆盖商家主体或自动决定退款。 |
+| 异常示例 | `CASE_SCOPE_MISMATCH` |
+| 主要数据表 | [cases](#t-cases)、[demands](#t-demands)、[merchantPosts](#t-merchantposts)、[ads](#t-ads)、[caseActions](#t-caseactions)、[adminAccess](#t-adminaccess) |
+
+### 13 资金复核、运营故障与退款
+
+V15、V22 · SP13、SP20、SP29、SP30。管理账号可以给出有依据的核准结果，不允许凭人工备注直接标记渠道已到账。
+
+<a id="op-admin-adjustcommission"></a>
+
+#### 13.01 核准佣金更正 · `admin.adjustCommission`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/adjustCommission` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `commissionId` |
+| 权限 | 运营，佣金复核权限。后台需 `commission.adjust` |
+| 请求 payload | `caseId:Id`、`decision:批准/拒绝`、`newBasisYuan?:Yuan`、`reason:Str` |
+| 成功返回 value | `adjustmentId:Id`、`version:Ver`、`deltaFen:SignedFen`、`state:Str` |
+| 业务处理 | 核准时按原比例与封顶算新最终额再减原额。批准后产生差额，已出账转后续月份。拒绝不改账。 version 指更正记录。 |
+| 异常示例 | `BASIS_NOT_PROVEN` |
+| 主要数据表 | [commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments)、[cases](#t-cases)、[credits](#t-credits)、[billItems](#t-billitems)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-resolvedispute"></a>
+
+#### 13.02 核定争议余额 · `admin.resolveDispute`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/resolveDispute` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `disputeId` |
+| 权限 | 运营，争议复核权限。后台需 `bill.resolve` |
+| 请求 payload | `caseId:Id`、`decision:维持/调整`、`adjustmentId?:Id`、`reason:Str` |
+| 成功返回 value | `state:Str`、`remainingFen:Fen`、`version:Ver`、`disputeId:Id` |
+| 业务处理 | 核实依据后计算余额。非零余额待补缴消息实际生成再给72小时，原无争议段不顺延。 返回争议记录版本。 |
+| 异常示例 | `ADJUSTMENT_REQUIRED` |
+| 主要数据表 | [billDisputes](#t-billdisputes)、[dues](#t-dues)、[cases](#t-cases)、[commissionAdjustments](#t-commissionadjustments)、[outbox](#t-outbox)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-refunddecision"></a>
+
+#### 13.03 审核退款金额 · `admin.refundDecision`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/refundDecision` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `caseId` |
+| 权限 | 运营，退款审批权限。后台需 `refund.approve` |
+| 请求 payload | `paymentId:Id`、`refundId?:Id`、`approvedYuan:Yuan`、`reason:Str` |
+| 成功返回 value | `refundId?:Id`、`approvedFen:Fen`、`state:Str`、`version:Ver` |
+| 业务处理 | 核查可退额、已退和在途，制作已开工要有人工工作量依据。0元只登记结论，其余记录唯一退款意图。 |
+| 异常示例 | `REFUND_LIMIT_EXCEEDED` |
+| 主要数据表 | [cases](#t-cases)、[refunds](#t-refunds)、[payments](#t-payments)、[outbox](#t-outbox)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-recordgap"></a>
+
+#### 13.04 记录广告未交付 · `admin.recordGap`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/recordGap` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `reservationId` |
+| 权限 | 运营，广告核查权限。后台需 `ad.verifyGap` |
+| 请求 payload | `caseId:Id`、`startAt:Time`、`endAt:Time`、`reason:Str` |
+| 成功返回 value | `gapId:Id`、`eligibleSeconds:Int`、`version:Ver` |
+| 业务处理 | 与核实投放时间求交并合并重叠段，仅按去重秒数核算可退部分，不直接转账。 |
+| 异常示例 | `GAP_INVALID` |
+| 主要数据表 | [cases](#t-cases)、[adDeliveryGaps](#t-addeliverygaps)、[adReservations](#t-adreservations)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-incident"></a>
+
+#### 13.05 登记故障 · `admin.incident`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/incident` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `incidents` |
+| 权限 | 运营，故障管理权限。后台需 `incident.manage` |
+| 请求 payload | `feature:登录/提交异议`、`startedAt:Time`、`scope:Str`、`evidenceRef:Str` |
+| 成功返回 value | `incidentId:Id`、`version:Ver`、`state:Str` |
+| 业务处理 | 核查平台证据和影响范围，阻断受影响交易自动结束和计佣。个人断网不触发全站保护。 |
+| 异常示例 | `INCIDENT_UNPROVEN` |
+| 主要数据表 | [incidents](#t-incidents)、[tradeProtections](#t-tradeprotections)、[trades](#t-trades)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-recover"></a>
+
+#### 13.06 验收故障恢复 · `admin.recover`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/recover` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `incidentId` |
+| 权限 | 运营，故障管理权限。后台需 `incident.manage` |
+| 请求 payload | `passed:Bool`、`evidenceRef:Str` |
+| 成功返回 value | `version:Ver`、`state:Str`、`recoveredAt?:Time` |
+| 业务处理 | 验收通过记服务器真实时点。保护截止取原有效到期与恢复成功加24小时较晚者。未验证通过继续保护。 |
+| 异常示例 | `INCIDENT_STATE_INVALID` |
+| 主要数据表 | [incidents](#t-incidents)、[tradeProtections](#t-tradeprotections)、[trades](#t-trades)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-finance"></a>
+
+#### 13.07 查询平台资金事项 · `admin.finance`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/finance` |
+| 调用方式 | 查询，不传操作键或版本。objectId 填 `资金对象ID` |
+| 权限 | 运营，获授权资金核查人员。后台需 `finance.read` |
+| 请求 payload | `type:账单/佣金/付款/退款/账单异议`、`caseId:Id` |
+| 成功返回 value | [`target:Ref`](#dto-ref)、`version:Ver`、`state?:Str`、`amountFen?:Fen`、[`related:VersionRef[]`](#dto-versionref) |
+| 业务处理 | 核对案件与目标的关系，按类型只返回必要金额、相关编号和版本，不返回渠道敏感凭证。 |
+| 异常示例 | `FINANCE_SCOPE_DENIED` |
+| 主要数据表 | [cases](#t-cases)、[bills](#t-bills)、[commissions](#t-commissions)、[payments](#t-payments)、[refunds](#t-refunds)、[billDisputes](#t-billdisputes)、[adminAccess](#t-adminaccess) |
+
+### 14 AI 整理、次数与看板
+
+V04、V05、V21 · SP31–SP33。AI 只生成候选，未通过 AG01 时关闭真实模型。次数包仅设计直购路径，不增加充值钱包。
+
+<a id="op-ai-quota"></a>
+
+#### 14.01 查询可用次数 · `ai.quota`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ai/quota` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 本人有使用资格 |
+| 请求 payload | `{}`（无业务参数） |
+| 成功返回 value | `freeRemaining:Int`、`purchasedRemaining:Int`、[`batches:Quota[]`](#dto-quota) |
+| 业务处理 | 免费次数按已核验自然人和自然月查，购买批次仅按本人账号。排除已过期批次。 |
+| 异常示例 | `AI_NOT_ELIGIBLE` |
+| 主要数据表 | [accounts](#t-accounts)、[personKeys](#t-personkeys)、[aiQuotas](#t-aiquotas) |
+
+<a id="op-ai-purchase"></a>
+
+#### 14.02 创建次数包购买意图 · `ai.purchase`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ai/purchase` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 本人，次数包已获准售卖 |
+| 请求 payload | `planRef:Str` |
+| 成功返回 value | `purchaseId:Id`、`version:Ver`、`units:Int`、`priceFen:Fen`、`validDays:Int` |
+| 业务处理 | 按当前方案固定次数、价格和有效期，核实付款之后才发放批次。 |
+| 异常示例 | `AI_SALE_DISABLED` |
+| 主要数据表 | [aiPurchases](#t-aipurchases)、[configVersions](#t-configversions) |
+
+<a id="op-ai-organize"></a>
+
+#### 14.03 整理本次文字 · `ai.organize`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ai/organize` |
+| 调用方式 | 命令，必须传 operationKey，不传外层版本。objectId 固定为 `me` |
+| 权限 | 登录、有发布资格且有次数 |
+| 请求 payload | `kind:Kind`、`text:Str`、`inputVersion:Ver`、`formVersion:Ver` |
+| 成功返回 value | `aiRequestId:Id`、`version:Ver`、`state:Str`、[`candidate?:Candidate`](#dto-candidate)、`choices?:Str[]`、`missing:Str[]`、`ambiguous:Str[]`、`debited:Bool` |
+| 业务处理 | 仅传本次1–1000文字。多个独立需求先让用户选择。校验结果可用才扣一次，技术失败不扣，未核实结果不补调。同键只调用一次，旧结果不覆盖新表单。 |
+| 异常示例 | `AI_QUOTA_EMPTY` |
+| 主要数据表 | [aiRequests](#t-airequests)、[aiUsage](#t-aiusage)、[aiQuotas](#t-aiquotas)、[aiDebits](#t-aidebits)、[commandResults](#t-commandresults) |
+
+<a id="op-ai-adopt"></a>
+
+#### 14.04 采用候选字段 · `ai.adopt`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/ai/adopt` |
+| 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `aiRequestId` |
+| 权限 | 原请求者 |
+| 请求 payload | `inputVersion:Ver`、`formVersion:Ver`、`fields:Str[]` |
+| 成功返回 value | `adoptionId:Id`、`acceptedFields:Str[]`、`formVersion:Ver` |
+| 业务处理 | 核实请求归属和候选可用状态，只确认用户明确选择的字段。客户端保留未选原值，不自动发布或重复调用。 不保存原文，采用字段名须来自本次允许的候选。 |
+| 异常示例 | `AI_INPUT_CHANGED` |
+| 主要数据表 | [aiRequests](#t-airequests)、[aiAdoptions](#t-aiadoptions) |
+
+<a id="op-stats-myerrands"></a>
+
+#### 14.05 个人跑腿服务费 · `stats.myErrands`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /api/v1/stats/myErrands` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `me` |
+| 权限 | 接单人本人 |
+| 请求 payload | `startDate?:Day`、`endDate?:Day` |
+| 成功返回 value | `serviceFen:Fen`、`disputedFen:Fen`、`count:Int`、`cutoffAt:Time` |
+| 业务处理 | 只累计正常到期、费用已确认、无有效异议的本人跑腿服务费。排除垫付货款，不扣佣金，不宣称实际到账。 |
+| 异常示例 | `DATE_RANGE_INVALID` |
+| 主要数据表 | [trades](#t-trades)、[feeSettlements](#t-feesettlements)、[objections](#t-objections) |
+
+<a id="op-stats-dashboard"></a>
+
+#### 14.06 运营看板 · `stats.dashboard`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/stats/dashboard` |
+| 调用方式 | 查询，不传操作键或版本。objectId 固定为 `dashboard` |
+| 权限 | 运营，获授权的看板账号。后台需 `dashboard.read` |
+| 请求 payload | `startDate:Day`、`endDate:Day`、`kind?:Kind`、`cohort:同批需求/期间事件/时点库存` |
+| 成功返回 value | [`metrics:Metric[]`](#dto-metric)、`cutoffAt:Time`、`revision:Ver` |
+| 业务处理 | 按北京时间，末日须早于今天。区分同批漏斗和日事件，未知不填0，未通过DG01仅可使用合成数据。 |
+| 异常示例 | `METRICS_NOT_AVAILABLE` |
+| 主要数据表 | [metricSnapshots](#t-metricsnapshots)、[adminAccess](#t-adminaccess) |
+
+### 15 后台作业与接入适配
+
+仅后台内部调用。外部账号不能指定执行时钟、计佣金额、已付款或自动结束状态。按对象加载最新版本，运行结果与业务结果分别记录。
+
+<a id="op-job-scandue"></a>
+
+#### 15.01 到期扫描 · `job.scanDue`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.scanDue` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 固定为 `scan` |
+| 权限 | 调度身份 |
+| 任务输入 | `cursor?:Str`、`batchSize:Int` |
+| 任务输出 | `processed:Int`、`deferred:Int`、`nextCursor?:Str` |
+| 业务处理 | 按截止筛选候选ID，逐笔交给到期用例。未选人跑腿过期停收新申请，不生成交易。 |
+| 异常示例 | `SCAN_INCOMPLETE` |
+| 主要数据表 | [trades](#t-trades)、[demands](#t-demands)、[rounds](#t-rounds) |
+
+<a id="op-job-expiretrade"></a>
+
+#### 15.02 自动结束 · `job.expireTrade`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.expireTrade` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `tradeId` |
+| 权限 | 交易时钟任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `state:Str`、`endedAt?:Time`、`blocked:Bool` |
+| 业务处理 | TX04。严格超过有效截止且无有效异议和保护才能结束；撤销旧授权，关闭普通待定延期和取消，保留费用处理。触发计佣和评价资格。 |
+| 异常示例 | `TRADE_BLOCKED` |
+| 主要数据表 | [trades](#t-trades)、[tradeChanges](#t-tradechanges)、[tradeProtections](#t-tradeprotections)、[incidents](#t-incidents)、[objections](#t-objections)、[contactGrants](#t-contactgrants)、[reviewEligibility](#t-revieweligibility)、[outbox](#t-outbox) |
+
+<a id="op-job-formcommission"></a>
+
+#### 15.03 形成主计佣 · `job.formCommission`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.formCommission` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `tradeId` |
+| 权限 | 计佣任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `commissionId?:Id`、`state:Str`、`commissionFen?:Fen`、`month?:Month` |
+| 业务处理 | TX05。核实正常结束和有效基数，适用补费窗口严格结束且无阻断才按快照舍入封顶。已存在则返回原记录。 |
+| 异常示例 | `FEE_UNRESOLVED` |
+| 主要数据表 | [trades](#t-trades)、[feeSettlements](#t-feesettlements)、[commissionPolicies](#t-commissionpolicies)、[commissions](#t-commissions)、[objections](#t-objections) |
+
+<a id="op-job-issuebill"></a>
+
+#### 15.04 按账号出账 · `job.issueBill`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.issueBill` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `accountId` |
+| 权限 | 月度出账任务 |
+| 任务输入 | `month:Month` |
+| 任务输出 | `billId:Id`、`state:Str`、`itemCount:Int`、`dueFen:Fen`、`issuedAt?:Time` |
+| 业务处理 | TX12。按主记录实际形成月和核准差额组账，冲抵已核准抵扣。整批核对后才发布并启动72小时。零应缴不虚构实收。 计划上海时间次月1日00:10运行。 |
+| 异常示例 | `BILL_BATCH_INCOMPLETE` |
+| 主要数据表 | [bills](#t-bills)、[billItems](#t-billitems)、[dues](#t-dues)、[credits](#t-credits)、[allocations](#t-allocations)、[commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments) |
+
+<a id="op-job-checkdues"></a>
+
+#### 15.05 欠费与催缴 · `job.checkDues`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.checkDues` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `accountId` |
+| 权限 | 账单时钟任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `overdueFen:Fen`、`restricted:Bool`、`reminders:Int` |
+| 业务处理 | 核实到截止仍未清的非暂缓部分，按原因限制新承接。催缴间隔至少24小时且最多3次，结清只解除对应欠费。 |
+| 异常示例 | `DUE_RECHECK_PENDING` |
+| 主要数据表 | [dues](#t-dues)、[bills](#t-bills)、[restrictions](#t-restrictions)、[outbox](#t-outbox) |
+
+<a id="op-job-reconcile"></a>
+
+#### 15.06 查单及对账 · `job.reconcile`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.reconcile` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `收费单或退款ID` |
+| 权限 | 渠道对账任务 |
+| 任务输入 | `kind:付款/退款` |
+| 任务输出 | `state:Str`、`verified:Bool`、`eventRef?:Str` |
+| 业务处理 | 按原单号主动核对未知结果，复用渠道入账逻辑。不同真实流水分别保留，多收不得转抵扣。 |
+| 异常示例 | `CHANNEL_PENDING` |
+| 主要数据表 | [chargeOrders](#t-chargeorders)、[channelEvents](#t-channelevents)、[payments](#t-payments)、[refunds](#t-refunds)、[dues](#t-dues)、[allocations](#t-allocations) |
+
+<a id="op-job-sendrefund"></a>
+
+#### 15.07 执行获批退款 · `job.sendRefund`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.sendRefund` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `refundId` |
+| 权限 | 授权退款执行任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `state:Str`、`submittedAt?:Time` |
+| 业务处理 | 按已持久化的唯一退款号在事务外调用，已发或未知先查单，未核实前保留占用。 |
+| 异常示例 | `REFUND_CHECK_REQUIRED` |
+| 主要数据表 | [refunds](#t-refunds)、[payments](#t-payments)、[channelEvents](#t-channelevents)、[outbox](#t-outbox) |
+
+<a id="op-job-fulfillcharge"></a>
+
+#### 15.08 兑现已核实付款 · `job.fulfillCharge`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.fulfillCharge` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `paymentId` |
+| 权限 | 收费履约任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | [`target:Ref`](#dto-ref)、`state:Str`、`appliedFen:Fen`、`overpaidFen:Fen` |
+| 业务处理 | 核对商户和原单。佣金先抵最早到期非暂缓项，入驻实际开通、购次入批、制作开工资格、广告核款按来源分别处理。重复投递不重复兑现。 |
+| 异常示例 | `PAYMENT_NOT_VERIFIED` |
+| 主要数据表 | [payments](#t-payments)、[chargeOrders](#t-chargeorders)、[dues](#t-dues)、[allocations](#t-allocations)、[membershipOrders](#t-membershiporders)、[merchantRights](#t-merchantrights)、[aiPurchases](#t-aipurchases)、[aiQuotas](#t-aiquotas)、[productionJobs](#t-productionjobs)、[adReservations](#t-adreservations) |
+
+<a id="op-job-dispatch"></a>
+
+#### 15.09 投递或修复消息 · `job.dispatch`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.dispatch` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `eventId` |
+| 权限 | 消息任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `state:Str`、`notificationId?:Id`、`deliveredAt?:Time` |
+| 业务处理 | 按事件、接收方和渠道去重。站内消息生成和适用窗口同事务写入，微信投递独立。失败可恢复，不改变原交易。 |
+| 异常示例 | `DELIVERY_PENDING` |
+| 主要数据表 | [outbox](#t-outbox)、[notifications](#t-notifications)、[membershipOrders](#t-membershiporders)、[billDisputes](#t-billdisputes)、[dues](#t-dues) |
+
+<a id="op-job-schedulead"></a>
+
+#### 15.10 处理广告档期 · `job.scheduleAd`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.scheduleAd` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `adId` |
+| 权限 | 广告排期任务 |
+| 任务输入 | `action:复核/到时释放/开播/结束` |
+| 任务输出 | `state:Str`、`reservationId?:Id`、`alternatives?:Time[]` |
+| 业务处理 | 审核通过按原期复核，能排则保留24小时，否则列替代。核实未付才释放，未知不重售。核款并可展示才实际起算。 |
+| 异常示例 | `AD_PAYMENT_UNKNOWN` |
+| 主要数据表 | [ads](#t-ads)、[adCreatives](#t-adcreatives)、[adCalendarLocks](#t-adcalendarlocks)、[adReservations](#t-adreservations)、[chargeOrders](#t-chargeorders)、[payments](#t-payments) |
+
+<a id="op-job-checkmedia"></a>
+
+#### 15.11 文件检测 · `job.checkMedia`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.checkMedia` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `fileId` |
+| 权限 | 内容检测任务 |
+| 任务输入 | `{}`（无业务参数） |
+| 任务输出 | `safetyState:Str`、`state:Str` |
+| 业务处理 | 按用途触发检测，未知或不通过不得公开。人工审核要求另行执行。 |
+| 异常示例 | `SAFETY_PENDING` |
+| 主要数据表 | [files](#t-files)、[outbox](#t-outbox) |
+
+<a id="op-job-recordadstats"></a>
+
+#### 15.12 汇总投放数据 · `job.recordAdStats`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.recordAdStats` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `reservationId` |
+| 权限 | 受信统计采集任务 |
+| 任务输入 | `day:Day`、`batchRef:Str`、`impressions?:Int`、`clicks?:Int`、`state:可用/未采集/未知` |
+| 任务输出 | `version:Ver`、`state:Str` |
+| 业务处理 | 按核实来源日批次写入绝对值快照，旧批次不覆盖新批次，不保存访客身份。 |
+| 异常示例 | `STATS_BATCH_STALE` |
+| 主要数据表 | [adStats](#t-adstats)、[adReservations](#t-adreservations) |
+
+<a id="op-job-buildmetrics"></a>
+
+#### 15.13 重建运营汇总 · `job.buildMetrics`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `内部作业 job.buildMetrics` |
+| 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 固定为 `dashboard` |
+| 权限 | 内部分析任务 |
+| 任务输入 | `startDate:Day`、`endDate:Day`、`cohort:同批需求/期间事件/时点库存` |
+| 任务输出 | `revision:Ver`、`cutoffAt:Time`、`metricCount:Int` |
+| 业务处理 | 读取同一截止的授权来源，发布新版本快照。未知与0分开，禁止反写业务状态或推断线下成交总额。 |
+| 异常示例 | `SOURCE_INCOMPLETE` |
+| 主要数据表 | [metricSnapshots](#t-metricsnapshots)、[demands](#t-demands)、[applications](#t-applications)、[trades](#t-trades)、[commissions](#t-commissions)、[payments](#t-payments)、[aiUsage](#t-aiusage) |
+
+### 字段衔接与缺口
+
+下表列出 API 实施前应补充或明确的记录位置。数据库字典保留上次评审版本，这些是建议增量，未修改线上数据。
+
+| 事项 | 当前问题 | 建议的最小落点 |
+| --- | --- | --- |
+| 地址簿社区映射（F09） | 现有地址命令收 community 文本，地址表保存 communityId | 在入口按已确认区域对照目录。重名时不猜测，须确定唯一编码兼容方案。任务快照保留当时的社区名称 |
+| 佣金规则知悉 | trades 保留最终快照，选人之前缺少可追溯的接单人知悉记录 | 为 applicationRevisions 补 `ackPolicyId?:Id`、`acknowledgedAt?:Time`，独立确认也追加新版本。对 idleOffers 补卖家知悉时刻。交易从原凭据复制，不采信发布者代报 |
+| 闲置买家提出时间 | idleOffers 保存卖方发起后的约定，尚未定义之前的提时事实 | 为 contactRequests 补 `proposedDueAt?:Time` 与 `timeVersion?:Ver`，仅获准的当前买家能变更。卖方带入最新值 |
+| 解除、取消和联动费用 | 旧的解除请求可能只指向异议主键，无法区分后续补充 | tradeChanges 增加 `coveredObjectionVersion?:Ver`、`lastNoteSeq?:Int`、双方各自的 `authorKeepFee?:Bool` 和 `reviewerKeepFee?:Bool`。关联费用同时记录所见版本 |
+| 付款与退款 | 未选正式渠道，回调报文、签名头、应答格式和外部查单能力仍待验证 | 归一化后按 chargeOrders、channelEvents、payments、refunds 落库。真实协议单独做适配。退款先待人工定额可仅建案件，不造金额为0的转账 |
+| 审核与运营限制 | 当前字典的限制范围和部分审核结论字段过粗 | restrictions 按作用范围一行，可用已有 endAt 表示到期。按 V15 确认范围补发布、申请、商家作品三个动作。补 `kind` 区分临时限制、整改和封禁。审核意见及原因保留到原版本和处理记录 |
+| 制作与投放 | 制作需求、完整历史稿、统计批次及首页占位配置未完整定义 | productionJobs 增加受限 brief 和有序稿件版本引用，adStats 补 `sourceBatch`，占位素材配置先确认再启用。广告排期与退款保持独立 |
+| 文件和登录票据 | 真实平台适配方式未定 | proofToken、credentialRef、uploadTicket、accessTicket、launchRef 都是适配层建议的短期引用，不能直接当作已存在的 SDK 字段。确认真实能力后冻结传输协议 |
+| AI 候选与用量 | 需要证明哪些字段确实来自本次候选，不能长期保存模型原文 | 只在受控会话保留本次可选字段名和版本。失效时提示无法恢复，不暗中再次调用。若需要跨会话比较须先确认 E03 |
+| 运营与个人数据 | 共用账号无法识别操作人，F04 附件可见范围等尚未确定 | 按账号审计，并清楚标注归因边界。未获准的数据采集、证件留存及私密读取保持关闭 |
+
+### 联调验收清单
+
+以下为业务验收用例的预期结果，尚未执行云端测试。测试使用经过入口授权的请求，在同一对象上比对响应、数据版本和操作记录。
+
+| 场景 | 操作 | 验收结果 |
+| --- | --- | --- |
+| 地址归属 | 甲保存地址后，乙用该编号读取、修改或查原结果 | 乙得不到甲的资料，甲的地址和默认指针无变化 |
+| 结果重放 | 原更新响应丢失，版本3已推进到4 | 原键同内容查回版本4。原键改内容拒绝，新键带版本3冲突 |
+| 角色互换 | 申请人自行调用选人，或发布者调用申请人的确认操作 | 拒绝且没有新交易、授权或通知 |
+| 同轮竞争 | 两个不同申请同时被选择 | 最多一笔交易、一个承接者和一组对应授权。已核实输掉选择的调用方刷新轮次 |
+| 付款核对 | 同一渠道通知重复到达，又出现第二笔真实付款 | 第一笔只入账一次，第二笔留独立事实，多收记录待退 |
+| 授权过期 | 结束交易后使用旧入口申请凭据，撤销后台权限后再读旧结果 | 不回传授权失效的私密内容。普通日志不出现电话、旧票据和模型输入 |
+| 后台隔离 | 使用只读账号提交审核，在小程序值班入口调用费率配置，用登录身份调用内部作业 | 全部被拒。合法配置操作保留真实管理账号和版本记录 |
+| 商家隔离 | 甲店拿乙店券核销，原店用旧码确认 | 不写核销记录。原店按当前码核销一次，入驻到期不自动作废旧有效券 |
+| 期限处理 | 截止瞬间服务端有效收到异议，到期扫描稍后执行 | 交付异议优先，正常结束和主计佣保持阻断，解除后重新按有效时间判断 |
+| 旧稿审批 | 在商家撤回、评价修改或回应重提后提交前版审批 | 拒绝旧版本，不覆盖当前可见内容 |
+
+**评审边界**　现有 [共享契约入口](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/packages/shared/src/contracts/index.ts)、[主需求文档](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/prd.md)、[后端合同](https://github.com/laureli331/O2O/blob/568a0e87523868231e6ff9c86aed41da635cf4da/docs/backend-architecture-contract-20261103.md)及[数据库字典](#prd-database-design)为设计依据。页面原型、请求形状校验与实际服务验收分别记录。本稿没有创建真实接口、云函数、管理账号或数据库。
+
+<a id="prd-source-tree"></a>
+
+## 21. 来源快照完整目录树
+
+本节原样保存来源包的 Git 跟踪目录清单，用于定位快照材料。
+
+[默认分支快照](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da) · 109 个子目录 · 1,238 个文件。仅列 Git 跟踪内容。可按 Ctrl + F 查找文件名。
+
+[返回项目导览](#prd-technical-guide)
+
+```text
+O2O/
+├── .github/
+│   └── workflows/
+│       ├── sp08-a3-03-csr-return.yml
+│       ├── sp08-a3-03-csr-source.yml
+│       ├── sp08-a3-03-dynamic-audience-candidate-reusable.yml
+│       ├── sp08-a3-03-dynamic-audience-candidate.yml
+│       ├── sp08-a3-03-oidc-smoke-reusable.yml
+│       ├── sp08-a3-03-oidc-smoke.yml
+│       ├── sp08-a3-03-tls-caller.yml
+│       └── sp08-a3-03-tls-source-reusable.yml
+├── apps/
+│   ├── admin-web/
+│   │   ├── src/
+│   │   │   ├── App.tsx
+│   │   │   ├── main.tsx
+│   │   │   └── style.css
+│   │   ├── index.html
+│   │   ├── package.json
+│   │   ├── tsconfig.json
+│   │   └── vite.config.ts
+│   ├── cloud-functions/
+│   │   ├── src/
+│   │   │   ├── adapters/
+│   │   │   │   ├── cloudbase-add-result.ts
+│   │   │   │   └── sha256-utf8.ts
+│   │   │   └── application/
+│   │   │       └── private-address-book-idempotency.ts
+│   │   ├── README.md
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   └── mini-program/
+│       ├── config/
+│       │   └── index.ts
+│       ├── src/
+│       │   ├── pages/
+│       │   │   └── index/
+│       │   │       ├── index.config.ts
+│       │   │       ├── index.css
+│       │   │       └── index.tsx
+│       │   ├── app.config.ts
+│       │   └── app.tsx
+│       ├── babel.config.cjs
+│       ├── check-own-declarations.cjs
+│       ├── package.json
+│       ├── tsconfig.app.json
+│       └── tsconfig.json
+├── assets/
+│   ├── branding/
+│   │   ├── miniapp-avatar-v1/
+│   │   │   ├── avatar-144.png
+│   │   │   ├── generation-prompt.txt
+│   │   │   ├── manifest.json
+│   │   │   └── source.png
+│   │   ├── miniapp-avatar-v2/
+│   │   │   ├── avatar-144.png
+│   │   │   ├── generation-prompt.txt
+│   │   │   ├── manifest.json
+│   │   │   └── source.png
+│   │   ├── miniapp-avatar-v3/
+│   │   │   ├── avatar-144.png
+│   │   │   ├── generation-prompt.txt
+│   │   │   ├── manifest.json
+│   │   │   └── source.png
+│   │   ├── miniapp-avatar-v4/
+│   │   │   ├── avatar-144.png
+│   │   │   ├── generation-prompt.txt
+│   │   │   ├── manifest.json
+│   │   │   └── source.png
+│   │   └── miniapp-logo-directions-v1/
+│   │       ├── neighbor/
+│   │       │   ├── avatar-144.png
+│   │       │   ├── generation-prompt.txt
+│   │       │   └── source.png
+│   │       ├── seal/
+│   │       │   ├── avatar-144.png
+│   │       │   ├── generation-prompt.txt
+│   │       │   └── source.png
+│   │       ├── water/
+│   │       │   ├── avatar-144.png
+│   │       │   ├── generation-prompt.txt
+│   │       │   └── source.png
+│   │       └── manifest.json
+│   └── ui/
+│       ├── b-promotion-20261009/
+│       │   ├── README.md
+│       │   ├── cleanup-prompt.txt
+│       │   ├── correction-prompt.txt
+│       │   ├── final-prompt.txt
+│       │   ├── generation-prompt.txt
+│       │   ├── manifest.json
+│       │   ├── original.png
+│       │   └── overview.png
+│       ├── b-refinement-20261009/
+│       │   ├── README.md
+│       │   ├── correction-prompt.txt
+│       │   ├── generation-prompt.txt
+│       │   ├── manifest.json
+│       │   ├── original.png
+│       │   └── overview.png
+│       ├── development-handoff-20261009/
+│       │   ├── icons/
+│       │   │   ├── icon-back-green.svg
+│       │   │   ├── icon-back.svg
+│       │   │   ├── icon-check-green.svg
+│       │   │   ├── icon-check.svg
+│       │   │   ├── icon-chevron-green.svg
+│       │   │   ├── icon-chevron.svg
+│       │   │   ├── icon-clock-green.svg
+│       │   │   ├── icon-clock.svg
+│       │   │   ├── icon-discover-green.svg
+│       │   │   ├── icon-discover.svg
+│       │   │   ├── icon-edit-green.svg
+│       │   │   ├── icon-edit.svg
+│       │   │   ├── icon-file-green.svg
+│       │   │   ├── icon-file.svg
+│       │   │   ├── icon-gear-green.svg
+│       │   │   ├── icon-gear.svg
+│       │   │   ├── icon-home-green.svg
+│       │   │   ├── icon-home.svg
+│       │   │   ├── icon-image-green.svg
+│       │   │   ├── icon-image.svg
+│       │   │   ├── icon-info-green.svg
+│       │   │   ├── icon-info.svg
+│       │   │   ├── icon-message-green.svg
+│       │   │   ├── icon-message.svg
+│       │   │   ├── icon-package-green.svg
+│       │   │   ├── icon-package.svg
+│       │   │   ├── icon-phone-green.svg
+│       │   │   ├── icon-phone.svg
+│       │   │   ├── icon-pin-green.svg
+│       │   │   ├── icon-pin.svg
+│       │   │   ├── icon-plus-green.svg
+│       │   │   ├── icon-plus.svg
+│       │   │   ├── icon-post-green.svg
+│       │   │   ├── icon-post.svg
+│       │   │   ├── icon-repair-green.svg
+│       │   │   ├── icon-repair.svg
+│       │   │   ├── icon-runner-green.svg
+│       │   │   ├── icon-runner.svg
+│       │   │   ├── icon-search-green.svg
+│       │   │   ├── icon-search.svg
+│       │   │   ├── icon-services-bag-green.svg
+│       │   │   ├── icon-services-bag.svg
+│       │   │   ├── icon-share-green.svg
+│       │   │   ├── icon-share.svg
+│       │   │   ├── icon-shield-green.svg
+│       │   │   ├── icon-shield.svg
+│       │   │   ├── icon-star-green.svg
+│       │   │   ├── icon-star.svg
+│       │   │   ├── icon-subscribe-green.svg
+│       │   │   ├── icon-subscribe.svg
+│       │   │   ├── icon-user-green.svg
+│       │   │   └── icon-user.svg
+│       │   ├── avatar-placeholder.svg
+│       │   ├── components.json
+│       │   ├── content.json
+│       │   ├── coverage.json
+│       │   ├── decisions.json
+│       │   ├── design-tokens.json
+│       │   ├── icons.svg
+│       │   ├── image-placeholder.svg
+│       │   ├── manifest.json
+│       │   ├── noise-tile.svg
+│       │   └── theme.wxss
+│       ├── request-revision-20261009-v2/
+│       │   ├── README.md
+│       │   ├── generation-prompt.txt
+│       │   ├── manifest.json
+│       │   ├── original.png
+│       │   └── overview.png
+│       ├── request-revision-20261009/
+│       │   ├── README.md
+│       │   ├── correction-prompt.txt
+│       │   ├── generation-prompt.txt
+│       │   ├── manifest.json
+│       │   ├── original.png
+│       │   ├── overview-initial.png
+│       │   ├── overview.png
+│       │   └── profile-reference.png
+│       ├── selected-20261009/
+│       │   ├── README.md
+│       │   ├── overview.png
+│       │   └── selection.json
+│       ├── v02-comparison-20261009/
+│       │   ├── a/
+│       │   │   ├── correction-1.txt
+│       │   │   ├── correction-2.txt
+│       │   │   ├── correction-3.txt
+│       │   │   ├── generation-prompt.txt
+│       │   │   └── overview.png
+│       │   ├── b/
+│       │   │   ├── correction-1.txt
+│       │   │   ├── generation-prompt.txt
+│       │   │   └── overview.png
+│       │   ├── README.md
+│       │   ├── layout-reference.jpg
+│       │   ├── manifest.json
+│       │   └── original.png
+│       ├── v1/
+│       │   ├── design-tokens.json
+│       │   ├── generation-prompt.txt
+│       │   ├── icons.svg
+│       │   ├── overview-initial.png
+│       │   ├── overview.png
+│       │   └── text-refinement-prompt.txt
+│       ├── v2/
+│       │   ├── design-tokens.json
+│       │   ├── generation-prompt.txt
+│       │   ├── icons.svg
+│       │   ├── overview-before-spacing.png
+│       │   ├── overview.png
+│       │   └── spacing-refinement-prompt.txt
+│       └── approved-selection.json
+├── docs/
+│   ├── evidence/
+│   │   ├── sp01-device-capability-huawei-follow-up-20261102.png
+│   │   ├── sp01-device-capability-huawei-read-again-20261102.png
+│   │   ├── sp01-network-cloudflare-public-wifi-20261103.jpg
+│   │   ├── sp01-network-huawei-cloudflare-4g-20261103.jpg
+│   │   ├── sp01-network-huawei-cloudflare-4g-round2-20261103.jpg
+│   │   ├── sp01-network-huawei-cloudflare-4g-round3-20261103.jpg
+│   │   ├── sp01-network-huawei-pakomo-bounded-summary-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-segment-a-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-segment-b-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-segment-c-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-segment-d-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-status-series-20261102.json
+│   │   ├── sp01-network-huawei-pakomo-counter-correlated-summary-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-live-weak-active-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-live-weak-profile-rules-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-live-weak-stopped-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-live-weak-summary-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-overrun-summary-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-screen-sleep-follow-up-summary-20261102.png
+│   │   ├── sp01-network-huawei-pakomo-screen-sleep-follow-up-top-20261102.png
+│   │   ├── sp03-cloudbase-backup-20261104.png
+│   │   └── sp03-cloudbase-plan-20261104.png
+│   ├── module-specs/
+│   │   ├── README.md
+│   │   ├── application-detail-questions-20261012.md
+│   │   ├── application-detail-rules.md
+│   │   ├── application-questions-20261011.md
+│   │   ├── application-reopen-questions-20261012.md
+│   │   ├── application-reopen-rules.md
+│   │   ├── application-rules.md
+│   │   ├── appointment-questions-20261012.md
+│   │   ├── appointment-rules.md
+│   │   ├── business-closeout-confirmed-20261015.md
+│   │   ├── business-closeout-final-partial-rules-20261015.md
+│   │   ├── business-closeout-final-questions-20261015.md
+│   │   ├── business-closeout-plan-20261014.md
+│   │   ├── business-closeout-round-1-questions-20261014.md
+│   │   ├── business-closeout-round-1-rules-20261015.md
+│   │   ├── business-closeout-round-2-questions-20261015.md
+│   │   ├── business-closeout-round-2-rules-20261015.md
+│   │   ├── change-questions-20261012.md
+│   │   ├── change-rules.md
+│   │   ├── closing-questions-20261012.md
+│   │   ├── closing-rules.md
+│   │   ├── commission-billing-questions-20261013.md
+│   │   ├── commission-billing-rules.md
+│   │   ├── commission-cap-assessment-20261014.md
+│   │   ├── commission-cap-questions-20261013.md
+│   │   ├── commission-cap-rules.md
+│   │   ├── commission-confirmation-questions-20261014.md
+│   │   ├── commission-confirmation-rules.md
+│   │   ├── commission-operation-questions-20261013.md
+│   │   ├── commission-operation-rules.md
+│   │   ├── commission-rate-assessment-20261013.md
+│   │   ├── commission-review-clarification-20261015.md
+│   │   ├── commission-simplification-20261014.md
+│   │   ├── commission-simplification-boundaries-questions-20261014.md
+│   │   ├── commission-simplification-boundaries-rules.md
+│   │   ├── commission-simplification-operation-questions-20261014.md
+│   │   ├── commission-simplification-questions-20261014.md
+│   │   ├── commission-simplification-rules.md
+│   │   ├── current-development-basis-20261015.md
+│   │   ├── deadline-completion-boundaries-questions-20261014.md
+│   │   ├── deadline-completion-boundaries-rules.md
+│   │   ├── deadline-completion-clarification-questions-20261014.md
+│   │   ├── deadline-completion-clarification-rules.md
+│   │   ├── deadline-completion-detail-questions-20261014.md
+│   │   ├── deadline-completion-detail-rules.md
+│   │   ├── deadline-completion-entry-questions-20261014.md
+│   │   ├── deadline-completion-entry-rules.md
+│   │   ├── deadline-completion-operation-questions-20261014.md
+│   │   ├── deadline-completion-operation-rules.md
+│   │   ├── deadline-completion-questions-20261014.md
+│   │   ├── deadline-completion-request-20261014.md
+│   │   ├── deadline-completion-rules.md
+│   │   ├── decisions.json
+│   │   ├── exception-finance-confirmed-20261015.md
+│   │   ├── exception-rating-questions-20261011.md
+│   │   ├── exception-rating-rules.md
+│   │   ├── fee-boundary-questions-20261012.md
+│   │   ├── fee-boundary-rules.md
+│   │   ├── fee-detail-questions-20261011.md
+│   │   ├── fee-detail-rules.md
+│   │   ├── fee-questions-20261011.md
+│   │   ├── fee-rules.md
+│   │   ├── form-appointment-questions-20261012.md
+│   │   ├── form-appointment-rules.md
+│   │   ├── fulfillment-questions-20261011.md
+│   │   ├── fulfillment-rules.md
+│   │   ├── idle-change-questions-20261014.md
+│   │   ├── idle-change-rules.md
+│   │   ├── idle-request-questions-20261014.md
+│   │   ├── idle-transaction-questions-20261014.md
+│   │   ├── idle-transaction-rules.md
+│   │   ├── merchant-banner-direction-20261015.md
+│   │   ├── monthly-commission-detail-rules.md
+│   │   ├── monthly-commission-questions-20261013.md
+│   │   ├── monthly-commission-request-20261013.md
+│   │   ├── monthly-commission-rules.md
+│   │   ├── offline-transaction-replan-20261014.md
+│   │   ├── offline-transaction-replan-questions-20261014.md
+│   │   ├── planning-stage-clarification-20261014.md
+│   │   ├── price-floor-questions-20261013.md
+│   │   ├── price-floor-request-20261013.md
+│   │   ├── remaining-planning-audit-20261014.md
+│   │   ├── service-expiry-request-20261015.md
+│   │   ├── shared-understanding-audit-20261015.md
+│   │   ├── shared-understanding-confirmed-20261015.md
+│   │   └── shared-understanding-questions-20261015.md
+│   ├── superpowers/
+│   │   ├── plans/
+│   │   │   ├── 2026-10-18-discover-navigation-implementation.md
+│   │   │   ├── 2026-10-19-discovery-v06-layout-implementation.md
+│   │   │   ├── 2026-10-20-merchant-profile-subscription-implementation.md
+│   │   │   ├── 2026-10-27-merchant-commerce-html.md
+│   │   │   ├── 2026-10-27-ui-consistency-pilot.md
+│   │   │   └── 2026-10-27-ui-consistency-rollout.md
+│   │   └── specs/
+│   │       ├── 2026-10-18-discover-navigation-design.md
+│   │       ├── 2026-10-19-discovery-feed-layout-refinement-design.md
+│   │       ├── 2026-10-20-merchant-profile-stat-icons-design.md
+│   │       ├── 2026-10-20-merchant-profile-subscription-design.md
+│   │       ├── 2026-10-21-service-order-center-design.md
+│   │       ├── 2026-10-21-service-pages-refinement-design.md
+│   │       ├── 2026-10-21-ui-experience-refinement-design.md
+│   │       ├── 2026-10-21-v08-contact-requests-design.md
+│   │       ├── 2026-10-21-v09-private-tools-design.md
+│   │       ├── 2026-10-21-v10-provider-profile-design.md
+│   │       ├── 2026-10-23-v15-v16-web-admin-carrier-design.md
+│   │       ├── 2026-10-23-v17-v19-independent-preview-design.md
+│   │       ├── 2026-10-24-v20-review-workbench-ascii-design.md
+│   │       ├── 2026-10-25-banner-first-use-design.md
+│   │       ├── 2026-10-25-discovery-merchant-tools-design.md
+│   │       ├── 2026-10-25-g-series-shared-states-design.md
+│   │       ├── 2026-10-26-banner-ai-custom-and-schedule-design.md
+│   │       ├── 2026-10-26-banner-date-upload-design.md
+│   │       ├── 2026-10-26-banner-home-context-preview-design.md
+│   │       ├── 2026-10-26-banner-standard-service-design.md
+│   │       ├── 2026-10-26-merchant-onboarding-coupons-ascii-design.md
+│   │       ├── 2026-10-26-merchant-onboarding-coupons-pages.json
+│   │       ├── 2026-10-26-mobile-time-banner-publish-design.md
+│   │       ├── 2026-10-27-ui-consistency-design-audit.json
+│   │       ├── 2026-10-27-ui-consistency-design-tokens.json
+│   │       └── 2026-10-27-ui-consistency-design.md
+│   ├── ui-development-handoff/
+│   │   ├── README.md
+│   │   ├── business-addendum.md
+│   │   ├── components-and-states.md
+│   │   ├── decisions-and-gaps.md
+│   │   ├── implementation-checklist.md
+│   │   ├── page-spec.md
+│   │   ├── verification.md
+│   │   └── visual-spec.md
+│   ├── address-edit-continuity-20261025.md
+│   ├── admin-input-refinement-20261024.md
+│   ├── admin-web-carrier-html-20261023.md
+│   ├── ai-feature-decisions.md
+│   ├── application-leave-protection-20261025.md
+│   ├── ascii-design-prd-2.1.md
+│   ├── backend-architecture-contract-20261103.json
+│   ├── backend-architecture-contract-20261103.md
+│   ├── banner-preview-confirmed-20261022.md
+│   ├── banner-standard-service-confirmed-20261026.json
+│   ├── banner-standard-service-confirmed-20261026.md
+│   ├── banner-standard-service-source-20261026.md
+│   ├── banner-task-refinement-20261024.md
+│   ├── billing-form-continuity-20261025.md
+│   ├── candidate-pending-continuity-20261025.md
+│   ├── candidate-profile-return-20261025.md
+│   ├── candidate-selection-continuity-20261025.md
+│   ├── commerce-acceptance-20261027.md
+│   ├── content-heating-deferred-20261018.md
+│   ├── content-heating-refund-confirmed-20261017.json
+│   ├── content-heating-refund-confirmed-20261017.md
+│   ├── development-decisions.json
+│   ├── development-plan-archive-20261015.md
+│   ├── development-plan.md
+│   ├── development-remapping-20261015.json
+│   ├── earlier-pages-task-refinement-20261024.md
+│   ├── external-evidence.md
+│   ├── fee-item-continuity-20261025.md
+│   ├── frontend-version-policy-20261030.json
+│   ├── g-series-html-preview.md
+│   ├── home-service-continuity-20261025.md
+│   ├── list-continuity-refinement-20261024.md
+│   ├── merchant-banner-refund-confirmed-20261017.json
+│   ├── merchant-banner-refund-confirmed-20261017.md
+│   ├── merchant-drawer-onboarding-confirmed-20261020.json
+│   ├── merchant-drawer-onboarding-confirmed-20261020.md
+│   ├── merchant-membership-refund-confirmed-20261017.json
+│   ├── merchant-membership-refund-confirmed-20261017.md
+│   ├── merchant-membership-refund-proposal-20261016.json
+│   ├── merchant-membership-refund-proposal-20261016.md
+│   ├── merchant-pricing-confirmed-20261016.json
+│   ├── merchant-pricing-confirmed-20261016.md
+│   ├── miniapp-avatar-v1.md
+│   ├── miniapp-avatar-v2.md
+│   ├── miniapp-avatar-v3.md
+│   ├── miniapp-avatar-v4.md
+│   ├── miniapp-filing-progress-20261018.md
+│   ├── miniapp-logo-directions-v1.md
+│   ├── miniapp-planning.md
+│   ├── monetization-decisions-20261015.json
+│   ├── monetization-decisions-20261015.md
+│   ├── navigation-selected-state-20261025.md
+│   ├── order-form-leave-20261025.md
+│   ├── performance-measurement-entry-20261105.json
+│   ├── performance-measurement-entry-20261105.md
+│   ├── planning-validation.md
+│   ├── post-registration-development.md
+│   ├── prd-preparation.md
+│   ├── prd-v1.5-archive-20261015.md
+│   ├── prd.md
+│   ├── preview-page-numbering-20261021.md
+│   ├── pricing-strategy-discussion-20261123.md
+│   ├── profile-leave-protection-20261025.md
+│   ├── profile-return-continuity-20261025.md
+│   ├── prototype-closeout-verification-20261026.json
+│   ├── prototype-development-handoff-20261026.md
+│   ├── provider-edit-continuity-20261025.md
+│   ├── provider-field-continuity-20261025.md
+│   ├── provider-multicategory-confirmed-20261022.md
+│   ├── provider-profile-confirmed-20261021.md
+│   ├── publish-field-continuity-20261025.md
+│   ├── publish-pending-continuity-20261025.md
+│   ├── publish-provider-copy-refinement-20261024.md
+│   ├── publish-replacement-protection-20261025.md
+│   ├── publish-result-invalidation-20261025.md
+│   ├── qd03-sp07-local-foundation-20261104.json
+│   ├── qd03-sp07-local-foundation-20261104.md
+│   ├── qualification-direct-entry-20261022.md
+│   ├── ratings-review-proposal.md
+│   ├── react-frontend-decision-20261029.json
+│   ├── react-frontend-decision-20261029.md
+│   ├── registration-handoff-to-father.md
+│   ├── registration-preparation.md
+│   ├── remaining-html-audit-20261025.md
+│   ├── resident-ai-balance-confirmed-20261018.md
+│   ├── review-dialog-continuity-20261025.md
+│   ├── review-failed-query-protection-20261025.md
+│   ├── review-photo-continuity-20261025.md
+│   ├── reviews-order-context-20261024.md
+│   ├── reviews-simplification-20261024.md
+│   ├── run-fixed-fee-confirmed-20261016.md
+│   ├── saas-reserve.md
+│   ├── service-journey-optimization-20261025.md
+│   ├── service-list-return-20261025.md
+│   ├── service-notification-return-20261025.md
+│   ├── service-order-center-confirmed-20261021.md
+│   ├── service-sheet-isolation-20261025.md
+│   ├── services-html-preview.md
+│   ├── sp01-api-floor-matrix-20261101.json
+│   ├── sp01-api-floor-matrix-20261101.md
+│   ├── sp01-closeout-reconciliation-20261104.json
+│   ├── sp01-closeout-reconciliation-20261104.md
+│   ├── sp01-closeout-review-20261103.json
+│   ├── sp01-closeout-review-20261103.md
+│   ├── sp01-cloud-function-snapshot-20261102.json
+│   ├── sp01-cloud-probe-runbook-20261028.md
+│   ├── sp01-current-toolchain-review-20261030.json
+│   ├── sp01-current-toolchain-review-20261030.md
+│   ├── sp01-device-capability-20261030.json
+│   ├── sp01-device-capability-20261030.md
+│   ├── sp01-device-capability-huawei-follow-up-20261102.json
+│   ├── sp01-device-evidence-20261029.json
+│   ├── sp01-e06-closeout-20261104.json
+│   ├── sp01-e06-closeout-20261104.md
+│   ├── sp01-endurance-web-budget-proposal-20261031.md
+│   ├── sp01-guarded-range-evidence-20261029.json
+│   ├── sp01-huawei-gfxinfo-automated-swipe-diagnostic-20261102.json
+│   ├── sp01-huawei-gfxinfo-swipe-20261102.json
+│   ├── sp01-huawei-render-layer-inspection-20261102.json
+│   ├── sp01-huawei-webview-memory-probe-20261102.json
+│   ├── sp01-identity-diagnostics-20261028.md
+│   ├── sp01-maintenance-candidate-20261030.json
+│   ├── sp01-maintenance-candidate-20261030.md
+│   ├── sp01-network-cloudflare-home-wifi-20261031.json
+│   ├── sp01-network-cloudflare-home-wifi-round2-20261031.json
+│   ├── sp01-network-cloudflare-public-wifi-20261103.json
+│   ├── sp01-network-home-wifi-20261031.json
+│   ├── sp01-network-huawei-cellular-4g-20261103.json
+│   ├── sp01-network-huawei-cloudflare-4g-20261103.json
+│   ├── sp01-network-huawei-cloudflare-4g-round2-20261103.json
+│   ├── sp01-network-huawei-cloudflare-4g-round3-20261103.json
+│   ├── sp01-network-huawei-normal-20261102.json
+│   ├── sp01-network-huawei-paired-reruns-20261102.json
+│   ├── sp01-network-huawei-pakomo-bounded-20261102.json
+│   ├── sp01-network-huawei-pakomo-correlated-20261102.json
+│   ├── sp01-network-huawei-pakomo-counter-correlated-20261102.json
+│   ├── sp01-network-huawei-pakomo-light-20261102.json
+│   ├── sp01-network-huawei-pakomo-light-run-20261102.json
+│   ├── sp01-network-huawei-pakomo-live-weak-diagnostic-20261102.json
+│   ├── sp01-network-huawei-pakomo-overrun-current-20261102.json
+│   ├── sp01-network-huawei-pakomo-screen-sleep-follow-up-20261102.json
+│   ├── sp01-network-profile-method-20261031.md
+│   ├── sp01-network-public-wifi-app-round1-20261103.json
+│   ├── sp01-next-evidence-and-measurement-20261029.md
+│   ├── sp01-pakomo-attempt-20261102.json
+│   ├── sp01-pakomo-control-protocol-review-20261102.json
+│   ├── sp01-pakomo-control-runtime-check-20261102.json
+│   ├── sp01-pakomo-current-attempt-20261102.json
+│   ├── sp01-pakomo-current-device-snapshot-20261102.json
+│   ├── sp01-pakomo-traffic-diagnostics-20261102.json
+│   ├── sp01-pakomo-wrong-app-attempt-20261102.json
+│   ├── sp01-r01-advisory-inventory-20261030.json
+│   ├── sp01-r01-registry-audit-20261101.json
+│   ├── sp01-r01-registry-audit-20261101.md
+│   ├── sp01-r01-registry-follow-up-20261102.json
+│   ├── sp01-r01-registry-follow-up-20261102.md
+│   ├── sp01-r01-registry-refresh-20261103.json
+│   ├── sp01-r01-registry-refresh-20261103.md
+│   ├── sp01-r01-residual-risk-20261031.md
+│   ├── sp01-readiness-review-20261030.json
+│   ├── sp01-readiness-review-20261030.md
+│   ├── sp01-recovery-capability-20261031.json
+│   ├── sp01-recovery-capability-20261031.md
+│   ├── sp01-recovery-capability-20261101.json
+│   ├── sp01-recovery-capability-20261101.md
+│   ├── sp01-refresh-rate-report-20261030.json
+│   ├── sp01-shared-core-evidence-20261030.json
+│   ├── sp01-shared-core-evidence-20261030.md
+│   ├── sp01-storage-acceptance-review-20261029.md
+│   ├── sp01-storage-cleanup-manifest-20261029.json
+│   ├── sp01-taro-432-compatibility-20261103.json
+│   ├── sp01-taro-432-compatibility-20261103.md
+│   ├── sp01-taro-432-maintenance-followup-20261103.json
+│   ├── sp01-taro-432-maintenance-followup-20261103.md
+│   ├── sp01-taro-archive-comparison-20261029.json
+│   ├── sp01-taro-archive-comparison-20261029.md
+│   ├── sp01-taro-compatibility-20261029.json
+│   ├── sp01-taro-compatibility-20261029.md
+│   ├── sp01-taro-decompress-interop-20261103.json
+│   ├── sp01-taro-decompress-interop-20261103.md
+│   ├── sp01-taro-malicious-archive-20261105.json
+│   ├── sp01-taro-reuse-review-20261029.json
+│   ├── sp01-taro-reuse-review-20261029.md
+│   ├── sp01-taro-security-followup-20261029.json
+│   ├── sp01-taro-security-followup-20261029.md
+│   ├── sp01-taro-vite-runner-comparison-20261102.json
+│   ├── sp01-taro-vite-runner-comparison-20261102.md
+│   ├── sp01-task-signoff-20261104.json
+│   ├── sp01-task-signoff-20261104.md
+│   ├── sp01-technical-environment-20261027.md
+│   ├── sp01-weak-network-tool-review-20261031.md
+│   ├── sp01-web-browser-evidence-20261030.json
+│   ├── sp01-web-browser-evidence-20261030.md
+│   ├── sp01-web-react-evidence-20261030.json
+│   ├── sp01-web-react-evidence-20261030.md
+│   ├── sp02-platform-evidence-20261027.json
+│   ├── sp02-platform-evidence-20261027.md
+│   ├── sp03-data-privacy-deletion-20261104.json
+│   ├── sp03-data-privacy-deletion-20261104.md
+│   ├── sp04-operations-configuration-20261027.json
+│   ├── sp04-operations-configuration-20261027.md
+│   ├── sp05-page-acceptance-contract-20261104.json
+│   ├── sp05-page-acceptance-contract-20261104.md
+│   ├── sp06-resource-and-batch-plan-20261104.json
+│   ├── sp06-resource-and-batch-plan-20261104.md
+│   ├── sp08-data-request-contract-progress-20261105.json
+│   ├── sp08-data-request-contract-progress-20261105.md
+│   ├── sp08-database-capability-map-20261105.json
+│   ├── sp08-database-capability-map-20261105.md
+│   ├── sp08-idempotency-physical-mapping-20261106.json
+│   ├── sp08-idempotency-physical-mapping-20261106.md
+│   ├── sp08-object-ownership-map-20261105.json
+│   ├── sp08-object-ownership-map-20261105.md
+│   ├── structured-design-archive-20261015.md
+│   ├── structured-design.md
+│   ├── technical-decision.md
+│   ├── ui-consistency-pages-20261027.json
+│   ├── ui-consistency-pilot-delivery-20261027.md
+│   ├── ui-consistency-rollout-delivery-20261027.md
+│   ├── ui-consistency-verification-20261027.json
+│   ├── ui-design-v1.md
+│   ├── ui-design-v2.md
+│   ├── ui-ux-audit-and-v15-flow-proposal-20261024.md
+│   ├── ui-ux-current-status-20261025.md
+│   ├── unified-react18-shared-core-20261030.md
+│   ├── unified-react18-validation-20261030.json
+│   ├── v01-v02-html-preview.md
+│   ├── v03-html-preview.md
+│   ├── v04-html-preview.md
+│   ├── v05-html-preview.md
+│   ├── v06-html-preview.md
+│   ├── v07-html-preview.md
+│   ├── v08-html-preview.md
+│   ├── v09-html-preview.md
+│   ├── v1-development-preflight-20261018.json
+│   ├── v1-development-preflight-20261018.md
+│   ├── v1-executable-development-plan-20261027.json
+│   ├── v1-executable-development-plan-20261027.md
+│   ├── v1-payment-access-research-20261018.json
+│   ├── v1-payment-access-research-20261018.md
+│   ├── v1-pricing-budget-confirmed-20261018.json
+│   ├── v1-pricing-budget-confirmed-20261018.md
+│   ├── v1-quality-acceptance-20261027.json
+│   ├── v1-quality-acceptance-20261027.md
+│   ├── v1-scope-confirmed-20261026.json
+│   ├── v1-scope-confirmed-20261026.md
+│   ├── v10-html-preview.md
+│   ├── v11-ui-flow-implementation-20261022.md
+│   ├── v11-ui-flow-naming-review-20261022.md
+│   ├── v11-v13-html-preview.md
+│   ├── v14-html-preview.md
+│   ├── v14-ui-flow-implementation-20261022.md
+│   ├── v14-ui-flow-naming-review-20261022.md
+│   ├── v15-html-preview.md
+│   ├── v15-inline-processing-20261024.md
+│   ├── v15-materials-ui-20261024.md
+│   ├── v15-rework-design.md
+│   ├── v15-ui-flow-implementation-20261023.md
+│   ├── v15-ui-flow-naming-review-20261023.md
+│   ├── v17-ui-flow-naming-review-20261023.md
+│   ├── v17-v19-html-preview.md
+│   ├── v17-v19-ui-flow-implementation-20261024.md
+│   ├── v18-ui-flow-naming-review-20261023.md
+│   ├── v19-ui-flow-naming-review-20261023.md
+│   ├── v2-roadmap.md
+│   ├── v20-html-preview.md
+│   ├── v21-metric-drillthrough-20261024.md
+│   ├── v21-v22-ascii-task-optimization-20261024.md
+│   ├── v21-v22-html-preview.md
+│   ├── v23-html-preview.md
+│   └── v24-v27-html-preview.md
+├── miniprogram/
+│   ├── cloudfunctions/
+│   │   └── sp01EnvProbe/
+│   │       ├── handler.js
+│   │       ├── index.js
+│   │       ├── package-lock.json
+│   │       └── package.json
+│   └── miniprogram/
+│       └── app.js
+├── packages/
+│   └── shared/
+│       ├── src/
+│       │   ├── contracts/
+│       │   │   ├── account-profile-text.ts
+│       │   │   ├── ai-organization-text.ts
+│       │   │   ├── beijing-service-time-range.ts
+│       │   │   ├── canonical-json.ts
+│       │   │   ├── command.ts
+│       │   │   ├── commission-billing-fields.ts
+│       │   │   ├── dashboard-date-range.ts
+│       │   │   ├── errand-advance-terms.ts
+│       │   │   ├── errand-attachment-count.ts
+│       │   │   ├── errand-service-fee.ts
+│       │   │   ├── fee-stage-fields.ts
+│       │   │   ├── idempotency.ts
+│       │   │   ├── idle-listing-price.ts
+│       │   │   ├── idle-listing-text.ts
+│       │   │   ├── index.ts
+│       │   │   ├── integer-count-range.ts
+│       │   │   ├── merchant-post-fields.ts
+│       │   │   ├── money.ts
+│       │   │   ├── order-objection-fields.ts
+│       │   │   ├── private-address-book-command-digest.ts
+│       │   │   ├── private-address-book-draft-digest.ts
+│       │   │   ├── private-address-book.ts
+│       │   │   ├── provider-license-image-count.ts
+│       │   │   ├── provider-profile-text.ts
+│       │   │   ├── public-image-count.ts
+│       │   │   ├── rating-image-count.ts
+│       │   │   ├── rating-response-text.ts
+│       │   │   ├── rating-score-fields.ts
+│       │   │   ├── rating-text.ts
+│       │   │   ├── repair-other-public-text.ts
+│       │   │   ├── report-appeal-fields.ts
+│       │   │   ├── result.ts
+│       │   │   └── trimmed-text-range.ts
+│       │   └── index.ts
+│       ├── package.json
+│       └── tsconfig.json
+├── previews/
+│   ├── assets/
+│   │   ├── navigation-candidate/
+│   │   │   ├── discover-filled.svg
+│   │   │   ├── home-filled.svg
+│   │   │   ├── services-bag-filled.svg
+│   │   │   └── user-filled.svg
+│   │   ├── navigation/
+│   │   │   ├── discover-filled.svg
+│   │   │   ├── discover-green.svg
+│   │   │   ├── discover-outline.svg
+│   │   │   ├── home-filled.svg
+│   │   │   ├── home-green.svg
+│   │   │   ├── home-outline.svg
+│   │   │   ├── services-bag-filled.svg
+│   │   │   ├── services-bag-green.svg
+│   │   │   ├── services-bag-outline.svg
+│   │   │   ├── user-filled.svg
+│   │   │   ├── user-green.svg
+│   │   │   └── user-outline.svg
+│   │   ├── v15-rework/
+│   │   │   ├── admin-web.css
+│   │   │   ├── banner-demo.svg
+│   │   │   ├── empty-notes.svg
+│   │   │   ├── mobile-foundations.css
+│   │   │   ├── original-hashes.json
+│   │   │   ├── rework.css
+│   │   │   ├── service-chair.svg
+│   │   │   ├── service-desk.svg
+│   │   │   ├── service-errand.svg
+│   │   │   ├── service-lamp.svg
+│   │   │   ├── service-repair.svg
+│   │   │   ├── service-storage.svg
+│   │   │   ├── v09.css
+│   │   │   ├── v14.css
+│   │   │   ├── v15-context.css
+│   │   │   ├── v15-materials.js
+│   │   │   ├── v15-model.js
+│   │   │   ├── v15-preview.js
+│   │   │   └── v15.css
+│   │   ├── admin-web.css
+│   │   ├── banner-admin.css
+│   │   ├── banner-admin.js
+│   │   ├── banner-custom-model.js
+│   │   ├── banner-date-picker.js
+│   │   ├── banner-demo.svg
+│   │   ├── banner-image-upload.js
+│   │   ├── banner-model.js
+│   │   ├── banner-preview.css
+│   │   ├── banner-preview.js
+│   │   ├── commerce-activities.js
+│   │   ├── commerce-admin.js
+│   │   ├── commerce-coupons.js
+│   │   ├── commerce-model.js
+│   │   ├── commerce-onboarding.js
+│   │   ├── commerce-ui.js
+│   │   ├── commerce.css
+│   │   ├── empty-notes.svg
+│   │   ├── g-series-model.js
+│   │   ├── g-series.css
+│   │   ├── g-series.js
+│   │   ├── merchant-publish-page.css
+│   │   ├── mobile-foundations.css
+│   │   ├── modal-isolation.js
+│   │   ├── navigation-state.css
+│   │   ├── publish-navigation.js
+│   │   ├── publish-page.css
+│   │   ├── reviews-model.js
+│   │   ├── reviews-ui.js
+│   │   ├── reviews.css
+│   │   ├── service-chair.svg
+│   │   ├── service-desk.svg
+│   │   ├── service-errand.svg
+│   │   ├── service-lamp.svg
+│   │   ├── service-repair.svg
+│   │   ├── service-storage.svg
+│   │   ├── ui-consistency.css
+│   │   ├── v08-model.js
+│   │   ├── v09-model.js
+│   │   ├── v09.css
+│   │   ├── v10-flow.js
+│   │   ├── v10-model.js
+│   │   ├── v14-model.js
+│   │   ├── v14-preview.js
+│   │   ├── v14.css
+│   │   ├── v15-context.css
+│   │   ├── v15-duty.js
+│   │   ├── v15-flow.js
+│   │   ├── v15-legacy.js
+│   │   ├── v15-materials.js
+│   │   ├── v15-model.js
+│   │   ├── v15-preview.js
+│   │   ├── v15.css
+│   │   ├── v16-model.js
+│   │   ├── v16-preview.js
+│   │   ├── v17-preview.js
+│   │   ├── v18-preview.js
+│   │   ├── v19-preview.js
+│   │   ├── v20-duty.css
+│   │   ├── v20-duty.js
+│   │   ├── v20-model.js
+│   │   ├── v20-presentation.js
+│   │   ├── v20-preview.js
+│   │   ├── v20.css
+│   │   ├── v21-model.js
+│   │   ├── v21-preview.js
+│   │   ├── v21-v22.css
+│   │   ├── v22-model.js
+│   │   └── v22-preview.js
+│   ├── ad-cooperation.html
+│   ├── banner-admin.html
+│   ├── discovery-buttons.html
+│   ├── g01.html
+│   ├── g02.html
+│   ├── g03.html
+│   ├── g04.html
+│   ├── navigation-icon-options.html
+│   ├── services.html
+│   ├── v01-v02.html
+│   ├── v03.html
+│   ├── v04.html
+│   ├── v05.html
+│   ├── v06.html
+│   ├── v07.html
+│   ├── v08.html
+│   ├── v09.html
+│   ├── v10.html
+│   ├── v11.html
+│   ├── v12.html
+│   ├── v13.html
+│   ├── v14.html
+│   ├── v15-duty.html
+│   ├── v15-mobile-legacy.html
+│   ├── v15-rework.html
+│   ├── v15.html
+│   ├── v16.html
+│   ├── v17.html
+│   ├── v18.html
+│   ├── v19.html
+│   ├── v20-duty.html
+│   ├── v20.html
+│   ├── v21.html
+│   ├── v22.html
+│   ├── v23.html
+│   ├── v24.html
+│   ├── v25.html
+│   ├── v26.html
+│   └── v27.html
+├── redbook/
+│   ├── post01/
+│   │   ├── text.txt
+│   │   ├── ✈️机票 APP 界面｜3 招做出清爽高级感 UI_1_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── ✈️机票 APP 界面｜3 招做出清爽高级感 UI_2_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── ✈️机票 APP 界面｜3 招做出清爽高级感 UI_3_灯野鹿设计_来自小红书网页版.jpg
+│   │   └── ✈️机票 APP 界面｜3 招做出清爽高级感 UI_4_灯野鹿设计_来自小红书网页版.jpg
+│   ├── post02/
+│   │   ├── text.txt
+│   │   ├── 这才是：简约清爽的UI设计！_1_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── 这才是：简约清爽的UI设计！_2_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── 这才是：简约清爽的UI设计！_3_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── 这才是：简约清爽的UI设计！_4_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── 这才是：简约清爽的UI设计！_5_灯野鹿设计_来自小红书网页版.jpg
+│   │   ├── 这才是：简约清爽的UI设计！_6_灯野鹿设计_来自小红书网页版.jpg
+│   │   └── 这才是：简约清爽的UI设计！_7_灯野鹿设计_来自小红书网页版.jpg
+│   └── post03/
+│       ├── B端健身界面｜做出极简高效的运动 UI_1_灯野鹿设计_来自小红书网页版.jpg
+│       ├── B端健身界面｜做出极简高效的运动 UI_3_灯野鹿设计_来自小红书网页版.jpg
+│       ├── B端健身界面｜做出极简高效的运动 UI_5_灯野鹿设计_来自小红书网页版.jpg
+│       └── text.txt
+├── scripts/
+│   ├── check-workspace-boundaries.cjs
+│   ├── prepare-ui-development-handoff.cjs
+│   ├── prototype-closeout-suites.json
+│   ├── v15-browser-helpers.cjs
+│   ├── verify-address-edit-continuity.cjs
+│   ├── verify-admin-input-refinement.cjs
+│   ├── verify-admin-web-carrier.cjs
+│   ├── verify-application-leave-protection.cjs
+│   ├── verify-banner-custom-schedule.cjs
+│   ├── verify-banner-date-upload.cjs
+│   ├── verify-banner-first-use.cjs
+│   ├── verify-banner-home-preview.cjs
+│   ├── verify-banner-preview.cjs
+│   ├── verify-banner-standard-service.cjs
+│   ├── verify-banner-task-refinement.cjs
+│   ├── verify-billing-form-continuity.cjs
+│   ├── verify-candidate-pending-continuity.cjs
+│   ├── verify-candidate-profile-return.cjs
+│   ├── verify-candidate-selection-continuity.cjs
+│   ├── verify-commerce-acceptance.cjs
+│   ├── verify-commerce.cjs
+│   ├── verify-contact-continuity.cjs
+│   ├── verify-discovery-buttons.cjs
+│   ├── verify-discovery-tools.cjs
+│   ├── verify-earlier-task-refinement.cjs
+│   ├── verify-fee-item-continuity.cjs
+│   ├── verify-g-series.cjs
+│   ├── verify-home-service-continuity.cjs
+│   ├── verify-list-continuity.cjs
+│   ├── verify-mobile-foundations.cjs
+│   ├── verify-mobile-time-publish.cjs
+│   ├── verify-navigation-icon-options.cjs
+│   ├── verify-navigation-state.cjs
+│   ├── verify-order-form-leave.cjs
+│   ├── verify-profile-leave-protection.cjs
+│   ├── verify-profile-return-continuity.cjs
+│   ├── verify-prototype-closeout.cjs
+│   ├── verify-prototype-state-gaps.cjs
+│   ├── verify-provider-edit-continuity.cjs
+│   ├── verify-provider-field-continuity.cjs
+│   ├── verify-publish-field-continuity.cjs
+│   ├── verify-publish-pending-continuity.cjs
+│   ├── verify-publish-replacement-protection.cjs
+│   ├── verify-publish-result-invalidation.cjs
+│   ├── verify-qualification-cache.cjs
+│   ├── verify-review-dialog-continuity.cjs
+│   ├── verify-review-failed-query-protection.cjs
+│   ├── verify-review-photo-continuity.cjs
+│   ├── verify-reviews-archive.cjs
+│   ├── verify-reviews-context.cjs
+│   ├── verify-reviews-preview.cjs
+│   ├── verify-reviews-secondary.cjs
+│   ├── verify-reviews-simplification.cjs
+│   ├── verify-service-application-handoff.cjs
+│   ├── verify-service-detail-return.cjs
+│   ├── verify-service-list-return.cjs
+│   ├── verify-service-notification-return.cjs
+│   ├── verify-service-order-context.cjs
+│   ├── verify-service-sheet-isolation.cjs
+│   ├── verify-services-preview.cjs
+│   ├── verify-ui-consistency-pilot.cjs
+│   ├── verify-ui-consistency-rollout.cjs
+│   ├── verify-v01-v02-preview.cjs
+│   ├── verify-v03-preview.cjs
+│   ├── verify-v04-preview.cjs
+│   ├── verify-v05-account-entry.cjs
+│   ├── verify-v05-preview.cjs
+│   ├── verify-v06-preview.cjs
+│   ├── verify-v07-preview.cjs
+│   ├── verify-v08-preview.cjs
+│   ├── verify-v09-preview.cjs
+│   ├── verify-v10-preview.cjs
+│   ├── verify-v11-review.cjs
+│   ├── verify-v14-preview.cjs
+│   ├── verify-v14-review.cjs
+│   ├── verify-v15-materials.cjs
+│   ├── verify-v15-preview.cjs
+│   ├── verify-v15-review.cjs
+│   ├── verify-v20-preview.cjs
+│   ├── verify-v20-task-ui.cjs
+│   ├── verify-v21-drillthrough.cjs
+│   ├── verify-v21-v22-preview.cjs
+│   └── verify-v23-preview.cjs
+├── tests/
+│   ├── fixtures/
+│   │   ├── v15-creation-baseline/
+│   │   │   ├── previews/
+│   │   │   │   ├── assets/
+│   │   │   │   │   ├── admin-web.css
+│   │   │   │   │   ├── mobile-foundations.css
+│   │   │   │   │   ├── v09.css
+│   │   │   │   │   ├── v14.css
+│   │   │   │   │   ├── v15-context.css
+│   │   │   │   │   ├── v15-materials.js
+│   │   │   │   │   ├── v15-model.js
+│   │   │   │   │   ├── v15-preview.js
+│   │   │   │   │   └── v15.css
+│   │   │   │   └── v15.html
+│   │   │   ├── .gitattributes
+│   │   │   └── README.md
+│   │   └── ui-consistency-baseline-20261027.json
+│   ├── helpers/
+│   │   ├── ai-feature-planning-validator.cjs
+│   │   ├── development-record-validator.cjs
+│   │   └── development-remapping-validator.cjs
+│   ├── admin-web-carrier.test.cjs
+│   ├── ai-feature-planning.test.cjs
+│   ├── ascii-design.test.cjs
+│   ├── banner-custom-schedule.test.cjs
+│   ├── banner-date-upload.test.cjs
+│   ├── banner-home-preview.test.cjs
+│   ├── banner-preview.test.cjs
+│   ├── banner-standard-confirmation.test.cjs
+│   ├── commerce-model.test.cjs
+│   ├── commerce-preview.test.cjs
+│   ├── content-heating-deferral.test.cjs
+│   ├── content-heating-delivery-activation.test.cjs
+│   ├── content-heating-pool-policy.test.cjs
+│   ├── content-heating-purchase-model.test.cjs
+│   ├── content-heating-refund-confirmed.test.cjs
+│   ├── content-heating-release-renewal-report.test.cjs
+│   ├── content-heating-replacement-limits.test.cjs
+│   ├── content-heating-scope.test.cjs
+│   ├── development-decisions.test.cjs
+│   ├── development-remapping.test.cjs
+│   ├── discover-navigation-design.test.cjs
+│   ├── discover-navigation-plan.test.cjs
+│   ├── discovery-feed-layout-refinement-design.test.cjs
+│   ├── discovery-first-release.test.cjs
+│   ├── discovery-v06-layout-plan.test.cjs
+│   ├── earlier-pages-task-refinement.test.cjs
+│   ├── exception-finance-planning.test.cjs
+│   ├── executable-development-plan.test.cjs
+│   ├── g-series-design.test.cjs
+│   ├── g-series-preview.test.cjs
+│   ├── merchant-banner-changes-review-renewal.test.cjs
+│   ├── merchant-banner-delivery.test.cjs
+│   ├── merchant-banner-refund-confirmed.test.cjs
+│   ├── merchant-drawer-onboarding-confirmed.test.cjs
+│   ├── merchant-membership-refund-confirmed.test.cjs
+│   ├── merchant-membership-refund-proposal.test.cjs
+│   ├── merchant-pricing-planning.test.cjs
+│   ├── merchant-profile-stat-icons-design.test.cjs
+│   ├── merchant-profile-subscription-design.test.cjs
+│   ├── merchant-profile-subscription-plan.test.cjs
+│   ├── miniapp-filing-progress.test.cjs
+│   ├── miniprogram-cloud-environment-binding.test.cjs
+│   ├── mobile-time-publish.test.cjs
+│   ├── module-planning.test.cjs
+│   ├── monetization-planning.test.cjs
+│   ├── navigation-state.test.cjs
+│   ├── new-commerce-ascii.test.cjs
+│   ├── post-registration-development.test.cjs
+│   ├── prd-v2.test.cjs
+│   ├── prototype-closeout.test.cjs
+│   ├── qd03-sp07-foundation.test.cjs
+│   ├── qualification-cache.test.cjs
+│   ├── react-frontend-decision.test.cjs
+│   ├── resident-ai-allowance-confirmed.test.cjs
+│   ├── reviews-archive.test.cjs
+│   ├── reviews-context.test.cjs
+│   ├── reviews-preview.test.cjs
+│   ├── reviews-secondary.test.cjs
+│   ├── service-journey-documentation.test.cjs
+│   ├── services-preview.test.cjs
+│   ├── shared-understanding-audit.test.cjs
+│   ├── sp-reuse-principle.test.cjs
+│   ├── sp01-api-floor-matrix.test.cjs
+│   ├── sp01-chunk-experiment.test.cjs
+│   ├── sp01-closeout-boundary.test.cjs
+│   ├── sp01-closeout-reconciliation.test.cjs
+│   ├── sp01-cloudbase-sdk-contract.test.cjs
+│   ├── sp01-device-probe.test.cjs
+│   ├── sp01-endurance-web-budget-proposal.test.cjs
+│   ├── sp01-environment-probe.test.cjs
+│   ├── sp01-guarded-evidence.test.cjs
+│   ├── sp01-guarded-range.test.cjs
+│   ├── sp01-huawei-gfxinfo-swipe.test.cjs
+│   ├── sp01-maintenance-candidate.test.cjs
+│   ├── sp01-network-home-wifi.test.cjs
+│   ├── sp01-network-huawei-pakomo-overrun-current.test.cjs
+│   ├── sp01-network-huawei-pakomo-screen-sleep-follow-up.test.cjs
+│   ├── sp01-network-pakomo-bounded.test.cjs
+│   ├── sp01-network-pakomo-counter-correlated.test.cjs
+│   ├── sp01-network-profile-method.test.cjs
+│   ├── sp01-network-samples.test.cjs
+│   ├── sp01-pakomo-control-runtime.test.cjs
+│   ├── sp01-pakomo-current-attempt.test.cjs
+│   ├── sp01-r01-residual-risk.test.cjs
+│   ├── sp01-range-entry.test.cjs
+│   ├── sp01-range-probe.test.cjs
+│   ├── sp01-range-reader.test.cjs
+│   ├── sp01-readiness-review.test.cjs
+│   ├── sp01-recovery-capability.test.cjs
+│   ├── sp01-refresh-rate-report.test.cjs
+│   ├── sp01-shared-boundary-paths.test.cjs
+│   ├── sp01-shared-core-evidence.test.cjs
+│   ├── sp01-storage-probe.test.cjs
+│   ├── sp01-taro-432-maintenance-followup.test.cjs
+│   ├── sp01-taro-artifacts.test.cjs
+│   ├── sp01-taro-build-stats.test.cjs
+│   ├── sp01-taro-candidates.test.cjs
+│   ├── sp01-taro-compatibility.test.cjs
+│   ├── sp01-taro-malicious-archive.test.cjs
+│   ├── sp01-taro-own-declarations.test.cjs
+│   ├── sp01-taro-release-comparison.test.cjs
+│   ├── sp01-taro-reuse-review.test.cjs
+│   ├── sp01-taro-security-followup.test.cjs
+│   ├── sp01-taro-type-policy.test.cjs
+│   ├── sp01-taro-vite-runner-comparison.test.cjs
+│   ├── sp01-toolchain-probe.test.cjs
+│   ├── sp01-transport-sizing.test.cjs
+│   ├── sp01-weak-network-tool-review.test.cjs
+│   ├── sp01-web-browser-smoke.test.cjs
+│   ├── sp01-web-react-probe.test.cjs
+│   ├── sp02-platform-evidence.test.cjs
+│   ├── sp03-data-privacy-deletion.test.cjs
+│   ├── sp04-operations-configuration.test.cjs
+│   ├── sp05-page-acceptance-contract.test.cjs
+│   ├── sp06-resource-and-batch-plan.test.cjs
+│   ├── sp07-performance-measurement-entry.test.cjs
+│   ├── sp07-workspace-boundaries.test.cjs
+│   ├── sp08-a3-03-github-oidc-origin-preflight.test.cjs
+│   ├── sp08-a3-03-github-oidc-smoke-client.test.cjs
+│   ├── sp08-a3-03-github-oidc-workflow-publish.test.cjs
+│   ├── sp08-canonical-json.test.cjs
+│   ├── sp08-data-request-contract.test.cjs
+│   ├── sp08-f09-idempotency-reuse.test.cjs
+│   ├── sp08-f09-version-precondition.test.cjs
+│   ├── sp08-node-idempotency-adapter.test.cjs
+│   ├── ui-consistency-design.test.cjs
+│   ├── ui-consistency-pilot.test.cjs
+│   ├── ui-consistency-rollout.test.cjs
+│   ├── ui-development-handoff.test.cjs
+│   ├── v01-v02-preview.test.cjs
+│   ├── v03-preview.test.cjs
+│   ├── v04-preview.test.cjs
+│   ├── v05-preview.test.cjs
+│   ├── v06-preview.test.cjs
+│   ├── v07-preview.test.cjs
+│   ├── v08-preview.test.cjs
+│   ├── v09-preview.test.cjs
+│   ├── v1-development-preflight.test.cjs
+│   ├── v1-integration-status.test.cjs
+│   ├── v1-payment-access-research.test.cjs
+│   ├── v1-pricing-budget.test.cjs
+│   ├── v1-scope-confirmed.test.cjs
+│   ├── v10-preview.test.cjs
+│   ├── v11-ui-flow-naming-review.test.cjs
+│   ├── v14-preview.test.cjs
+│   ├── v14-review-implementation.test.cjs
+│   ├── v14-ui-flow-naming-review.test.cjs
+│   ├── v15-flow.test.cjs
+│   ├── v15-materials.test.cjs
+│   ├── v15-preview.test.cjs
+│   ├── v15-review-implementation.test.cjs
+│   ├── v15-rework.test.cjs
+│   ├── v15-ui-flow-naming-review.test.cjs
+│   ├── v15-v16-management-carrier-design.test.cjs
+│   ├── v17-v19-ui-flow-naming-review.test.cjs
+│   ├── v2-roadmap.test.cjs
+│   ├── v20-ascii-refinement-design.test.cjs
+│   ├── v20-preview.test.cjs
+│   ├── v20-review-workbench-ascii.test.cjs
+│   ├── v20-task-presentation.test.cjs
+│   ├── v21-drillthrough.test.cjs
+│   ├── v21-v22-ascii-task.test.cjs
+│   ├── v21-v22-preview.test.cjs
+│   ├── v23-preview.test.cjs
+│   ├── validate-development-plan.ps1
+│   ├── validate-devtools-connection.ps1
+│   ├── validate-devtools-installation.ps1
+│   ├── validate-devtools-rename.ps1
+│   ├── validate-miniapp-avatar.ps1
+│   ├── validate-miniapp-logo-directions.ps1
+│   ├── validate-registration-checklist.ps1
+│   ├── validate-registration-handoff.ps1
+│   ├── validate-selected-ui-20261009.ps1
+│   ├── validate-structured-design.ps1
+│   ├── validate-ui-b-promotion.ps1
+│   ├── validate-ui-b-refinement.ps1
+│   ├── validate-ui-design-v2.ps1
+│   ├── validate-ui-design.ps1
+│   ├── validate-ui-request-revision-v2.ps1
+│   ├── validate-ui-request-revision.ps1
+│   └── validate-ui-v02-comparison.ps1
+├── tools/
+│   ├── sp01-device-probe/
+│   │   ├── miniprogram/
+│   │   │   ├── pages/
+│   │   │   │   └── index/
+│   │   │   │       ├── index.js
+│   │   │   │       ├── index.json
+│   │   │   │       └── index.wxml
+│   │   │   ├── utils/
+│   │   │   │   └── report.js
+│   │   │   ├── app.js
+│   │   │   ├── app.json
+│   │   │   └── app.wxss
+│   │   ├── README.md
+│   │   └── project.config.json
+│   ├── sp01-network-probe/
+│   │   ├── README.md
+│   │   ├── collect.cjs
+│   │   └── summarize.cjs
+│   ├── sp01-range-probe/
+│   │   ├── function/
+│   │   │   ├── handler.js
+│   │   │   ├── index.js
+│   │   │   ├── package-lock.json
+│   │   │   └── package.json
+│   │   ├── README.md
+│   │   └── build.cjs
+│   ├── sp01-shared-core-probe/
+│   │   ├── shared/
+│   │   │   ├── api.ts
+│   │   │   ├── contracts.ts
+│   │   │   ├── model.ts
+│   │   │   └── react.ts
+│   │   ├── README.md
+│   │   ├── boundaries.real.test.cjs
+│   │   ├── browser.real.cjs
+│   │   ├── check-boundaries.cjs
+│   │   ├── core.real.test.cjs
+│   │   ├── maintenance-manifest.cjs
+│   │   ├── maintenance.workspace.package-lock.json
+│   │   ├── miniapp.tsx
+│   │   ├── prepare-maintenance.cjs
+│   │   ├── prepare.cjs
+│   │   ├── verify-maintenance.real.cjs
+│   │   ├── web.tsx
+│   │   └── workspace.package-lock.json
+│   ├── sp01-storage-probe/
+│   │   ├── cloudfunctions/
+│   │   │   └── sp01IdentityProbe/
+│   │   │       ├── handler.js
+│   │   │       ├── identity-contract.js
+│   │   │       ├── index.js
+│   │   │       ├── package-lock.json
+│   │   │       └── package.json
+│   │   ├── miniprogram/
+│   │   │   ├── pages/
+│   │   │   │   ├── index/
+│   │   │   │   │   ├── index.js
+│   │   │   │   │   ├── index.json
+│   │   │   │   │   └── index.wxml
+│   │   │   │   └── network/
+│   │   │   │       ├── index.js
+│   │   │   │       ├── index.json
+│   │   │   │       └── index.wxml
+│   │   │   ├── utils/
+│   │   │   │   ├── network-samples.js
+│   │   │   │   ├── network-workflow.js
+│   │   │   │   ├── probe-contract.js
+│   │   │   │   └── probe-workflow.js
+│   │   │   ├── app.js
+│   │   │   ├── app.json
+│   │   │   └── app.wxss
+│   │   ├── .gitignore
+│   │   ├── README.md
+│   │   ├── check-download-sdk.cjs
+│   │   ├── check-runtime.cjs
+│   │   ├── chunk-read-experiment.cjs
+│   │   ├── project.config.json
+│   │   ├── range-reader.cjs
+│   │   └── transport-sizing.cjs
+│   ├── sp01-taro-431-baseline-audit/
+│   │   ├── README.md
+│   │   ├── npm-audit-production-report-20261103.json
+│   │   ├── npm-audit-public-report-20261103.json
+│   │   ├── package-lock.json
+│   │   └── package.json
+│   ├── sp01-taro-432-audit/
+│   │   ├── config/
+│   │   │   └── index.ts
+│   │   ├── maintenance-followup-20261103/
+│   │   │   ├── archive.exit-code.txt
+│   │   │   ├── archive.log
+│   │   │   ├── baseline.package-lock.json
+│   │   │   ├── baseline.package.json
+│   │   │   ├── build-weapp.exit-code.txt
+│   │   │   ├── build-weapp.log
+│   │   │   ├── candidate.package-lock.json
+│   │   │   ├── candidate.package.json
+│   │   │   ├── npm-audit-baseline-full.json
+│   │   │   ├── npm-audit-baseline-production.json
+│   │   │   ├── npm-audit-candidate-full.json
+│   │   │   ├── npm-audit-candidate-production.json
+│   │   │   ├── npm-ls-candidate.json
+│   │   │   ├── typecheck.exit-code.txt
+│   │   │   ├── typecheck.log
+│   │   │   └── vendor-typecheck.log
+│   │   ├── src/
+│   │   │   ├── pages/
+│   │   │   │   └── index/
+│   │   │   │       ├── index.config.ts
+│   │   │   │       └── index.tsx
+│   │   │   ├── app.config.ts
+│   │   │   └── app.tsx
+│   │   ├── type-policy-cases/
+│   │   │   ├── invalid-api.ts
+│   │   │   └── invalid-component.tsx
+│   │   ├── variants/
+│   │   │   ├── archive-fix.json
+│   │   │   ├── peer-fix.json
+│   │   │   └── unified18.package-lock.json
+│   │   ├── .gitignore
+│   │   ├── README.md
+│   │   ├── THIRD-PARTY-NOTICES.md
+│   │   ├── babel.config.cjs
+│   │   ├── candidate-manifest.cjs
+│   │   ├── capture-build-stats.cjs
+│   │   ├── check-own-declarations.cjs
+│   │   ├── check-type-policy.cjs
+│   │   ├── inspect-artifacts.cjs
+│   │   ├── npm-audit-production-report-20261103.json
+│   │   ├── npm-audit-public-report-20261103.json
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── prepare.cjs
+│   │   ├── project.config.json
+│   │   ├── tsconfig.app.json
+│   │   ├── tsconfig.json
+│   │   └── verify-archive-compatibility.cjs
+│   ├── sp01-taro-probe/
+│   │   ├── config/
+│   │   │   └── index.ts
+│   │   ├── src/
+│   │   │   ├── pages/
+│   │   │   │   └── index/
+│   │   │   │       ├── index.config.ts
+│   │   │   │       └── index.tsx
+│   │   │   ├── app.config.ts
+│   │   │   └── app.tsx
+│   │   ├── type-policy-cases/
+│   │   │   ├── invalid-api.ts
+│   │   │   └── invalid-component.tsx
+│   │   ├── variants/
+│   │   │   ├── archive-fix.json
+│   │   │   ├── peer-fix.json
+│   │   │   └── unified18.package-lock.json
+│   │   ├── README.md
+│   │   ├── THIRD-PARTY-NOTICES.md
+│   │   ├── babel.config.cjs
+│   │   ├── candidate-manifest.cjs
+│   │   ├── capture-build-stats.cjs
+│   │   ├── check-own-declarations.cjs
+│   │   ├── check-type-policy.cjs
+│   │   ├── inspect-artifacts.cjs
+│   │   ├── package.json
+│   │   ├── prepare.cjs
+│   │   ├── project.config.json
+│   │   ├── tsconfig.app.json
+│   │   ├── tsconfig.json
+│   │   └── verify-archive-compatibility.cjs
+│   ├── sp01-toolchain-probe/
+│   │   ├── fixtures/
+│   │   │   ├── invalid.ts
+│   │   │   └── valid.ts
+│   │   ├── README.md
+│   │   ├── check.cjs
+│   │   ├── package-lock.json
+│   │   └── package.json
+│   ├── sp01-web-react-probe/
+│   │   ├── fixtures/
+│   │   │   └── invalid.tsx
+│   │   ├── src/
+│   │   │   └── main.tsx
+│   │   ├── README.md
+│   │   ├── THIRD-PARTY-NOTICES.md
+│   │   ├── browser-smoke.cjs
+│   │   ├── index.html
+│   │   ├── package-lock.json
+│   │   ├── package.json
+│   │   ├── prepare.cjs
+│   │   ├── tsconfig.invalid.json
+│   │   ├── tsconfig.json
+│   │   └── vite.config.ts
+│   └── sp08-a3-03-github-oidc-smoke/
+│       ├── oidc-origin-preflight.cjs
+│       └── oidc-smoke.cjs
+├── .gitattributes
+├── .gitignore
+├── AGENTS.md
+├── CONTEXT.md
+├── package-lock.json
+├── package.json
+├── tsconfig.base.json
+└── tsconfig.json
+```

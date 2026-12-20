@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1080" viewBox="0 0 1760 1080" role="img"><title>湘邻湘友 ER 07 · 评分与回应</title><g font-family="Microsoft YaHei, Microsoft YaHei UI, sans-serif">
+<rect x="0" y="0" width="1760" height="1080" rx="0" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<rect x="50" y="40" width="8" height="76" rx="4" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="82" y="70" font-size="36" fill="#122f48" font-weight="700" text-anchor="start">评分与回应  ·  ER 图</text>
+<text x="82" y="114" font-size="21" fill="#4e6477" font-weight="400" text-anchor="start">湘邻湘友   /   逻辑模型     ·     箭头从引用字段指向目标主键。两端数字表示对应记录的数量，N 表示多条。</text>
+<rect x="1488" y="44" width="212" height="58" rx="29" fill="#122f48" stroke="none" stroke-width="2"/>
+<text x="1594" y="82" font-size="24" fill="#ffffff" font-weight="700" text-anchor="middle">O2O    /    07</text>
+<rect x="50" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="163" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="50" y="207" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="70" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">正式交易</text>
+<text x="70" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">trades</text>
+<text x="70" y="274" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">kind</text>
+<text x="70" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">rateBps</text>
+<rect x="676" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="163" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="676" y="207" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="696" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">评价资格</text>
+<text x="696" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">reviewEligibility</text>
+<text x="696" y="274" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">REF</text>
+<text x="772" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">source</text>
+<text x="696" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">authorId</text>
+<rect x="1302" y="163" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="163" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="1302" y="207" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="1322" y="196" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">账号</text>
+<text x="1322" y="225" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">accounts</text>
+<text x="1322" y="274" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="274" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="310" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="310" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">realm</text>
+<text x="1322" y="346" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="1398" y="346" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">subjectRef</text>
+<rect x="50" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="50" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="70" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">数值和图文版本</text>
+<text x="70" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">ratingVersions</text>
+<text x="70" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="146" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">ratingId</text>
+<text x="70" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">revision</text>
+<rect x="676" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="676" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="696" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">方向评分</text>
+<text x="696" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">ratings</text>
+<text x="696" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">eligibilityId</text>
+<text x="696" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="772" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">subjectPersonId</text>
+<rect x="1302" y="477" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="1302" y="477" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="1302" y="521" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="1322" y="510" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">回应版本</text>
+<text x="1322" y="539" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">ratingReplies</text>
+<text x="1322" y="588" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="1398" y="588" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="1322" y="624" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="624" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">authorId</text>
+<text x="1322" y="660" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="1398" y="660" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">ratingId</text>
+<rect x="50" y="791" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="50" y="791" width="408" height="78" rx="15" fill="#036f67" stroke="none" stroke-width="2"/>
+<rect x="50" y="835" width="408" height="34" rx="0" fill="#036f67" stroke="none" stroke-width="2"/>
+<text x="70" y="824" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">角色评分汇总</text>
+<text x="70" y="853" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">ratingSummaries</text>
+<text x="70" y="902" font-size="17" fill="#036f67" font-weight="700" text-anchor="start">PK</text>
+<text x="146" y="902" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="70" y="938" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">FK</text>
+<text x="146" y="938" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">personId</text>
+<text x="70" y="974" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="146" y="974" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">kind</text>
+<rect x="676" y="791" width="408" height="202" rx="16" fill="#ffffff" stroke="#c2d4df" stroke-width="2"/>
+<rect x="676" y="791" width="408" height="78" rx="15" fill="#245492" stroke="none" stroke-width="2"/>
+<rect x="676" y="835" width="408" height="34" rx="0" fill="#245492" stroke="none" stroke-width="2"/>
+<text x="696" y="824" font-size="24" fill="#ffffff" font-weight="700" text-anchor="start">自然人去重标识</text>
+<text x="696" y="853" font-size="20" fill="#e4f5fa" font-weight="500" text-anchor="start">personKeys</text>
+<text x="696" y="902" font-size="17" fill="#245492" font-weight="700" text-anchor="start">PK</text>
+<text x="772" y="902" font-size="20" fill="#122f48" font-weight="700" text-anchor="start">_id</text>
+<text x="696" y="938" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="938" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">matchRef</text>
+<text x="696" y="974" font-size="17" fill="#4e6477" font-weight="700" text-anchor="start">字段</text>
+<text x="772" y="974" font-size="20" fill="#122f48" font-weight="400" text-anchor="start">source</text>
+<path d="M676 264 L458 264" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="676" cy="264" r="4" fill="#466a86"/><path d="M458 264 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="567" y="249" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">source.id</text>
+<text x="642" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="492" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<path d="M1084 264 L1302 264" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1084" cy="264" r="4" fill="#466a86"/><path d="M1302 264 l-13 7 l0 -14 Z" fill="#466a86"/>
+<text x="1193" y="249" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">authorId</text>
+<text x="1118" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1268" y="293" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M880 477 L880 365" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="477" r="4" fill="#466a86"/><path d="M880 365 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="729" y="404" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="428" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">eligibilityId</text>
+<text x="916" y="463" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..1</text>
+<text x="916" y="391" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1506 477 L1506 365" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1506" cy="477" r="4" fill="#466a86"/><path d="M1506 365 l-7 13 l14 0 Z" fill="#466a86"/>
+<rect x="1355" y="404" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="1506" y="428" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">authorId</text>
+<text x="1542" y="463" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1542" y="391" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M458 578 L676 578" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="458" cy="578" r="4" fill="#466a86"/><path d="M676 578 l-13 7 l0 -14 Z" fill="#466a86"/>
+<text x="567" y="563" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">ratingId</text>
+<text x="492" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="642" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M1302 578 L1084 578" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="1302" cy="578" r="4" fill="#466a86"/><path d="M1084 578 l13 -7 l0 14 Z" fill="#466a86"/>
+<text x="1193" y="563" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">ratingId</text>
+<text x="1268" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="1118" y="607" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M880 679 L880 791" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="880" cy="679" r="4" fill="#466a86"/><path d="M880 791 l7 -13 l-14 0 Z" fill="#466a86"/>
+<rect x="729" y="718" width="302" height="34" rx="6" fill="#f3f7fa" stroke="none" stroke-width="2"/>
+<text x="880" y="742" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">subjectPersonId</text>
+<text x="916" y="705" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="916" y="777" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<path d="M458 892 L676 892" stroke="#466a86" stroke-width="2.5"/>
+<circle cx="458" cy="892" r="4" fill="#466a86"/><path d="M676 892 l-13 7 l0 -14 Z" fill="#466a86"/>
+<text x="567" y="877" font-size="19" fill="#122f48" font-weight="600" text-anchor="middle">personId</text>
+<text x="492" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">0..N</text>
+<text x="642" y="921" font-size="18" fill="#036f67" font-weight="700" text-anchor="middle">1</text>
+<text x="50" y="1050" font-size="19" fill="#4e6477" font-weight="400" text-anchor="start">PK 主键    ·    FK 逻辑引用    ·    REF 按类型选择目标    ·    ? 可空或有条件必填    ·    仅展示关键字段与关系，完整定义见数据字典</text>
+<text x="1705" y="1050" font-size="19" fill="#4e6477" font-weight="500" text-anchor="end">568a0e8   /   设计稿</text>
+</g></svg>
