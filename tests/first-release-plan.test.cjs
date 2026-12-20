@@ -67,6 +67,25 @@ test('confirmed phased scope keeps full product acceptance open and documents na
   assert.ok(document.includes('连续14天稳定观察'));
 });
 
+test('FR05 records a per-shop public-display trial without expiring free basic display', () => {
+  assert.deepEqual(plan.merchantTrial, {
+    scope: 'per-merchant-profile',
+    durationDays: 30,
+    start: 'first-approved-homepage-publication-visible-to-ordinary-visitors',
+    resetOnEditOrReapproval: false,
+    afterExpiry: 'keep-authorized-compliant-basic-display-in-original-placements',
+    retainedDisplay: ['homepage', 'approved-profile', 'approved-public-images-and-text', 'service-area', 'authorized-contact-details'],
+    requiresPaidPlanForBasicDisplay: false,
+    createsPaymentOrPaidTerm: false,
+    autoRenews: false,
+  });
+  const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  assert.match(document, /D01\/D02 已确认/);
+  assert.match(document, /经营版未开放及商家未购买两种情形/);
+  assert.match(document, /到期继续免费展示基础主页、已审核资料、原位置获准公开且仍合规的图文、服务区域及仍授权公开的联系方式/);
+  assert.ok(plan.deferred.includes('advertising'));
+});
+
 test('FR00 maps first-release contracts to code, remaining evidence, and a gated next unit', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   for (const contract of ['BA01/03/04/11/15', 'E02/BA03', 'E03/BA10/BA11/BA13', 'BA09/TX11', 'BA05/13', 'E04/BA08/TX06/07', 'BA07/TX05', 'QG01/E03']) {

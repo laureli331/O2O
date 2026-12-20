@@ -198,7 +198,7 @@ test('PRD technical navigation points to existing release, privacy and business 
 
 test('PRD integrates product journeys, launch scope, operations and commercial boundaries', () => {
   const scope = section(prd, '### 2.4 ', '## 3.');
-  terms(scope, ['维修和跑腿', '跑腿附件上传和下载首发暂缓', '免费试用基础展示', '付费经营版、续购、券、Banner', '结束和到期内容处理另行确认', '多收退款'], 'First launch scope');
+  terms(scope, ['维修和跑腿', '跑腿附件上传和下载首发暂缓', '免费试用基础展示', '付费经营版、续购、券、Banner', '到期继续免费展示获准内容', '多收退款'], 'First launch scope');
 
   const journeys = section(prd, '### 4.1 ', '### 4.2 ');
   terms(journeys, ['首页浏览居民需求', '发现浏览商家内容', '一个有效轮次最多一位承接人', '断网后查原结果', '闲置买卖与其它服务（延后）', '争议暂缓'], 'Product journeys');
@@ -227,7 +227,7 @@ test('source analysis is connected to current business rules for all API groups'
   terms(reconciliation, ['repair.publish', 'errand.publish', 'request.select', '金额改回同值', 'SP09', '七日最小回执', 'FR00-18、FR00-19'], 'Existing contracts and evidence');
 
   const decisions = section(prd, '### 17.3 ', '<a id="prd-historical-guide">');
-  terms(decisions, ['首发计划 D01/D02', '试用结束且付费权益尚未就绪', '是否延长', '优惠名额', '待取证的实施项', 'SP13 真实收退款能力'], 'Decisions and evidence');
+  terms(decisions, ['1A｜商家免费试用起算', '2A｜到期继续免费展示', '3A｜佣金试运营到期复核', '是否延长', '4A｜后续 Banner 首投', '首轮全平台 3 个名额', '待取证的实施项', 'SP13 真实收退款能力'], 'Decisions and evidence');
 
   const api = section(prd, '<a id="prd-api-design">', '<a id="prd-source-tree">');
   terms(section(api, '<a id="op-demand-publish">', '<a id="op-demand-update">'), ['普通需求不逐帖人工预审'], 'Resident publication');
@@ -241,4 +241,18 @@ test('source analysis is connected to current business rules for all API groups'
   terms(family(prd, 'T').get('T19'), ['标题下固定通知行', '返回原通知筛选和阅读位置'], 'Service notification navigation');
   terms(family(prd, 'N').get('N10'), ['标题下固定通知行'], 'Merchant notification navigation');
   terms(section(prd, '### 3.1 ', '### 3.2 '), ['撤回证件核验同意保留微信登录绑定', '7 个自然日'], 'Withdrawal scope');
+});
+
+test('confirmed merchant trial dates, visibility, commission review and Banner quota reach acceptance', () => {
+  const merchant = section(prd, '#### 首批免费试用的起算与到期', '#### 后续 Banner 首投');
+  terms(merchant, ['普通访客首次实际可见', '连续 30 天', '均不计时', '不重置起止时间', '原先获准的展示位置', '仍授权公开的联系方式', '撤回授权、违规和已下架', '付费经营版尚未可用和商家未购买', '届满只结束首批试用周期', '到期不自动扣款', '新增营销动态审核'], 'Confirmed trial and continued display');
+
+  const commission = section(prd, '### 8.5 ', '### 8.6 ');
+  terms(commission, ['按 3A 执行', '优先提交跑腿 3%、维修 5%', '正式费率、封顶及生效时间仍待试运营复核和审批'], 'Confirmed review, pending permanent rate');
+
+  const banner = section(prd, '#### 后续 Banner 首投', '## 12.');
+  terms(banner, ['首轮全平台共 3 个优惠名额', '额外补偿须经用户单独批准', '取消或核实超时未付款后释放', '支付未知时保留占用', '成功交付才消耗', '确认全额退款后恢复对应首投资格和名额', '重复事件只处理一次'], 'Confirmed Banner pilot');
+
+  const acceptance = section(read('docs/v1-quality-acceptance-20261027.md'), '### 9.5.1 ', '### 9.6 ');
+  terms(acceptance, ['在不同时间实际公开', '在截止前、截止时及截止后', '经营版未开放、商家未购买', '实际开通', '正式标准由试运营复核后另行批准', '四家符合条件的商家竞争三个优惠名额', '部分退款、退款未知及重复通知'], 'Acceptance scenarios');
 });

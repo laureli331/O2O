@@ -9,6 +9,17 @@
   "qualityContract": "docs/v1-quality-acceptance-20261027.json",
   "includedBusinesses": ["repair", "errand"],
   "merchantMode": "free-trial-basic-display",
+  "merchantTrial": {
+    "scope": "per-merchant-profile",
+    "durationDays": 30,
+    "start": "first-approved-homepage-publication-visible-to-ordinary-visitors",
+    "resetOnEditOrReapproval": false,
+    "afterExpiry": "keep-authorized-compliant-basic-display-in-original-placements",
+    "retainedDisplay": ["homepage", "approved-profile", "approved-public-images-and-text", "service-area", "authorized-contact-details"],
+    "requiresPaidPlanForBasicDisplay": false,
+    "createsPaymentOrPaidTerm": false,
+    "autoRenews": false
+  },
   "residentCommission": "time-limited-launch-trial",
   "commissionTrial": {
     "policyVersion": "2026-12-11",
