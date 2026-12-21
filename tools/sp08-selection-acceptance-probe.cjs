@@ -58,6 +58,7 @@ async function run(db, runId, ports) {
       || typeof ports?.isLogicalConflict !== 'function') throw new Error('local-driver-required');
 
   const inspect = ports.inspect ?? ((_details, work) => work(reply => reply));
+  const verifySameRound = ports.verifySameRound !== false;
   const normalizeAddError = ports.normalizeAddError ?? (error => error);
   const target = (phase, operation, { collection, data }) => ({ phase, operation, collection, record: data.kind });
   const document = record => db.collection(record.collection).doc(record.data._id);
@@ -113,19 +114,23 @@ async function run(db, runId, ports) {
   await insert('first-round', fixture, trade, receipt);
   for (const record of committed) await requireOwned(record, 'first-round-readback', 'commit-readback-unconfirmed');
 
-  let duplicateCommitted = false;
-  try {
-    await insert('same-round-conflict', duplicate);
-    duplicateCommitted = true;
-  } catch (error) {
-    if (!ports.isLogicalConflict(error)) throw error;
+  const checks = ['commit-readback'];
+  if (verifySameRound) {
+    let duplicateCommitted = false;
+    try {
+      await insert('same-round-conflict', duplicate);
+      duplicateCommitted = true;
+    } catch (error) {
+      if (!ports.isLogicalConflict(error)) throw error;
+    }
+    if (duplicateCommitted) {
+      await cleanup(removable());
+      throw new Error('logical-unique-index-not-enforced');
+    }
+    await requireAbsent(duplicate, 'same-round-readback', 'logical-unique-index-not-enforced');
+    await requireOwned(trade, 'same-round-readback', 'winning-trade-changed');
+    checks.push('logical-duplicate-absent');
   }
-  if (duplicateCommitted) {
-    await cleanup(removable());
-    throw new Error('logical-unique-index-not-enforced');
-  }
-  await requireAbsent(duplicate, 'same-round-readback', 'logical-unique-index-not-enforced');
-  await requireOwned(trade, 'same-round-readback', 'winning-trade-changed');
 
   await insert('second-round', secondTrade, secondReceipt);
   await requireOwned(secondTrade, 'second-round-readback', 'second-round-unconfirmed');
@@ -151,7 +156,7 @@ async function run(db, runId, ports) {
   return {
     ok: true,
     environmentId: ENVIRONMENT_ID,
-    checks: ['commit-readback', 'logical-duplicate-absent', 'separate-round-committed', 'rollback-absent', 'cleanup-confirmed'],
+    checks: [...checks, 'separate-round-committed', 'rollback-absent', 'cleanup-confirmed'],
     cleanedCount: cleanupRecords.length,
     ...(ports.retainRunMarker === true ? { retainedRunMarker: fixture.data._id } : {}),
   };

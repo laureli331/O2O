@@ -51,6 +51,7 @@ function buildCase(options = {}) {
       };
     },
     execute: options.db ? undefined : mockExecute,
+    verifySameRound: options.verifySameRound,
     log: line => logs.push(JSON.parse(line)),
   });
   return { main, calls, logs };
@@ -68,7 +69,7 @@ function backendError(code) {
   return Object.assign(new Error(privatePayload), backendReply(code));
 }
 
-function scenario(respond = () => undefined, { commitFlag = true } = {}) {
+function scenario(respond = () => undefined, { commitFlag = true, verifySameRound } = {}) {
   const events = [];
   let rows = new Map();
   let transactionNumber = 0;
@@ -114,8 +115,52 @@ function scenario(respond = () => undefined, { commitFlag = true } = {}) {
       });
     },
   };
-  return { ...buildCase({ db }), events };
+  return { ...buildCase({ db, verifySameRound }), events };
 }
+
+test('FR00-20 follow-up checks round-two commit and deliberate rollback without rerunning the confirmed duplicate', async () => {
+  assert.equal(typeof bundle.exports.verifySecondRoundAndRollback, 'function');
+  const { main, logs, events } = scenario((operation, record) => {
+    if (operation === 'add' && record === 'duplicate') assert.fail('duplicate write must not run');
+  }, { verifySameRound: false });
+  const result = await main({ token });
+  assert.deepEqual(result, {
+    ok: true, environmentId: ENVIRONMENT_ID,
+    checks: ['commit-readback', 'separate-round-committed', 'rollback-absent', 'cleanup-confirmed'],
+    cleanedCount: 4, retainedRunMarker: runId + '_fixture',
+  });
+  assert.deepEqual(events.filter(([operation]) => operation === 'add').map(([, record]) => record),
+    ['fixture', 'trade', 'receipt', 'second-trade', 'second-receipt', 'rollback', 'rollback-receipt']);
+  const operations = logs[0].operations;
+  assert.deepEqual(operations.filter(step => /commitTransaction|abortTransaction/.test(step.operation))
+    .map(step => [step.phase, step.transactionOutcome]), [
+    ['first-round', 'committed'], ['second-round', 'committed'], ['planned-rollback', 'rolled-back'],
+  ]);
+  assert.deepEqual(operations.filter(step => step.phase === 'rollback-readback').map(step => [step.record, step.status]),
+    [['rollback', 'ok'], ['rollback-receipt', 'ok']]);
+});
+
+test('FR00-20 follow-up stops before readback and cleanup when deliberate rollback cannot be confirmed', async () => {
+  const { main, logs, events } = scenario((operation, number) => {
+    if (operation === 'rollback' && number === 3) return backendReply('DATABASE_TRANSACTION_FAIL');
+  }, { verifySameRound: false });
+  assert.deepEqual(await main({ token }), { ok: false, code: unknownCode });
+  assert.deepEqual(events.at(-1), ['rollback', 3]);
+  assert(!events.some(([operation]) => operation === 'remove'));
+  assert.equal(logs[0].operations.at(-1).transactionOutcome, 'unknown');
+});
+
+test('FR00-20 full probe still stops on the generic error observed in the prior isolated run', async () => {
+  const { main, logs, events } = scenario((operation, record) => {
+    if (operation === 'add' && record === 'duplicate') return backendReply('DATABASE_REQUEST_FAILED');
+  });
+  assert.deepEqual(await main({ token, verifySameRound: false }), { ok: false, code: 'probe-unauthorized' });
+  assert.deepEqual(events, []);
+  assert.deepEqual(await main({ token }), { ok: false, code: 'probe-outcome-unconfirmed' });
+  assert.deepEqual(events.at(-1), ['rollback', 2]);
+  assert.equal(logs[0].operations.find(step => step.record === 'duplicate' && step.status === 'failed').cloudBaseCode,
+    'DATABASE_REQUEST_FAILED');
+});
 
 test('FR00-20 diagnoses the exact failed write for both SDK error forms and confirms rollback', async () => {
   for (const form of ['throw', 'return']) {

@@ -57,7 +57,7 @@ function captureCloudBaseFields(step, value) {
   return value;
 }
 
-async function runWithCloudBase(db, runId, log) {
+async function runWithCloudBase(db, runId, log, verifySameRound) {
   const operations = [];
 
   async function inspect(details, work) {
@@ -127,13 +127,14 @@ async function runWithCloudBase(db, runId, log) {
       normalizeAddError: error => error?.code === duplicateCode ? logicalConflict : error,
       isLogicalConflict: error => error === logicalConflict,
       retainRunMarker: true,
+      verifySameRound,
     });
   } finally {
     if (operations.length > 0) log(JSON.stringify({ event: 'fr00-20-database-diagnostics', operations }));
   }
 }
 
-function createEntry({ config, loadSdk = require, now = Date.now, execute = runWithCloudBase, log = console.info }) {
+function createEntry({ config, loadSdk = require, now = Date.now, execute = runWithCloudBase, log = console.info, verifySameRound = true }) {
   return async function main(event) {
     const time = now();
     if (!event || typeof event !== 'object' || Array.isArray(event)
@@ -152,7 +153,7 @@ function createEntry({ config, loadSdk = require, now = Date.now, execute = runW
         || version !== expectedSdk) return { ok: false, code: 'runtime-mismatch' };
 
       const db = sdk.init({ env: ENVIRONMENT_ID }).database();
-      return await execute(db, config.runId, log);
+      return await execute(db, config.runId, log, verifySameRound);
     } catch (error) {
       return {
         ok: false,
@@ -163,11 +164,12 @@ function createEntry({ config, loadSdk = require, now = Date.now, execute = runW
   };
 }
 
-const main = createEntry({
-  config: {
-    tokenDigest: process.env.FR00_20_TOKEN_DIGEST,
-    runId: process.env.FR00_20_RUN_ID,
-    expiresAt: Number(process.env.FR00_20_EXPIRES_AT),
-  },
-});
-module.exports = { createEntry, main };
+const config = {
+  tokenDigest: process.env.FR00_20_TOKEN_DIGEST,
+  runId: process.env.FR00_20_RUN_ID,
+  expiresAt: Number(process.env.FR00_20_EXPIRES_AT),
+};
+const main = createEntry({ config });
+// The deployed handler selects the scenario. An invocation cannot opt out of the conflict check.
+const verifySecondRoundAndRollback = createEntry({ config, verifySameRound: false });
+module.exports = { createEntry, main, verifySecondRoundAndRollback };

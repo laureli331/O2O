@@ -388,6 +388,12 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 诊断已定位失败操作并确认已执行事务的终态，FR00-20 云端验收仍未通过。A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行。通用错误码保持原有处理，后续需按函数请求 ID、环境、实例和时刻向平台核对数据库拒绝原因或取得结构化唯一冲突证据。
 
+##### 工单确认与剩余复验
+
+用户转述[腾讯云工单 202612218889](https://console.cloud.tencent.com/workorder/detail?ticketId=202612218889) 的人工结论，函数请求 `c6a74df7-fc61-11f1-a90c-525400983976` 中，同一 `objectId`、同一 `round`、不同 `_id` 的第二条成交记录确被 `fr00_20_object_round_unique` 联合唯一索引拒绝。结合探针确认的事务回滚和独立读回，该次同轮唯一性验证通过。人工回复未提供原始 SQLSTATE 或数据库子请求 ID。SDK 实际返回的 `DATABASE_REQUEST_FAILED` 仍按通用错误处理，原探针只接受 `DATABASE_DUPLICATE_WRITE` 并确认回滚后才认定同轮冲突。
+
+剩余两项使用独立函数入口 `index.verifySecondRoundAndRollback`。入口固定复验范围，运行时入参不能跳过同轮检查。先用首轮成交建立基线，再验证同一 `objectId` 的第二轮成交和回执共同提交且独立读回。第三轮两条新增暂存后主动回滚，要求确认回滚终态并独立读回两条均不存在。原入口 `index.main` 继续执行完整场景。部署只用指定隔离环境、原三个临时集合和一个联合唯一索引、新合成批次及一次调用，新增现金支出上限 ¥0，须另行批准。终态未知立即停止操作，终态明确后沿用原清单清理和回查。A3-03 保持 HOLD，FR01 未放行。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
