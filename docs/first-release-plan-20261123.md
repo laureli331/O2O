@@ -407,6 +407,12 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 结合腾讯云工单对上轮同轮唯一冲突的确认，FR00-20 的隔离数据库行为验收完成。A3-03 保持 HOLD，FR01 未放行，TX02 正式业务链路验收仍未执行。
 
+#### FR00-21 TX02 维修、跑腿读写映射与事务边界
+
+本地核对沿用共享 `request.select` 用例、F09 手动事务运行器、成交及回执适配器。成交与回执的集合、键、字段及访问边界已有仓库证据。可信绑定与写控制、需求、申请、授权、通知意图的正式物理映射，以及提交和一致只读查回的正式入口仍缺证，已逐项登记责任卡、源码和待核对内容。 [可读映射](sp08-tx-bi-source-mapping-20261111.md#tx02-维修跑腿正式读写映射fr00-21) · [机器可读索引](sp08-tx-bi-source-mapping-20261111.json)
+
+本地用维修和跑腿合成记录核对读取顺序、事务内写入顺序及拒绝路径。事务外通知派发只记为履约要求。TX02 标为 `partially-mapped`，正式产品结果维持 `not-executed`。FR00-20 隔离证据的范围不变。A3-03 保持 HOLD，FR01 未放行，云端写入须另行确认。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

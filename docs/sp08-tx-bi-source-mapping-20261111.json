@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "仅将后端架构合同 TX01-TX12 与 BI01-BI10 纳入覆盖索引，并补充来源可追溯的逻辑候选、责任卡、未决输入和验证门槛；不设计物理 schema、读写集、索引、SDK 调用或云端验证方案。",
+  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。FR00-21 另在 TX02 登记维修、跑腿已确认的部分物理映射、共享事务顺序及逐项缺证，正式业务未执行。",
   "offlineCandidates": [
     {
       "id": "TX08-BI07-coupon-claim-deterministic-document-id",
@@ -82,9 +82,86 @@
       "physicalImplementation": "SP08按实际数据库/SDK能力提交映射和最小实证；后续任务执行真实用例，不以本文标记通过",
       "productResult": "not-executed",
       "sourceContract": "docs/backend-architecture-contract-20261103.json",
-      "physicalMappingStatus": "not-mapped",
-      "physicalReadWriteSet": null,
-      "limitation": "当前仓库证据没有定义此合同项的物理集合、字段、索引、SDK 调用或事务读写集；保持未映射，待 SP08 后续按实际实现与授权验证补证。",
+      "physicalMappingStatus": "partially-mapped",
+      "physicalReadWriteSet": {
+        "taskId": "FR00-21",
+        "scope": ["repair", "errand"],
+        "entrypoint": { "operation": "request.select", "write": null, "readOnlyRecovery": null, "responsibleCards": ["SP08", "SP09", "SP18"], "missingEvidence": "受信微信调用入口、当前 AppID 绑定及写入和只读查回的正式注册与接线。" },
+        "records": [
+          {
+            "id": "identity-binding", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["findBindingsForWrite", "findBindingsForRead"],
+            "logicalFacts": ["appId", "openId", "accountId"],
+            "sourceRefs": ["packages/shared/src/application/resolve-account-identity.ts", "packages/shared/src/application/request-selection-service.ts"],
+            "responsibleCards": ["SP09"], "missingEvidence": "TX02 正式绑定集合、身份对寻址及唯一性、绑定有效状态字段和查询适配。SP09 其他入口或合成表不能直接代入。"
+          },
+          {
+            "id": "account-write-control", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["readAccountControl", "updateAccountControlIfCurrent"],
+            "logicalFacts": ["accountId", "revision"],
+            "sourceRefs": ["packages/shared/src/application/claim-account-write-control.ts", "packages/shared/src/application/request-selection-service.ts"],
+            "responsibleCards": ["SP09", "SP18"], "missingEvidence": "选人、撤权与重绑共用控制记录的物理映射、账号及旧版本条件更新和恰好更新一条的正式 SDK 回执。"
+          },
+          {
+            "id": "demand", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["readDemandForWrite", "readDemandForQuery", "selectDemandIfCurrent"],
+            "logicalFacts": ["objectId", "ownerAccountId", "round", "version", "openForSelection", "timeVersion", "serviceStartsAtEpochMs", "serviceExpiresAtEpochMs", "errandFeeYuan"],
+            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "packages/shared/src/contracts/request-selection-command.ts", "apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts"],
+            "responsibleCards": ["SP15", "SP18"], "missingEvidence": "发布事实的正式集合、键、字段与读取路径，以及按同一需求、当前轮次、开放状态、版本更新恰好一条的条件与状态迁移。"
+          },
+          {
+            "id": "application", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["readSelectionFacts", "selectApplicationIfCurrent"],
+            "logicalFacts": ["applicationId", "applicationDemandId", "applicationActorId", "applicationIsActive", "applicationAcceptedDemandVersion", "applicationAcceptedTimeVersion", "acceptedErrandFeeYuan"],
+            "sourceRefs": ["packages/shared/src/contracts/request-selection-command.ts", "packages/shared/src/application/request-selection-service.ts"],
+            "responsibleCards": ["SP09", "SP16", "SP18"], "missingEvidence": "从同一需求当前轮次读取有效申请及接受快照的物理键、字段和索引，当前资格如何反映在有效申请判断中的可信证据，以及按申请、状态、身份和接受版本更新恰好一条的条件。"
+          },
+          {
+            "id": "trade-commission", "status": "repository-mapped", "collection": "sp08_selection_trades",
+            "fields": ["_id", "objectId", "round", "publisherAccountId", "applicationId", "applicantAccountId", "commissionPolicyVersion", "commissionTerms"],
+            "key": "_id 由 objectId 与 round 稳定派生", "indexes": [{ "unique": true, "fields": ["objectId ASC", "round ASC"] }],
+            "operations": ["insertTrade"], "sdkCalls": ["transaction.collection(name).add(data)"], "clientDirectReadWrite": false,
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts", "apps/cloud-functions/src/adapters/request-selection-cloudbase-trade.ts", "packages/shared/src/contracts/commission-policy.ts", "docs/first-release-plan-20261123.md"],
+            "responsibleCards": ["SP17", "SP18"], "missingEvidence": "正式入口竞争时按可信政策写入胜出方成交与原佣金快照，以及目标环境正式索引和 SDK 回执。"
+          },
+          {
+            "id": "authorization", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["insertAuthorization"], "logicalFacts": ["transactionId", "objectId", "round", "publisherAccountId", "applicantAccountId"],
+            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "docs/backend-architecture-contract-20261103.md"],
+            "responsibleCards": ["SP18"], "missingEvidence": "必要联系或地址授权的正式集合、主体与对象范围字段、幂等键，以及实际读口的选中方与未选方权限验证。"
+          },
+          {
+            "id": "notification-intent", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "operations": ["insertNotificationIntent"], "logicalFacts": ["transactionId", "objectId", "round", "publisherAccountId", "applicantAccountId"],
+            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "docs/backend-architecture-contract-20261103.md"],
+            "responsibleCards": ["SP08", "SP18", "SP22"], "missingEvidence": "通知意图集合、字段、事件去重键及提交后消费接线。竞争或同键恢复时只有胜出事务的一条意图。"
+          },
+          {
+            "id": "receipt", "status": "repository-mapped", "collection": "sp08_selection_receipts",
+            "fields": ["_id", "accountId", "objectId", "requestId", "digest", "round", "transactionId"],
+            "key": "_id 由可信账号、需求、request.select 和原操作键稳定派生，与当前轮次无关", "indexes": [],
+            "operations": ["readOriginalForWrite", "readAuthorizedOriginal", "insertOriginal"],
+            "sdkCalls": ["transaction.collection(name).doc(claimId).get()", "transaction.collection(name).add(data)"], "clientDirectReadWrite": false,
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-receipt.ts", "apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts", "packages/shared/src/application/request-selection-service.ts", "docs/first-release-plan-20261123.md"],
+            "responsibleCards": ["SP08", "SP18"], "missingEvidence": "正式提交和独立只读入口的持久回执一致性、提交后丢响应及需求重开后的原键查回。"
+          }
+        ],
+        "writeBoundary": {
+          "beforeTransaction": ["parseRequestSelectionCommand"],
+          "orderedPorts": ["findBindingsForWrite", "readDemandForWrite", "readOriginalForWrite", "readSelectionFacts", "readAccountControl", "updateAccountControlIfCurrent", "selectDemandIfCurrent", "selectApplicationIfCurrent", "insertTrade", "insertAuthorization", "insertNotificationIntent", "insertOriginal"],
+          "preconditions": "同一事务确定可信绑定和发布者归属。旧回执优先查回；新提交核验当前轮次、开放状态、需求及接受版本、服务端时间和跑腿费用。账号控制、需求和申请条件更新分别须确认恰好一条。",
+          "onFailure": "写入开始后的异常和条件冲突整笔回滚。仅在提交确认后返回成交；提交或回滚终态不明时不自动重试、不覆盖、不执行本次清理，另走授权只读查回。通用数据库错误不识别为唯一冲突。",
+          "afterCommit": "通知消费者仅在提交后投递已持久化的意图，正式消费者接线待证。"
+        },
+        "readOnlyBoundary": {
+          "orderedPorts": ["findBindingsForRead", "readAuthorizedOriginal"],
+          "authorizedReadOrder": ["readDemandForQuery", "verifyDemandOwnership", "readCloudBaseRequestSelectionReceipt"],
+          "guarantees": "当前绑定、需求归属和原回执取自同一只读视图。无权时不读取回执，同键异载荷拒绝，无回执返回 unknown；不占用写控制，不创建成交或通知。",
+          "missingEvidence": "真实 CloudBase 一致只读视图和正式入口。"
+        },
+        "runtimeAcceptance": { "isolatedDatabaseBehavior": "passed", "formalBusinessFlow": "not-executed", "a3_03": "HOLD", "fr01Released": false, "cloudWriteAuthorized": false }
+      },
+      "limitation": "只确认仓库中的成交和回执物理映射；其余正式集合、真实入口与事务适配逐项待证。FR00-20 合成 PGDoc 结果不覆盖正式业务链路。",
       "logicalReview": {
         "status": "logical-candidate-source-traced-not-physical",
         "facts": [

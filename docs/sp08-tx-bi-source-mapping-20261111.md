@@ -6,11 +6,30 @@
 
 ## 边界
 
-本索引完整列出后端合同的 TX01–TX12 和 BI01–BI10，并保留各项原有合同文本及 `not-executed` 产品结果。它只用于追踪合同覆盖状态，不是数据库设计或实施记录。
+本索引列出 TX01–TX12 和 BI01–BI10 的合同覆盖与验证状态。FR00-21 登记 TX02 维修、跑腿选人的部分物理映射及事务边界。所有产品结果仍为 `not-executed`。
 
-当前源码包含 F09 本地物理适配候选：地址、Owner 控制和幂等记录的候选集合/字段，以及注入式事务存储、CloudBase 文档操作适配器和手动事务 runner；详情见 [F09 物理映射记录](sp08-f09-address-book-physical-mapping-20261110.md)。这些组件没有部署入口或目标环境连接，依赖注入的账号解析与事务能力也未在云端验证，不能视为已启用的业务数据库访问服务。F09 候选不等于通用 TX01/BI01 的完整物理映射，更不能推导其它业务的读写集。故本索引中所有 TX/BI 条目的 `physicalMappingStatus` 仍为 `not-mapped`；物理读写集、约束均为空值，产品结果仍为 `not-executed`。
+当前源码包含 F09 本地物理适配候选，覆盖地址簿的地址、Owner 控制、幂等记录及手动事务运行器。候选组件尚不能视为已启用的业务数据库访问服务，也无法证明 TX01、BI01 或其它业务的完整物理映射。除 TX02 的 `partially-mapped` 外，其余条目在本索引中仍为 `not-mapped`。 [F09 物理映射记录](sp08-f09-address-book-physical-mapping-20261110.md)
 
-本索引不选择物理集合、字段、索引或 SDK API，不推断事务读写集，也不提出云端试验步骤或调整验收预算。所有产品结果仍为 `not-executed`；产品验收未通过；没有操作 CloudBase。
+FR00-21 仅核对本地证据。A3-03 保持 HOLD，FR01 未放行，云端写入须单独批准。
+
+## TX02 维修、跑腿正式读写映射（FR00-21）
+
+配套 JSON 的 `transactions[TX02].physicalReadWriteSet` 按下列对象登记证据。成交和回执为已确认的仓库映射，客户端禁止直读写。其它对象以共享层逻辑字段和端口为依据，正式集合、字段名、主键和索引未核实。`request.select` 的正式提交及独立只读入口均未注册到已核实的可信运行链路。范围只含维修、跑腿，闲置及跑腿附件的首发排期见首发计划。 [首发计划](first-release-plan-20261123.md) · [共享选人用例](../packages/shared/src/application/request-selection-service.ts)
+
+| 对象 ID | 已核对读写及字段 | 正式映射缺口、责任卡 |
+| --- | --- | --- |
+| `identity-binding` | 提交和查回各自按受信微信 `appId`、`openId` 解出内部 `accountId`。身份由本次平台上下文提供。 | 绑定集合、身份对寻址及唯一性、有效状态与 TX02 入口适配未核实。SP09。 |
+| `account-write-control` | 事务内按 `accountId` 读旧 `revision`，条件递增，须恰好更新一条。撤权、换绑与选人须使用同一控制记录。 | 选人复用的物理控制记录、主键和条件更新回执缺证。SP09、SP18。 |
+| `demand` | 提交读取归属、轮次、开放状态、版本，再在同一事务条件更新恰好一条。查回先验需求归属。选人同时使用时间版本和服务窗口，跑腿另有当前服务费。 | 正式发布集合、寻址键、字段和选中后的状态／版本写入条件缺证。SP15、SP18。 |
+| `application` | 读取同一需求当前轮次的有效申请、可信申请人、接受的需求／时间版本；跑腿比对接受金额与当前金额，精确到分。条件更新须恰好一条。 | 正式申请集合、关系键和索引、当前资格如何反映在有效性判断、接受快照及条件更新缺证。SP09、SP16、SP18。 |
+| `trade-commission` | `sp08_selection_trades`。`_id` 按 `objectId`、`round` 稳定派生，同时有 `(objectId ASC, round ASC)` 联合唯一约束。字段还包括 `publisherAccountId`、`applicationId`、`applicantAccountId`、`commissionPolicyVersion`、`commissionTerms`。事务 `add` 仅创建且核对返回 ID；佣金版本和条款由服务端政策取值。 | 正式链路中的快照原子性、目标环境正式索引和竞争冲突回执待证。SP17、SP18。 |
+| `authorization` | 与成交在同一事务写入必要联系／地址授权，范围绑定交易、需求轮次和双方。 | 集合、字段、幂等键和实际读口的选中方／未选方访问证据缺失。SP18。 |
+| `notification-intent` | 与胜出交易一并写入通知意图，投递在提交确认之后。 | 集合、事件字段、去重键和消费接线缺证。SP08、SP18、SP22。 |
+| `receipt` | `sp08_selection_receipts`。仅靠稳定 `_id`，由可信账号、需求、`request.select` 和原操作键派生，与当前轮次无关。另存 `accountId`、`objectId`、`requestId`、`digest`、`round`、`transactionId`。事务内精确读或单次 `add`，查回须先核验当前归属。 | 真实一致只读视图、正式入口、丢响应及需求重开后原键查询待实证。SP08、SP18。 |
+
+提交在开事务前解析命令。事务内依次核验可信绑定和需求归属、查原键回执、核对新提交的需求和申请事实，再写账号控制、需求、申请、成交与佣金快照、授权、通知意图和回执。回执已存在时按原载荷核验并提前返回。写入开始后的异常整笔回滚；提交或回滚终态不明时保持未知，不自动重试、覆盖或清理。`DATABASE_REQUEST_FAILED` 继续按通用错误处理。 [提交编排](../packages/shared/src/application/request-selection-service.ts) · [成交及回执接线](../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts)
+
+独立查回在同一个只读视图重解析身份、核验当前需求归属，再按稳定键读回执。无权时不读回执，同键异载荷拒绝，查无终态返回 `unknown`。查询不占用写控制，也不新增成交、授权或通知。目标环境的整条正式链路仍未执行，FR00-20 的合成数据库验收只证明独立的隔离数据库行为。 [查回适配器](../apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts) · [FR00-20 结果](first-release-plan-20261123.md#2026-12-21-隔离补验结果)
 
 ## TX08/BI07 离线候选：账号＋活动确定性领取文档 ID
 
@@ -29,7 +48,7 @@
 | ID | 合同场景 | 物理映射 | 产品结果 |
 | --- | --- | --- | --- |
 | TX01 | 接受任一副作用命令 | 未映射 | 未执行 |
-| TX02 | 正式选人/闲置确认 | 未映射 | 未执行 |
+| TX02 | 正式选人/闲置确认 | 部分映射（维修、跑腿的成交与回执） | 未执行 |
 | TX03 | 费用/内容/延期确认 | 未映射 | 未执行 |
 | TX04 | 正常结束与异议/保护 | 未映射 | 未执行 |
 | TX05 | 形成主计佣 | 未映射 | 未执行 |

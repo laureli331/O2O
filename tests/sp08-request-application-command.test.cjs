@@ -45,6 +45,77 @@ test('selection round candidate document IDs are stable, domain-separated, and i
   assert.equal(createRequestSelectionRoundDocumentId('d', 1, () => 'bad').reason, 'invalid-sha256-output');
 });
 
+test('FR00-21 indexed TX02 write boundary matches the shared repair and errand flow', async (context) => {
+  const { transactions } = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const { orderedPorts } = transactions.find(({ id }) => id === 'TX02').physicalReadWriteSet.writeBoundary;
+  const command = { protocolVersion: 1, requestId: 'original', objectId: 'd', operation: 'request.select',
+    operationKey: 'original-key', expectedVersion: 1, payload: { applicationId: 'a', acceptedTimeVersion: 1 } };
+  const demand = { objectId: 'd', ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true };
+
+  for (const demandKind of ['repair', 'errand']) {
+    await context.test(demandKind, async () => {
+      const facts = { demandKind, demandId: 'd', applicationDemandId: 'd', applicationId: 'a', applicationActorId: 'provider',
+        demandVersion: 1, timeVersion: 1, applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1,
+        serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, applicationIsActive: true };
+      if (demandKind === 'errand') Object.assign(facts, { errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' });
+      const calls = [];
+      const transaction = {};
+      let accountId = 'owner';
+      const handlers = {
+        findBindingsForWrite: (principal) => [{ ...principal, accountId }],
+        readDemandForWrite: () => demand,
+        readOriginalForWrite: () => null,
+        readSelectionFacts: () => facts,
+        readAccountControl: () => ({ accountId, revision: 0 }),
+        updateAccountControlIfCurrent: () => 1,
+        selectDemandIfCurrent: () => 1,
+        selectApplicationIfCurrent: () => 1,
+        insertTrade(trade) {
+          assert.deepEqual(trade, { objectId: 'd', round: 1, publisherAccountId: 'owner', applicationId: 'a',
+            applicantAccountId: 'provider', commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version,
+            commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind] });
+          return 'trade-1';
+        },
+        insertAuthorization: () => {},
+        insertNotificationIntent: () => {},
+        insertOriginal: () => {},
+      };
+      const ports = {
+        expectedWechatAppId: 'app',
+        readVerifiedWechatIdentity: async () => ({ appId: 'app', openId: 'publisher' }),
+        sha256Utf8Hex: (value) => createHash('sha256').update(value, 'utf8').digest('hex'),
+        nowMilliseconds: () => 100,
+        async runAtomic(work) {
+          calls.push('begin');
+          const result = await work(transaction);
+          calls.push('commit');
+          return result;
+        },
+        ...Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [name, (view, ...args) => {
+          assert.equal(view, transaction);
+          calls.push(name);
+          return handler(...args);
+        }])),
+      };
+      assert.equal((await submitRequestSelection(null, ports)).kind, 'invalid-command');
+      assert.deepEqual(calls, []);
+      assert.deepEqual(await submitRequestSelection(command, ports),
+        { kind: 'selected', requestId: 'original', round: 1, transactionId: 'trade-1' });
+      assert.deepEqual(calls.splice(0), ['begin', ...orderedPorts, 'commit']);
+
+      accountId = 'other';
+      assert.deepEqual(await submitRequestSelection(command, ports), { kind: 'forbidden' });
+      assert.deepEqual(calls.splice(0), ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'commit']);
+
+      accountId = 'owner';
+      if (demandKind === 'repair') facts.applicationAcceptedTimeVersion = 2;
+      else facts.acceptedErrandFeeYuan = '12.31';
+      assert.deepEqual(await submitRequestSelection(command, ports), { kind: 'stale-or-invalid' });
+      assert.deepEqual(calls, ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'readOriginalForWrite', 'readSelectionFacts', 'commit']);
+    });
+  }
+});
+
 test('selection use case rolls back partial writes and recovers a committed result through read-only ports', async () => {
   const demand = { objectId: 'd', ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true };
   let committed = { demand, writes: [], receipts: new Map(), revision: 0 };

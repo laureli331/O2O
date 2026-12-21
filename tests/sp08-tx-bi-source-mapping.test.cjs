@@ -33,7 +33,7 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
   assert.match(markdown, /仍为 `not-mapped`/);
   assert.deepEqual(mapping.transactions.map((entry) => entry.id), contract.transactions.map((entry) => entry.id));
   assert.deepEqual(mapping.invariants.map((entry) => entry.id), contract.invariants.map((entry) => entry.id));
-  assert.ok(mapping.transactions.every((entry) => (
+  assert.ok(mapping.transactions.filter((entry) => entry.id !== 'TX02').every((entry) => (
     entry.physicalMappingStatus === 'not-mapped'
     && entry.physicalReadWriteSet === null
     && entry.productResult === 'not-executed'
@@ -97,5 +97,42 @@ test('SP08 TX/BI source map covers the backend contract without claiming physica
 
   for (const evidence of mapping.localCodeEvidence) {
     assert.ok(fs.existsSync(path.join(root, evidence.path)), `missing evidence source: ${evidence.path}`);
+  }
+});
+
+test('FR00-21 maps only confirmed TX02 collections and preserves the official release gates', () => {
+  const mapping = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const tx02 = mapping.transactions.find((entry) => entry.id === 'TX02');
+  const set = tx02.physicalReadWriteSet;
+  const markdown = fs.readFileSync(path.join(root, 'docs', 'sp08-tx-bi-source-mapping-20261111.md'), 'utf8');
+  assert.equal(tx02.physicalMappingStatus, 'partially-mapped');
+  assert.equal(tx02.productResult, 'not-executed');
+  assert.deepEqual(set.scope, ['repair', 'errand']);
+  assert.deepEqual(set.records.map((record) => record.id), ['identity-binding', 'account-write-control', 'demand',
+    'application', 'trade-commission', 'authorization', 'notification-intent', 'receipt']);
+  assert.equal(set.entrypoint.write, null);
+  assert.equal(set.entrypoint.readOnlyRecovery, null);
+  assert.deepEqual(set.runtimeAcceptance, { isolatedDatabaseBehavior: 'passed', formalBusinessFlow: 'not-executed',
+    a3_03: 'HOLD', fr01Released: false, cloudWriteAuthorized: false });
+
+  const confirmed = set.records.filter((record) => record.status === 'repository-mapped');
+  assert.deepEqual(confirmed.map((record) => [record.id, record.collection, record.indexes]), [
+    ['trade-commission', 'sp08_selection_trades', [{ unique: true, fields: ['objectId ASC', 'round ASC'] }]],
+    ['receipt', 'sp08_selection_receipts', []],
+  ]);
+  for (const record of set.records) {
+    const row = markdown.split('\n').find((line) => line.startsWith(`| \`${record.id}\` |`));
+    assert.ok(row, record.id);
+    if (record.status === 'repository-mapped') {
+      assert.equal(record.clientDirectReadWrite, false);
+      assert.ok(row.includes(record.collection), record.id);
+      for (const field of record.fields) assert.ok(row.includes(`\`${field}\``), `${record.id}: ${field}`);
+    } else {
+      assert.equal(record.status, 'unmapped');
+      for (const key of ['collection', 'fields', 'key', 'indexes']) assert.equal(record[key], null, `${record.id}: ${key}`);
+    }
+    assert.ok(record.missingEvidence.length > 0, record.id);
+    assert.ok(record.responsibleCards.length > 0, record.id);
+    for (const source of record.sourceRefs) assert.ok(fs.existsSync(path.join(root, source)), source);
   }
 });
