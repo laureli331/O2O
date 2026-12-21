@@ -1,0 +1,64 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { mkdtempSync, readFileSync, readdirSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const test = require('node:test');
+const { buildCandidatePackages } = require('../tools/fr00-25-release/build.cjs');
+const budget = require('../tools/fr00-25-release/budget.cjs');
+
+test('FR00-25 builds three isolated candidates that fail closed by default', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'o2o-fr00-25-package-test-'));
+  const output = buildCandidatePackages(root);
+  const manifest = JSON.parse(readFileSync(join(output, 'candidate-manifest.json'), 'utf8'));
+  assert.equal(manifest.deployable, false);
+  assert.equal(manifest.cloudOperationsAuthorized, false);
+  assert.deepEqual(manifest.budget, budget);
+  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25']);
+  const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
+  const options = {
+    readVerifiedInvocation: (value) => value,
+    readVerifiedInternalInvocation: (value) => value,
+    nowMilliseconds: () => 100,
+    recovery: { runReadOnly() { assert.fail('unverified invocation must not open the recovery view'); } },
+  };
+
+  for (const target of manifest.packages) {
+    const directory = join(output, target.name);
+    assert.deepEqual(readdirSync(directory).sort(), ['index.js', 'package.json']);
+    const bundle = require(join(directory, 'index.js'));
+    for (const [file, hash] of Object.entries(target.files)) {
+      assert.equal(createHash('sha256').update(readFileSync(join(directory, file))).digest('hex'), hash);
+    }
+    assert.equal(require(join(directory, 'package.json')).dependencies['@cloudbase/node-sdk'],
+      require('../apps/cloud-functions/package.json').dependencies['@cloudbase/node-sdk']);
+    assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
+      { status: 'rejected', code: 'runtime-verification-unavailable' });
+    const handle = bundle.bindLocalRuntime(database, options);
+    assert.deepEqual(await handle({ scope: 'tx02-notice-consume' }, null), { status: 'rejected', code: 'unverified-invocation' });
+    const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name === 'fr00Tx02Notice25') {
+      assert.deepEqual(await handle('malformed', { environmentId, scope: 'tx02-notice-consume' }),
+        { status: 'rejected', code: 'invalid-intent-id' });
+      let attempts = 0;
+      const unavailable = bundle.bindLocalRuntime({ startTransaction() { attempts += 1; throw new Error('private database diagnostic'); } }, options);
+      assert.deepEqual(await unavailable(`sel_outbox_${'a'.repeat(64)}`, { environmentId, scope: 'tx02-notice-consume' }),
+        { status: 'unknown' });
+      assert.equal(attempts, 1);
+    } else {
+      assert.deepEqual(await handle(null, { environmentId, appId: 'wx2414399d423dfb65', openId: 'synthetic', source: 'wechat-mini-program' }),
+        { status: 'rejected', code: 'invalid-command' });
+    }
+  }
+});
+
+test('FR00-25 prices the bounded call matrix with margin and a zero cash ceiling', () => {
+  assert.deepEqual(budget.calls, { submit: 32, query: 32, notice: 20 });
+  assert.equal(budget.totalCalls, 84);
+  assert.equal(budget.limits.maxCashYuan, 0);
+  assert.equal(budget.limits.postgresBillingBuckets, Math.ceil(budget.limits.windowMinutes / 5) + 2);
+  assert.equal(budget.estimatedPointsRoundedUp, 157);
+  assert.equal(budget.limits.resourcePointReserve, 200);
+});
