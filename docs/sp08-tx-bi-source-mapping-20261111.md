@@ -6,7 +6,7 @@
 
 ## 边界
 
-本索引列出 TX01–TX12 和 BI01–BI10 的合同覆盖与验证状态。FR00-21 登记 TX02 维修、跑腿选人的部分物理映射及事务边界。所有产品结果仍为 `not-executed`。
+本索引列出 TX01–TX12 和 BI01–BI10 的合同覆盖与验证状态。FR00-21 登记 TX02 部分物理映射及事务边界，FR00-22 补充维修、跑腿的 SP09 本地接线。所有产品结果仍为 `not-executed`。
 
 当前源码包含 F09 本地物理适配候选，覆盖地址簿的地址、Owner 控制、幂等记录及手动事务运行器。候选组件尚不能视为已启用的业务数据库访问服务，也无法证明 TX01、BI01 或其它业务的完整物理映射。除 TX02 的 `partially-mapped` 外，其余条目在本索引中仍为 `not-mapped`。 [F09 物理映射记录](sp08-f09-address-book-physical-mapping-20261110.md)
 
@@ -14,12 +14,13 @@ FR00-21 仅核对本地证据。A3-03 保持 HOLD，FR01 未放行，云端写�
 
 ## TX02 维修、跑腿正式读写映射（FR00-21）
 
-配套 JSON 的 `transactions[TX02].physicalReadWriteSet` 按下列对象登记证据。成交和回执为已确认的仓库映射，客户端禁止直读写。其它对象以共享层逻辑字段和端口为依据，正式集合、字段名、主键和索引未核实。`request.select` 的正式提交及独立只读入口均未注册到已核实的可信运行链路。范围只含维修、跑腿，闲置及跑腿附件的首发排期见首发计划。 [首发计划](first-release-plan-20261123.md) · [共享选人用例](../packages/shared/src/application/request-selection-service.ts)
+配套 JSON 的 `transactions[TX02].physicalReadWriteSet` 按下列对象登记证据。成交和回执为已确认的仓库映射，客户端禁止直读写。绑定、账号控制和发布者资格已在本地复用 SP09 撤权映射。`request.select` 的正式提交及独立只读入口均未注册到已核实的可信运行链路。范围只含维修、跑腿，闲置及跑腿附件的首发排期见首发计划。 [首发计划](first-release-plan-20261123.md) · [共享选人用例](../packages/shared/src/application/request-selection-service.ts)
 
 | 对象 ID | 已核对读写及字段 | 正式映射缺口、责任卡 |
 | --- | --- | --- |
-| `identity-binding` | 提交和查回各自按受信微信 `appId`、`openId` 解出内部 `accountId`。身份由本次平台上下文提供。 | 绑定集合、身份对寻址及唯一性、有效状态与 TX02 入口适配未核实。SP09。 |
-| `account-write-control` | 事务内按 `accountId` 读旧 `revision`，条件递增，须恰好更新一条。撤权、换绑与选人须使用同一控制记录。 | 选人复用的物理控制记录、主键和条件更新回执缺证。SP09、SP18。 |
+| `identity-binding` | 本地接入 `sp09_wechat_bindings`，以运行上下文的 `appId`、`openId` 派生 `_id`，校验身份对及 `active` 后取得 `accountId`。 | 正式调用来源、AppID、实际绑定存量和写入唯一性、正式换绑与旧绑定失效缺证。SP09。 |
+| `account-write-control` | 本地接入 `sp09_account_controls`，`_id` 取 `accountId`。选人和撤权读取同一控制记录，事务内核对旧 `revision` 后递增，须确认恰好更新一条。换绑按同一控制记录模拟。 | 正式换绑共用记录、目标 PGDoc 对旧快照的拒绝、更新回执及事务终态缺证。SP09、SP18。 |
+| `publisher-qualification` | 新选人提交在同一事务读 `sp09_identity_qualifications`，以 `accountId` 作 `_id`，复用共享资格规则检查 `phoneVerification` 和 `identity`。 | 正式资格记录、服务端年龄事实及时效、目标环境并发行为缺证。申请方资格仍见申请项。SP09、SP18。 |
 | `demand` | 提交读取归属、轮次、开放状态、版本，再在同一事务条件更新恰好一条。查回先验需求归属。选人同时使用时间版本和服务窗口，跑腿另有当前服务费。 | 正式发布集合、寻址键、字段和选中后的状态／版本写入条件缺证。SP15、SP18。 |
 | `application` | 读取同一需求当前轮次的有效申请、可信申请人、接受的需求／时间版本；跑腿比对接受金额与当前金额，精确到分。条件更新须恰好一条。 | 正式申请集合、关系键和索引、当前资格如何反映在有效性判断、接受快照及条件更新缺证。SP09、SP16、SP18。 |
 | `trade-commission` | `sp08_selection_trades`。`_id` 按 `objectId`、`round` 稳定派生，同时有 `(objectId ASC, round ASC)` 联合唯一约束。字段还包括 `publisherAccountId`、`applicationId`、`applicantAccountId`、`commissionPolicyVersion`、`commissionTerms`。事务 `add` 仅创建且核对返回 ID；佣金版本和条款由服务端政策取值。 | 正式链路中的快照原子性、目标环境正式索引和竞争冲突回执待证。SP17、SP18。 |
@@ -27,9 +28,11 @@ FR00-21 仅核对本地证据。A3-03 保持 HOLD，FR01 未放行，云端写�
 | `notification-intent` | 与胜出交易一并写入通知意图，投递在提交确认之后。 | 集合、事件字段、去重键和消费接线缺证。SP08、SP18、SP22。 |
 | `receipt` | `sp08_selection_receipts`。仅靠稳定 `_id`，由可信账号、需求、`request.select` 和原操作键派生，与当前轮次无关。另存 `accountId`、`objectId`、`requestId`、`digest`、`round`、`transactionId`。事务内精确读或单次 `add`，查回须先核验当前归属。 | 真实一致只读视图、正式入口、丢响应及需求重开后原键查询待实证。SP08、SP18。 |
 
-提交在开事务前解析命令。事务内依次核验可信绑定和需求归属、查原键回执、核对新提交的需求和申请事实，再写账号控制、需求、申请、成交与佣金快照、授权、通知意图和回执。回执已存在时按原载荷核验并提前返回。写入开始后的异常整笔回滚；提交或回滚终态不明时保持未知，不自动重试、覆盖或清理。`DATABASE_REQUEST_FAILED` 继续按通用错误处理。 [提交编排](../packages/shared/src/application/request-selection-service.ts) · [成交及回执接线](../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts)
+提交在开事务前解析命令。事务内依次核验可信绑定和需求归属、查原键回执、核对新提交的发布者资格、需求和申请事实，再写账号控制、需求、申请、成交与佣金快照、授权、通知意图和回执。回执已存在时按原载荷核验并提前返回。写入开始后的异常整笔回滚；提交或回滚终态不明时保持未知，不自动重试、覆盖或清理。`DATABASE_REQUEST_FAILED` 继续按通用错误处理。 [提交编排](../packages/shared/src/application/request-selection-service.ts) · [成交及回执接线](../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts)
 
 独立查回在同一个只读视图重解析身份、核验当前需求归属，再按稳定键读回执。无权时不读回执，同键异载荷拒绝，查无终态返回 `unknown`。查询不占用写控制，也不新增成交、授权或通知。目标环境的整条正式链路仍未执行，FR00-20 的合成数据库验收只证明独立的隔离数据库行为。 [查回适配器](../apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts) · [FR00-20 结果](first-release-plan-20261123.md#2026-12-21-隔离补验结果)
+
+FR00-22 用锁定 SDK `3.18.7` 的本地请求桩，验证维修、跑腿选人与真实撤权业务编排及合成换绑的两种提交顺序。撤权或换绑先提交时，旧事务回滚且无选人写入落盘。选人先提交时保留既有交易；撤权后拒绝新选人，仍持有效绑定的需求所有者可查询原结果；换绑后无权账号不读取回执。请求桩模拟数据库冲突及事务终态，正式换绑、只读视图一致性、PGDoc 冲突和真机调用均待验证。 [本地接线](../apps/cloud-functions/src/adapters/request-selection-sp09-local.ts) · [SDK 请求桩测试](../tests/fr00-22-selection-sp09.test.cjs)
 
 ## TX08/BI07 离线候选：账号＋活动确定性领取文档 ID
 

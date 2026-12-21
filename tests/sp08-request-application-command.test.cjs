@@ -65,6 +65,7 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
         findBindingsForWrite: (principal) => [{ ...principal, accountId }],
         readDemandForWrite: () => demand,
         readOriginalForWrite: () => null,
+        readPublisherQualification: () => ({ accountId, phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } }),
         readSelectionFacts: () => facts,
         readAccountControl: () => ({ accountId, revision: 0 }),
         updateAccountControlIfCurrent: () => 1,
@@ -111,7 +112,7 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
       if (demandKind === 'repair') facts.applicationAcceptedTimeVersion = 2;
       else facts.acceptedErrandFeeYuan = '12.31';
       assert.deepEqual(await submitRequestSelection(command, ports), { kind: 'stale-or-invalid' });
-      assert.deepEqual(calls, ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'readOriginalForWrite', 'readSelectionFacts', 'commit']);
+      assert.deepEqual(calls, ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'readOriginalForWrite', 'readPublisherQualification', 'readSelectionFacts', 'commit']);
     });
   }
 });
@@ -150,6 +151,7 @@ test('selection use case rolls back partial writes and recovers a committed resu
     findBindingsForWrite: findBindings,
     readDemandForWrite: (transaction) => transaction.demand,
     readOriginalForWrite: (transaction, id) => transaction.receipts.get(id) ?? null,
+    readPublisherQualification: () => ({ accountId: 'owner', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } }),
     readSelectionFacts: (_transaction, current, applicationId) => ({
       demandId: 'd', applicationDemandId: 'd', demandVersion: current.version, timeVersion: 1,
       applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200,

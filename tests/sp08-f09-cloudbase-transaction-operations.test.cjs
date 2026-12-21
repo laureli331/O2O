@@ -193,6 +193,7 @@ test('FR00-17 composes submit add/read adapters in one synthetic transaction and
     },
     findBindingsForWrite: async (tx) => { assert.equal(tx, transaction); return [{ appId: 'app', openId: 'publisher', accountId: 'owner' }]; },
     readDemandForWrite: async (tx, id) => { assert.equal(tx, transaction); return { objectId: id, ownerAccountId: 'owner', round: 1, version: 1, openForSelection: true }; },
+    readPublisherQualification: async () => ({ accountId: 'owner', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } }),
     readSelectionFacts: async (tx, demand, applicationId) => { assert.equal(tx, transaction); return { demandId: demand.objectId, applicationDemandId: demand.objectId, demandVersion: 1, timeVersion: 1, applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, applicationId, applicationIsActive: true, applicationActorId: 'applicant', demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.30' }; },
     readAccountControl: async (_tx, accountId) => ({ accountId, revision: 0 }),
     updateAccountControlIfCurrent: async () => 1,

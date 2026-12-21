@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。FR00-21 另在 TX02 登记维修、跑腿已确认的部分物理映射、共享事务顺序及逐项缺证，正式业务未执行。",
+  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射、共享事务顺序和 FR00-22 本地 SP09 接线，正式业务未执行。",
   "offlineCandidates": [
     {
       "id": "TX08-BI07-coupon-claim-deterministic-document-id",
@@ -87,20 +87,37 @@
         "taskId": "FR00-21",
         "scope": ["repair", "errand"],
         "entrypoint": { "operation": "request.select", "write": null, "readOnlyRecovery": null, "responsibleCards": ["SP08", "SP09", "SP18"], "missingEvidence": "受信微信调用入口、当前 AppID 绑定及写入和只读查回的正式注册与接线。" },
+        "localIntegration": {
+          "taskId": "FR00-22",
+          "adapter": "apps/cloud-functions/src/adapters/request-selection-sp09-local.ts",
+          "sdkVersion": "3.18.7",
+          "testSource": "tests/fr00-22-selection-sp09.test.cjs",
+          "evidence": "locked-sdk-request-stub",
+          "checks": ["withdrawal-first", "selection-first-before-withdrawal", "simulated-rebind-first", "selection-first-before-simulated-rebind", "unauthorized-receipt-read-denied"],
+          "missingEvidence": "正式入口仅允许经验证的小程序调用、配置的实际 AppID、正式换绑事务，以及 PGDoc 对控制记录冲突、只读视图和事务终态的保证。"
+        },
         "records": [
           {
-            "id": "identity-binding", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "id": "identity-binding", "status": "local-sp09-mapped", "collection": "sp09_wechat_bindings", "fields": ["_id", "appId", "openId", "accountId", "active"],
+            "key": "SP09 按 appId 和 openId 派生单文档 _id", "indexes": null,
             "operations": ["findBindingsForWrite", "findBindingsForRead"],
-            "logicalFacts": ["appId", "openId", "accountId"],
-            "sourceRefs": ["packages/shared/src/application/resolve-account-identity.ts", "packages/shared/src/application/request-selection-service.ts"],
-            "responsibleCards": ["SP09"], "missingEvidence": "TX02 正式绑定集合、身份对寻址及唯一性、绑定有效状态字段和查询适配。SP09 其他入口或合成表不能直接代入。"
+            "sourceRefs": ["packages/shared/src/application/resolve-account-identity.ts", "apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts", "apps/cloud-functions/src/adapters/request-selection-sp09-local.ts"],
+            "responsibleCards": ["SP09"], "missingEvidence": "目标环境真实绑定存量与写入唯一性、小程序调用来源与 AppID、正式换绑入口及原绑定失效证据。"
           },
           {
-            "id": "account-write-control", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "id": "account-write-control", "status": "local-sp09-mapped", "collection": "sp09_account_controls", "fields": ["_id", "accountId", "revision"],
+            "key": "_id 取可信 accountId", "indexes": null,
             "operations": ["readAccountControl", "updateAccountControlIfCurrent"],
-            "logicalFacts": ["accountId", "revision"],
-            "sourceRefs": ["packages/shared/src/application/claim-account-write-control.ts", "packages/shared/src/application/request-selection-service.ts"],
-            "responsibleCards": ["SP09", "SP18"], "missingEvidence": "选人、撤权与重绑共用控制记录的物理映射、账号及旧版本条件更新和恰好更新一条的正式 SDK 回执。"
+            "sdkCalls": ["transaction.collection(name).doc(accountId).get()", "transaction.collection(name).doc(accountId).update({ revision })"],
+            "sourceRefs": ["packages/shared/src/application/claim-account-write-control.ts", "apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts", "tests/fr00-22-selection-sp09.test.cjs"],
+            "responsibleCards": ["SP09", "SP18"], "missingEvidence": "正式换绑写入同一控制文档，目标 PGDoc 在竞争下对旧快照的拒绝、实际更新回执及事务终态。SDK 请求只以文档 ID 定位，版本在同一事务内核对。"
+          },
+          {
+            "id": "publisher-qualification", "status": "local-sp09-mapped", "collection": "sp09_identity_qualifications", "fields": ["_id", "accountId", "phoneVerification", "identity"],
+            "key": "_id 取可信 accountId", "indexes": null,
+            "operations": ["readPublisherQualification"],
+            "sourceRefs": ["packages/shared/src/contracts/account-qualification.ts", "packages/shared/src/application/request-selection-service.ts", "apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts"],
+            "responsibleCards": ["SP09", "SP18"], "missingEvidence": "正式资格记录字段、服务端年龄事实及其时效，选人事务读到资格变化时的目标环境行为。申请方当前资格映射另记在 application。"
           },
           {
             "id": "demand", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
@@ -148,8 +165,8 @@
         ],
         "writeBoundary": {
           "beforeTransaction": ["parseRequestSelectionCommand"],
-          "orderedPorts": ["findBindingsForWrite", "readDemandForWrite", "readOriginalForWrite", "readSelectionFacts", "readAccountControl", "updateAccountControlIfCurrent", "selectDemandIfCurrent", "selectApplicationIfCurrent", "insertTrade", "insertAuthorization", "insertNotificationIntent", "insertOriginal"],
-          "preconditions": "同一事务确定可信绑定和发布者归属。旧回执优先查回；新提交核验当前轮次、开放状态、需求及接受版本、服务端时间和跑腿费用。账号控制、需求和申请条件更新分别须确认恰好一条。",
+          "orderedPorts": ["findBindingsForWrite", "readDemandForWrite", "readOriginalForWrite", "readPublisherQualification", "readSelectionFacts", "readAccountControl", "updateAccountControlIfCurrent", "selectDemandIfCurrent", "selectApplicationIfCurrent", "insertTrade", "insertAuthorization", "insertNotificationIntent", "insertOriginal"],
+          "preconditions": "同一事务确定可信绑定和发布者归属。旧回执优先查回；新提交核验发布者当前资格、轮次、开放状态、需求及接受版本、服务端时间和跑腿费用。账号控制、需求和申请更新分别须确认恰好一条。",
           "onFailure": "写入开始后的异常和条件冲突整笔回滚。仅在提交确认后返回成交；提交或回滚终态不明时不自动重试、不覆盖、不执行本次清理，另走授权只读查回。通用数据库错误不识别为唯一冲突。",
           "afterCommit": "通知消费者仅在提交后投递已持久化的意图，正式消费者接线待证。"
         },
@@ -161,7 +178,7 @@
         },
         "runtimeAcceptance": { "isolatedDatabaseBehavior": "passed", "formalBusinessFlow": "not-executed", "a3_03": "HOLD", "fr01Released": false, "cloudWriteAuthorized": false }
       },
-      "limitation": "只确认仓库中的成交和回执物理映射；其余正式集合、真实入口与事务适配逐项待证。FR00-20 合成 PGDoc 结果不覆盖正式业务链路。",
+      "limitation": "成交和回执为已确认仓库映射，绑定、控制和发布者资格在本地复用 SP09 撤权映射。其余正式集合、真实入口、换绑及目标事务适配逐项待证。FR00-20 合成 PGDoc 结果不覆盖正式业务链路。",
       "logicalReview": {
         "status": "logical-candidate-source-traced-not-physical",
         "facts": [

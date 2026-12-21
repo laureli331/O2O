@@ -1,4 +1,5 @@
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
+import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import {
   matchesCurrentSelectionFacts,
@@ -45,6 +46,8 @@ export interface RequestSelectionWritePorts<T> extends SelectionIdentityPorts, A
   readonly runAtomic: <R>(work: (transaction: T) => Promise<R>) => Promise<R>;
   readonly findBindingsForWrite: (transaction: T, identity: VerifiedWechatIdentity) => Promise<unknown>;
   readonly readDemandForWrite: (transaction: T, objectId: string) => Promise<SelectionDemand | null>;
+  /** Read the current publisher eligibility in the same snapshot as the shared control record. */
+  readonly readPublisherQualification: (transaction: T, accountId: string) => Promise<unknown>;
   /** Load the application and its accepted terms for this demand and service round. */
   readonly readSelectionFacts: (transaction: T, demand: SelectionDemand, applicationId: string) => Promise<Omit<CurrentSelectionFacts, 'trustedNowEpochMs'> | null>;
   readonly readOriginalForWrite: (transaction: T, claimId: string) => Promise<unknown>;
@@ -93,6 +96,8 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     const { claimId, digest } = selectionIdentity(accountId, command, ports.sha256Utf8Hex);
     const original = await ports.readOriginalForWrite(transaction, claimId);
     if (original !== null) return readReceipt(original, accountId, command.objectId, digest);
+    const qualification = await ports.readPublisherQualification(transaction, accountId);
+    if (!evaluateAccountQualification(accountId, qualification).qualified) return { kind: 'forbidden' } as const;
     if (demand.openForSelection !== true || !positiveInteger(demand.round)
       || demand.version !== command.expectedVersion || demand.version >= Number.MAX_SAFE_INTEGER) {
       return { kind: 'stale-or-invalid' } as const;

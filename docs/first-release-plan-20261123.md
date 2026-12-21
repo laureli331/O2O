@@ -413,6 +413,12 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 本地用维修和跑腿合成记录核对读取顺序、事务内写入顺序及拒绝路径。事务外通知派发只记为履约要求。TX02 标为 `partially-mapped`，正式产品结果维持 `not-executed`。FR00-20 隔离证据的范围不变。A3-03 保持 HOLD，FR01 未放行，云端写入须另行确认。
 
+#### FR00-22 TX02 可信身份与账号写控制本地接线
+
+复用 SP09 撤权适配器的绑定寻址、资格记录和账号控制更新，复用 shared 资格规则、F09 手动事务运行器及现有 TX02 成交和回执适配器。仓库既有 Node SDK `3.18.7` 延用锁定版本，无新增依赖和许可变更。事务内用 `doc` 读取并写回同一控制记录，更新查询只按文档 ID，读取旧版本和更新恰好一条均在同一事务核对。正式入口需验证微信小程序调用来源和 AppID，防止混合调用时误用实例残留身份。 [CloudBase 事务](https://docs.cloudbase.net/database/transaction) · [实例复用与微信上下文](https://docs.cloudbase.net/cloud-function/instance)
+
+本地用锁定 SDK 请求桩验证维修、跑腿各自的撤权先提交、换绑先提交、选人先于撤权提交、选人先于换绑提交。撤权使用现有业务编排，换绑由测试事务模拟。竞争失败的选人无业务写入落盘，选人先提交时保留原交易，资格失效禁止新选人。原回执按当前绑定和需求归属授权，无权账号不发出回执读取请求。正式换绑和正式入口、实际资格与数据映射、PGDoc 冲突和一致只读视图均待证。TX02 正式验收仍未执行，A3-03 保持 HOLD，FR01 未放行，写云须另行确认。 [缺证清单](sp08-tx-bi-source-mapping-20261111.md#tx02-维修跑腿正式读写映射fr00-21) · [本地验收](../tests/fr00-22-selection-sp09.test.cjs)
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

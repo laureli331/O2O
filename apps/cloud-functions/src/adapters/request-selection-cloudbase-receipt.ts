@@ -1,6 +1,6 @@
 import type { RequestSelectionWritePorts } from '../../../../packages/shared/src/application/request-selection-service';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
-import { readCloudBaseTransactionDocument, type CloudBaseTransactionDocumentPort } from './private-address-book-cloudbase-transaction-document-reader';
+import { readCloudBaseTransactionDocument, type CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
 import type { CloudBaseF09Transaction } from './private-address-book-cloudbase-transaction-runner';
 
 type SelectionReceipt = Parameters<RequestSelectionWritePorts<CloudBaseF09Transaction>['insertOriginal']>[2];
@@ -24,7 +24,7 @@ export function createCloudBaseRequestSelectionReceiptInsert(collection: string)
 
 /** Read the stable receipt key exactly once in the caller's transaction. */
 export async function readCloudBaseRequestSelectionReceipt(
-  transaction: CloudBaseTransactionDocumentPort,
+  transaction: CloudBaseDocumentReadPort,
   claimId: string,
 ): Promise<unknown | null> {
   if (typeof claimId !== 'string' || claimId.trim().length === 0) throw new Error('SELECTION_INVALID_RECEIPT_KEY');

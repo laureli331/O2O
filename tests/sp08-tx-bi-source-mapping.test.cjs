@@ -108,7 +108,7 @@ test('FR00-21 maps only confirmed TX02 collections and preserves the official re
   assert.equal(tx02.physicalMappingStatus, 'partially-mapped');
   assert.equal(tx02.productResult, 'not-executed');
   assert.deepEqual(set.scope, ['repair', 'errand']);
-  assert.deepEqual(set.records.map((record) => record.id), ['identity-binding', 'account-write-control', 'demand',
+  assert.deepEqual(set.records.map((record) => record.id), ['identity-binding', 'account-write-control', 'publisher-qualification', 'demand',
     'application', 'trade-commission', 'authorization', 'notification-intent', 'receipt']);
   assert.equal(set.entrypoint.write, null);
   assert.equal(set.entrypoint.readOnlyRecovery, null);
@@ -123,8 +123,8 @@ test('FR00-21 maps only confirmed TX02 collections and preserves the official re
   for (const record of set.records) {
     const row = markdown.split('\n').find((line) => line.startsWith(`| \`${record.id}\` |`));
     assert.ok(row, record.id);
-    if (record.status === 'repository-mapped') {
-      assert.equal(record.clientDirectReadWrite, false);
+    if (record.status === 'repository-mapped' || record.status === 'local-sp09-mapped') {
+      if (record.status === 'repository-mapped') assert.equal(record.clientDirectReadWrite, false);
       assert.ok(row.includes(record.collection), record.id);
       for (const field of record.fields) assert.ok(row.includes(`\`${field}\``), `${record.id}: ${field}`);
     } else {
@@ -135,4 +135,18 @@ test('FR00-21 maps only confirmed TX02 collections and preserves the official re
     assert.ok(record.responsibleCards.length > 0, record.id);
     for (const source of record.sourceRefs) assert.ok(fs.existsSync(path.join(root, source)), source);
   }
+});
+
+test('FR00-22 indexes local SP09 evidence without marking the formal environment verified', () => {
+  const mapping = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const { physicalReadWriteSet: set } = mapping.transactions.find(({ id }) => id === 'TX02');
+  assert.equal(set.localIntegration.taskId, 'FR00-22');
+  assert.equal(set.localIntegration.evidence, 'locked-sdk-request-stub');
+  assert.equal(set.localIntegration.sdkVersion, require('../apps/cloud-functions/package.json').dependencies['@cloudbase/node-sdk']);
+  assert.ok(fs.existsSync(path.join(root, set.localIntegration.adapter)));
+  assert.ok(fs.existsSync(path.join(root, set.localIntegration.testSource)));
+  assert.deepEqual(set.records.filter(({ status }) => status === 'local-sp09-mapped').map(({ collection }) => collection),
+    ['sp09_wechat_bindings', 'sp09_account_controls', 'sp09_identity_qualifications']);
+  assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
+  assert.equal(set.runtimeAcceptance.cloudWriteAuthorized, false);
 });

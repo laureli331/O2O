@@ -1,6 +1,10 @@
 import type { PrivateAddressBookPhysicalCollection } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
 
-export interface CloudBaseTransactionDocumentPort {
+export interface CloudBaseDocumentReadPort {
+  collection(name: string): { doc(documentId: string): { get(): Promise<unknown> } };
+}
+
+export interface CloudBaseTransactionDocumentPort extends CloudBaseDocumentReadPort {
   getTransactionId(): string;
   collection(name: string): {
     add(data: object): Promise<unknown>;
@@ -25,7 +29,7 @@ export async function readPrivateAddressBookDocumentInCloudBaseTransaction(
 }
 
 export async function readCloudBaseTransactionDocument(
-  transaction: CloudBaseTransactionDocumentPort,
+  transaction: CloudBaseDocumentReadPort,
   collection: string,
   documentId: string,
 ): Promise<Record<string, unknown> | null> {

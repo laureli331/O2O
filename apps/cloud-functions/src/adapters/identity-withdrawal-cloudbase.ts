@@ -3,6 +3,7 @@ import type { VerifiedWechatIdentity } from '../../../../packages/shared/src/app
 import type { AccountWriteControlStore } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { identityReceiptLifetimeMs, type IdentityWithdrawalDependencies, type IdentityWithdrawalIntent } from '../entrypoints/identity-withdrawal-event';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import type { CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
 import { createCloudBasePrivateAddressBookTransactionRunner, type CloudBaseF09Transaction } from './private-address-book-cloudbase-transaction-runner';
 import { sha256Utf8Hex } from './sha256-utf8';
 
@@ -53,15 +54,12 @@ export function sp09FreeAiMonthDocumentId(subject: string, month: string) {
   return sha256Utf8Hex(JSON.stringify(['sp09.free-ai-month', 1, subject, month]));
 }
 
-export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTransaction>(
-  db: CloudBaseIdentityDatabase<T>,
-  collections: Collections,
-  identity: Pick<IdentityWithdrawalDependencies<T>, 'expectedWechatAppId' | 'readVerifiedWechatIdentity' | 'clock'>,
+/** Common SP09 document access for withdrawal and authorized business transactions. */
+export function createCloudBaseSp09AccountAccess<T extends {
+  collection(name: string): { doc(id: string): { get(): Promise<unknown>; update(data: Row): Promise<unknown> } };
+}>(
+  collections: Pick<Collections, 'bindings' | 'controls' | 'qualifications'>,
 ) {
-  if (new Set(Object.values(collections)).size !== 5 || Object.values(collections).some(name => !/^[a-z][a-z0-9_]*$/.test(name))) {
-    throw new Error('SP09_IDENTITY_COLLECTIONS_INVALID');
-  }
-  const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(db);
   const control = (tx: T, accountId: string) => read(tx, collections.controls, accountId, true);
   const writeControl: AccountWriteControlStore<T> = {
     readAccountControl: control,
@@ -72,12 +70,29 @@ export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTra
     },
   };
 
-  async function binding(session: Session, principal: VerifiedWechatIdentity, transaction: boolean) {
+  async function readBinding(session: CloudBaseDocumentReadPort, principal: VerifiedWechatIdentity, transaction: boolean) {
     const item = await read(session, collections.bindings, sp09BindingDocumentId(principal), transaction);
     return item?.active === true ? [item] : [];
   }
 
-  const readQualification = (accountId: string) => read(db, collections.qualifications, accountId, false);
+  return {
+    writeControl,
+    readBinding,
+    readQualification: (session: T, accountId: string, transaction: boolean) =>
+      read(session, collections.qualifications, accountId, transaction),
+  };
+}
+
+export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTransaction>(
+  db: CloudBaseIdentityDatabase<T>,
+  collections: Collections,
+  identity: Pick<IdentityWithdrawalDependencies<T>, 'expectedWechatAppId' | 'readVerifiedWechatIdentity' | 'clock'>,
+) {
+  if (new Set(Object.values(collections)).size !== 5 || Object.values(collections).some(name => !/^[a-z][a-z0-9_]*$/.test(name))) {
+    throw new Error('SP09_IDENTITY_COLLECTIONS_INVALID');
+  }
+  const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(db);
+  const { writeControl, readBinding, readQualification } = createCloudBaseSp09AccountAccess<Session>(collections);
 
   function transactionPorts(intent: IdentityWithdrawalIntent) {
     const id = createIdempotencyDocumentId({ trustedScope: intent.accountId,
@@ -96,7 +111,7 @@ export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTra
         const principal = await identity.readVerifiedWechatIdentity();
         if (!principal || typeof principal !== 'object' || !('appId' in principal) || !('openId' in principal)
           || principal.appId !== identity.expectedWechatAppId || typeof principal.openId !== 'string') return 'rejected' as const;
-        const [linked] = await binding(tx, { appId: identity.expectedWechatAppId, openId: principal.openId }, true);
+        const [linked] = await readBinding(tx, { appId: identity.expectedWechatAppId, openId: principal.openId }, true);
         const current = await read(tx, collections.qualifications, intent.accountId, true);
         return linked?.accountId === intent.accountId && linked.appId === principal.appId && linked.openId === principal.openId
           && current?.accountId === intent.accountId && current.identityVersion === intent.identityVersion
@@ -131,8 +146,9 @@ export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTra
   }
 
   const dependencies: IdentityWithdrawalDependencies<T> = {
-    ...identity, readQualification, transactionPorts,
-    findWechatAccountBindings: (principal) => binding(db, principal, false),
+    ...identity, transactionPorts,
+    readQualification: (accountId) => readQualification(db, accountId, false),
+    findWechatAccountBindings: (principal) => readBinding(db, principal, false),
     async readReceiptByOperation(operationId) {
       const found = list(await db.collection(collections.receipts).where({ operationId }).limit(2).get());
       return found.length === 1 && found[0].operationId === operationId ? found[0] : null;
@@ -140,8 +156,8 @@ export function createCloudBaseIdentityWithdrawal<T extends CloudBaseIdentityTra
   };
 
   return { dependencies, runAtomic, ...writeControl,
-    findWechatAccountBindingsForWrite: (tx: T, key: VerifiedWechatIdentity) => binding(tx, key, true),
-    readAccountQualificationForWrite: (tx: T, accountId: string) => read(tx, collections.qualifications, accountId, true),
+    findWechatAccountBindingsForWrite: (tx: T, key: VerifiedWechatIdentity) => readBinding(tx, key, true),
+    readAccountQualificationForWrite: (tx: T, accountId: string) => readQualification(tx, accountId, true),
   };
 }
 
@@ -181,7 +197,7 @@ function expiration(entry: Row, now: number) {
   return entry.expiresAtMs;
 }
 
-async function read(session: Session, collection: string, id: string, transaction: boolean) {
+async function read(session: CloudBaseDocumentReadPort, collection: string, id: string, transaction: boolean) {
   let reply: unknown;
   try { reply = await session.collection(collection).doc(id).get(); } catch (error) {
     if (row(error) && error.code === 'DOCUMENT_NOT_FOUND') return null;

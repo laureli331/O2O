@@ -1,6 +1,6 @@
 import type { RequestSelectionQueryPorts } from '../../../../packages/shared/src/application/request-selection-service';
 import { queryRequestSelection } from '../../../../packages/shared/src/application/request-selection-service';
-import type { CloudBaseTransactionDocumentPort } from './private-address-book-cloudbase-transaction-document-reader';
+import type { CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
 import { readCloudBaseRequestSelectionReceipt } from './request-selection-cloudbase-receipt';
 
 interface QueryDemand {
@@ -8,12 +8,12 @@ interface QueryDemand {
   readonly ownerAccountId: string;
 }
 
-type QueryPorts = Omit<RequestSelectionQueryPorts<CloudBaseTransactionDocumentPort>, 'readAuthorizedOriginal'> & {
-  readonly readDemandForQuery: (view: CloudBaseTransactionDocumentPort, objectId: string) => Promise<unknown>;
+export type CloudBaseSelectionQueryPorts = Omit<RequestSelectionQueryPorts<CloudBaseDocumentReadPort>, 'readAuthorizedOriginal'> & {
+  readonly readDemandForQuery: (view: CloudBaseDocumentReadPort, objectId: string) => Promise<unknown>;
 };
 
 /** Local query wiring. The caller supplies one consistent read-only view and verified binding ports. */
-export function queryCloudBaseRequestSelection(input: unknown, ports: QueryPorts) {
+export function queryCloudBaseRequestSelection(input: unknown, ports: CloudBaseSelectionQueryPorts) {
   return queryRequestSelection(input, {
     ...ports,
     readAuthorizedOriginal: async (view, accountId, objectId, claimId) => {
