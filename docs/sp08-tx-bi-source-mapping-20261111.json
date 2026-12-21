@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射及 FR00-22 至 FR00-24 本地接线，正式业务未执行。",
+  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射及 FR00-22 至 FR00-25 本地接线，正式业务未执行。",
   "offlineCandidates": [
     {
       "id": "TX08-BI07-coupon-claim-deterministic-document-id",
@@ -86,7 +86,19 @@
       "physicalReadWriteSet": {
         "taskId": "FR00-21",
         "scope": ["repair", "errand"],
-        "entrypoint": { "operation": "request.select", "write": null, "readOnlyRecovery": null, "responsibleCards": ["SP08", "SP09", "SP18"], "missingEvidence": "受信微信调用入口、当前 AppID 绑定及写入和只读查回的正式注册与接线。" },
+        "entrypoint": { "operation": "request.select", "write": null, "readOnlyRecovery": null, "responsibleCards": ["SP08", "SP09", "SP18"], "missingEvidence": "正式小程序与服务端入口注册、目标 AppID 和环境、可信宿主来源验证及实际独立只读查回。" },
+        "localEntrypointIntegration": {
+          "taskId": "FR00-25",
+          "adapter": "apps/cloud-functions/src/entrypoints/request-selection-local.ts",
+          "modes": ["submit", "query"],
+          "verifiedInvocationFields": ["source", "appId", "environmentId", "openId"],
+          "evidence": "locked-sdk-request-stub",
+          "testSource": "tests/fr00-22-selection-sp09.test.cjs",
+          "isolationChecklist": "docs/fr00-25-tx02-isolation-recheck.md",
+          "cloudExecutionAuthorized": false,
+          "checks": ["reject-unverified-invocation-before-database", "repair-and-errand-journey-with-fixture-writers", "both-candidate-commit-orders", "rollback-without-partial-writes", "unknown-terminal-without-retry", "authorized-original-recovery"],
+          "missingEvidence": ["production-mini-program-routing-and-runtime-verifier", "authoritative-publication-application-roster-writers", "production-schema-indexes-and-private-value-sources", "target-pgdoc-concurrency-and-read-consistency", "formal-notification-scheduling-and-delivery"]
+        },
         "localIntegration": {
           "taskId": "FR00-22",
           "adapter": "apps/cloud-functions/src/adapters/request-selection-sp09-local.ts",

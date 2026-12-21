@@ -184,3 +184,22 @@ test('FR00-24 records local effects, the roster gap and the unchanged release ga
   assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
   assert.equal(set.runtimeAcceptance.cloudWriteAuthorized, false);
 });
+
+test('FR00-25 indexes the local entry candidates and isolation checklist without claiming cloud authorization', () => {
+  const mapping = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const { physicalReadWriteSet: set } = mapping.transactions.find(({ id }) => id === 'TX02');
+  const integration = set.localEntrypointIntegration;
+  assert.equal(integration.taskId, 'FR00-25');
+  assert.deepEqual(integration.modes, ['submit', 'query']);
+  assert.deepEqual(integration.verifiedInvocationFields, ['source', 'appId', 'environmentId', 'openId']);
+  assert.ok(fs.existsSync(path.join(root, integration.adapter)));
+  assert.ok(fs.existsSync(path.join(root, integration.testSource)));
+  const checklist = fs.readFileSync(path.join(root, integration.isolationChecklist), 'utf8');
+  assert.match(checklist, /A3-03 保持 HOLD，FR01 暂不放行/);
+  assert.match(checklist, /逐项清理/);
+  assert.match(checklist, /终态未知/);
+  assert.equal(set.entrypoint.write, null);
+  assert.equal(set.entrypoint.readOnlyRecovery, null);
+  assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
+  assert.equal(integration.cloudExecutionAuthorized, false);
+});

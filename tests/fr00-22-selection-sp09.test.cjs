@@ -11,6 +11,7 @@ const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
 const { outputFiles: [bundle] } = buildSync({
   stdin: { resolveDir: join(__dirname, '..'), contents: `
     export * from './apps/cloud-functions/src/adapters/request-selection-sp09-local.ts';
+    export * from './apps/cloud-functions/src/entrypoints/request-selection-local.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts';
     export * from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
@@ -18,6 +19,9 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/application/claim-account-write-control.ts';
     export * from './packages/shared/src/application/run-account-identity-cleanup.ts';
     export * from './packages/shared/src/contracts/errand-service-fee.ts';
+    export * from './packages/shared/src/contracts/errand-request-publication.ts';
+    export * from './packages/shared/src/contracts/repair-request-publication.ts';
+    export * from './packages/shared/src/contracts/request-application-command.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -26,9 +30,12 @@ new Function('require', 'module', 'exports', bundle.text)(require, loaded, loade
 const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09IdentityCollections: tables,
   sp09BindingDocumentId, createCloudBaseSp09AccountAccess, createCloudBasePrivateAddressBookTransactionRunner,
   claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, localTx02EffectsCollections,
-  parseErrandServiceFee } = loaded.exports;
+  parseErrandServiceFee, createLocalRequestSelectionEntrypoints, parseErrandRequestPublicationCommand,
+  parseRepairRequestPublicationCommand, parseRequestApplicationCommand } = loaded.exports;
 
 const appId = 'wx0000000000000001';
+const environmentId = 'offline-fr00-25-only';
+const invocation = { source: 'wechat-mini-program', environmentId, appId, openId: 'publisher' };
 const owner = 'owner';
 const command = { protocolVersion: 1, requestId: 'test-request', objectId: 'demand-1', operation: 'request.select',
   operationKey: 'test-operation', expectedVersion: 1, payload: { applicationId: 'application-1', acceptedTimeVersion: 1 } };
@@ -76,6 +83,8 @@ function fixture(context, demandKind) {
   let failUpdate;
   let failInsert;
   let beforeCommit;
+  let loseAbortResponse = false;
+  let nowMilliseconds = 100;
   requester.request = async ({ params }) => {
     const { action, collectionName: name, transactionId } = params;
     const id = params.query && EJSON.parse(params.query)._id;
@@ -96,6 +105,7 @@ function fixture(context, demandKind) {
         if (loseResponse) throw new Error('synthetic commit response lost');
       }
       sessions.delete(transactionId);
+      if (action === 'database.abortTransaction' && loseAbortResponse) throw new Error('synthetic rollback response lost');
       return { requestId };
     }
     const rowKey = key(name, id);
@@ -130,16 +140,24 @@ function fixture(context, demandKind) {
     return { data: { insertedIds: [row._id] }, requestId };
   };
 
-  const database = sdk.init({ env: 'offline-fr00-22-only' }).database();
+  const database = sdk.init({ env: environmentId }).database();
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
   const privateReads = [];
-  const service = createLocalSp09RequestSelection(database, {
-    expectedWechatAppId: appId, getWXContext: () => currentContext, nowMilliseconds: () => 100,
+  const options = {
+    expectedWechatAppId: appId, nowMilliseconds: () => nowMilliseconds,
     async readPrivateValue(_view, grant) {
       privateReads.push(grant);
       return grant.scope === 'trade-contact' ? `verified-contact:${grant.subjectId}` : 'private-address';
     },
     recovery: { runReadOnly: runAtomic },
+  };
+  const service = createLocalSp09RequestSelection(database, { ...options, getWXContext: () => currentContext });
+  const entrypoints = createLocalRequestSelectionEntrypoints(database, {
+    ...options, expectedEnvironmentId: environmentId,
+    readVerifiedInvocation(runtime) {
+      if (runtime === 'unavailable') throw new Error('synthetic verifier error');
+      return runtime;
+    },
   });
   const cleanup = { accountId: owner, operationId: 'test-withdrawal', kind: 'withdraw-identity-consent',
     identityVersion: 1, credentialDigest: 'synthetic' };
@@ -147,7 +165,9 @@ function fixture(context, demandKind) {
     expectedWechatAppId: appId, readVerifiedWechatIdentity: async () => ({ appId, openId: 'publisher' }), clock: () => 100,
   });
   const { writeControl } = createCloudBaseSp09AccountAccess(tables);
-  return { calls, seed, read, all, businessState, service, qualify, privateReads,
+  return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
+    setClock: (value) => { nowMilliseconds = value; },
+    writeFixtures: (work) => runAtomic(work),
     removeFixture: (name, id) => records.delete(key(name, id)),
     pauseBeforeFacts: (pause) => { beforeFacts = pause; },
     setContext: (value) => { currentContext = value; },
@@ -155,6 +175,7 @@ function fixture(context, demandKind) {
     failUpdate: (collection, receipt) => { failUpdate = { collection, receipt }; },
     failInsert: (collection) => { failInsert = collection; },
     onCommit: (callback) => { beforeCommit = callback; },
+    loseAbortResponse: () => { loseAbortResponse = true; },
     withdraw: () => runAccountIdentityCleanup(cleanup, withdrawal.dependencies.transactionPorts(cleanup)),
     rebind: () => runAtomic(async (tx) => {
       await claimAccountWriteControl(tx, owner, writeControl);
@@ -510,6 +531,181 @@ test('FR00-24 rolls back the entire selection on grant, outbox or receipt failur
       await assert.rejects(f.service.submit(command), /SELECTION_ROSTER_UNCONFIRMED/);
       assert.equal(f.all('sp08_selection_trades').length, 0);
       assert.deepEqual(await f.service.query(command), { kind: 'unknown', requestId: command.requestId });
+    });
+  }
+});
+
+test('FR00-25 rejects unverified invocation facts before database access at both entrypoints', async (context) => {
+  const f = fixture(context, 'repair');
+  const inherited = Object.create(invocation);
+  for (const runtime of [null, 'unavailable', inherited, { ...invocation, source: 'http' }, { ...invocation, source: 'timer' },
+    { ...invocation, appId: 'wx0000000000000002' }, { ...invocation, environmentId: 'wrong-env' }, { ...invocation, openId: '' }]) {
+    assert.deepEqual(await f.entrypoints.submit(command, runtime), { status: 'rejected', code: 'unverified-invocation' });
+    assert.deepEqual(await f.entrypoints.query(command, runtime), { status: 'rejected', code: 'unverified-invocation' });
+  }
+  assert.deepEqual(await f.entrypoints.submit({ ...command, ...invocation }, null), { status: 'rejected', code: 'unverified-invocation' });
+  assert.deepEqual(await f.entrypoints.submit({ ...command, accountId: owner }, invocation), { status: 'rejected', code: 'invalid-command' });
+  assert.deepEqual(await f.entrypoints.query({ ...command, payload: { ...command.payload, publisherAccountId: owner } }, invocation),
+    { status: 'rejected', code: 'invalid-command' });
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(await f.entrypoints.query(command, invocation), { status: 'unknown', requestId: command.requestId });
+  const offset = f.calls.length;
+  assert.deepEqual(await f.entrypoints.query(command, { ...invocation, openId: 'visitor' }),
+    { status: 'rejected', requestId: command.requestId, code: 'forbidden' });
+  assert.equal(receiptWasRead(f.calls.slice(offset)), false);
+  assert.deepEqual(await f.entrypoints.query(command, invocation), { status: 'unknown', requestId: command.requestId });
+});
+
+async function persistLocalJourney(f, kind) {
+  const objectId = `${kind}-journey-demand`;
+  const dates = { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' };
+  const publish = { protocolVersion: 1, requestId: 'publish', objectId, operation: `${kind}.publish`, operationKey: 'publish',
+    payload: { title: '社区服务', description: '请帮忙处理', community: '幸福社区', ...dates } };
+  if (kind === 'repair') Object.assign(publish.payload, { business: 'repair', repairCategory: '家电', imageAssetIds: [] });
+  else Object.assign(publish.payload, { taskType: '取送物品', serviceFeeYuan: '12.30', attachmentAssetIds: [],
+    pickupAddress: '测试取件处', deliveryAddress: '测试送达处' });
+  const parsed = kind === 'repair' ? parseRepairRequestPublicationCommand(publish) : parseErrandRequestPublicationCommand(publish);
+  assert.equal(parsed.ok, true, parsed.reason);
+  const publication = parsed.value;
+  const window = publication.serviceTime ?? publication.publicProjection;
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+
+  // The real SP15/SP16 writers are still unmapped. Persist their parsed facts through the SDK fixture transactions.
+  await f.writeFixtures(async (tx) => {
+    await tx.collection(demands).add({ _id: publication.command.objectId, ownerAccountId: owner, kind, round: 1,
+      status: publication.initialStatus, version: publication.initialVersion, timeVersion: 1, applicationIds: [],
+      serviceStartsAtEpochMs: Date.parse(`${window.startDateTime}:00+08:00`), serviceExpiresAtEpochMs: Date.parse(`${window.endDateTime}:00+08:00`),
+      ...(kind === 'errand' ? { serviceFeeFen: publication.publicProjection.serviceFeeFen } : {}) });
+  });
+  const candidates = ['applicant', 'other'];
+  const selections = [];
+  for (const [index, accountId] of candidates.entries()) {
+    const id = `${kind}-application-${index + 1}`;
+    const application = parseRequestApplicationCommand({ protocolVersion: 1, requestId: `apply-${id}`, objectId,
+      operation: `${kind}.apply`, operationKey: `apply-${id}`, expectedVersion: publication.initialVersion,
+      payload: kind === 'repair' ? { acceptedTimeVersion: 1 } : { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.3',
+        advanceTerms: { willingToAdvance: false } } });
+    assert.equal(application.ok, true, application.reason);
+    f.qualify(accountId);
+    await f.writeFixtures(async (tx) => {
+      const previous = await tx.collection(demands).doc(objectId).get();
+      await tx.collection(applications).add({ _id: id, applicantAccountId: accountId, objectId: application.value.command.objectId,
+        round: previous.data.round, status: 'active', acceptedDemandVersion: application.value.command.expectedVersion,
+        acceptedTimeVersion: application.value.command.payload.acceptedTimeVersion,
+        ...(kind === 'errand' ? { acceptedServiceFeeFen: application.value.acceptedServiceFeeFen } : {}) });
+      await tx.collection(demands).doc(objectId).update({ applicationIds: [...previous.data.applicationIds, id] });
+    });
+    selections.push({ ...command, objectId, requestId: `choose-${id}`, operationKey: `choose-${id}`, payload: { applicationId: id, acceptedTimeVersion: 1 } });
+  }
+  return selections;
+}
+
+test('FR00-25 exercises both publication-to-selection journeys in both commit orders through the entrypoints', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    for (const winnerIndex of [0, 1]) {
+      await context.test(`${kind}: candidate ${winnerIndex + 1} commits first`, async (t) => {
+        const f = fixture(t, kind);
+        const candidates = await persistLocalJourney(f, kind);
+        const winner = candidates[winnerIndex];
+        const loser = candidates[1 - winnerIndex];
+        const staged = latch();
+        const resume = latch();
+        f.pauseBeforeFacts(async () => {
+          f.pauseBeforeFacts(undefined);
+          staged.release();
+          await resume.waiting;
+        });
+        const pending = f.entrypoints.submit(loser, invocation);
+        await Promise.race([staged.waiting, pending.then(() => assert.fail('selection did not pause'))]);
+        let selected;
+        try { selected = await f.entrypoints.submit(winner, invocation); } finally { resume.release(); }
+        assert.equal(selected.status, 'succeeded');
+        const lost = await pending;
+        assert.equal(lost.status, 'failed');
+        assert.equal(f.all('sp08_selection_trades').length, 1);
+        assert.equal(f.read('sp08_selection_trades', selected.transactionId).applicationId, winner.payload.applicationId);
+        assert.equal(f.all('sp08_selection_receipts').length, 1);
+        assert.equal(f.all(grants).length, kind === 'repair' ? 2 : 3);
+        assert.equal(f.all(outbox).length, 3);
+        for (const intent of f.all(outbox)) assert.equal(await f.service.deliverNotice(intent._id), 'delivered');
+        assert.equal(f.all(notices).length, 3);
+        const winnerOpenId = winnerIndex === 0 ? 'provider' : 'visitor';
+        const loserOpenId = winnerIndex === 0 ? 'visitor' : 'provider';
+        f.setContext({ APPID: appId, OPENID: winnerOpenId });
+        assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), 'verified-contact:owner');
+        f.setContext({ APPID: appId, OPENID: loserOpenId });
+        assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), null);
+        const offset = f.calls.length;
+        assert.deepEqual(await f.entrypoints.query(winner, invocation), selected);
+        assert.deepEqual(await f.entrypoints.query(loser, invocation), { status: 'unknown', requestId: loser.requestId });
+        assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+      });
+    }
+  }
+});
+
+test('FR00-25 distinguishes rollback and unknown commit and recovers only the authorized original', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(kind, async (t) => {
+      const f = fixture(t, kind);
+      const [input, other] = await persistLocalJourney(f, kind);
+      const baseline = f.businessState();
+      f.failUpdate(applications, 0);
+      assert.deepEqual(await f.entrypoints.submit(input, invocation), { status: 'rejected', requestId: input.requestId, code: 'write-conflict' });
+      assert.equal(f.calls.at(-1).action, 'database.abortTransaction');
+      assert.deepEqual(f.businessState(), baseline);
+      f.failUpdate(undefined);
+      f.failInsert(outbox);
+      assert.deepEqual(await f.entrypoints.submit(input, invocation), { status: 'failed', requestId: input.requestId, code: 'selection-unavailable' });
+      assert.deepEqual(f.businessState(), baseline);
+      f.failInsert(undefined);
+      assert.deepEqual(await f.entrypoints.query(input, invocation), { status: 'unknown', requestId: input.requestId });
+      f.onCommit(() => { f.onCommit(undefined); return true; });
+      const offset = f.calls.length;
+      assert.deepEqual(await f.entrypoints.submit(input, invocation), { status: 'unknown', requestId: input.requestId });
+      assert.equal(f.calls.slice(offset).filter(({ action }) => action === 'database.startTransaction').length, 1);
+      assert.equal(f.calls.at(-1).action, 'database.commitTransaction');
+      const selected = await f.entrypoints.query(input, invocation);
+      assert.equal(selected.status, 'succeeded');
+      const committed = f.businessState();
+      assert.deepEqual(await f.entrypoints.query({ ...input, payload: other.payload }, invocation),
+        { status: 'rejected', requestId: input.requestId, code: 'payload-mismatch' });
+      const queryOffset = f.calls.length;
+      assert.deepEqual(await f.entrypoints.query(input, { ...invocation, openId: 'provider' }),
+        { status: 'rejected', requestId: input.requestId, code: 'forbidden' });
+      assert.equal(receiptWasRead(f.calls.slice(queryOffset)), false);
+      assert.deepEqual(f.businessState(), committed);
+      const demand = f.read(demands, input.objectId);
+      f.seed(demands, input.objectId, { ...demand, round: 2, status: 'open', version: demand.version + 1 });
+      assert.deepEqual(await f.entrypoints.query(input, invocation), selected);
+      await f.rebind();
+      assert.deepEqual(await f.entrypoints.query(input, invocation), { status: 'rejected', requestId: input.requestId, code: 'forbidden' });
+    });
+  }
+});
+
+test('FR00-25 checks revocation before writing and leaves an unconfirmed rollback unknown', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(`${kind}: withdrawal wins`, async (t) => {
+      const f = fixture(t, kind);
+      const [input] = await persistLocalJourney(f, kind);
+      await f.withdraw();
+      const offset = f.calls.length;
+      assert.deepEqual(await f.entrypoints.submit(input, invocation), { status: 'rejected', requestId: input.requestId, code: 'forbidden' });
+      assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+      assert.deepEqual(await f.entrypoints.query(input, invocation), { status: 'unknown', requestId: input.requestId });
+    });
+    await context.test(`${kind}: rollback response lost`, async (t) => {
+      const f = fixture(t, kind);
+      const [input] = await persistLocalJourney(f, kind);
+      f.failInsert(outbox);
+      f.loseAbortResponse();
+      const offset = f.calls.length;
+      assert.deepEqual(await f.entrypoints.submit(input, invocation), { status: 'unknown', requestId: input.requestId });
+      const calls = f.calls.slice(offset);
+      assert.equal(calls.filter(({ action }) => action === 'database.startTransaction').length, 1);
+      assert.equal(calls.at(-1).action, 'database.abortTransaction');
+      assert.deepEqual(await f.entrypoints.query(input, invocation), { status: 'unknown', requestId: input.requestId });
     });
   }
 });
