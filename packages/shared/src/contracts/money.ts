@@ -33,9 +33,13 @@ export function parseCnyFen(input: unknown): ParseCnyFenResult {
   return { ok: true, value: fen as CnyFen };
 }
 
+export function isCnyFen(amount: unknown): amount is CnyFen {
+  return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && amount <= MAX_CNY_FEN;
+}
+
 /** Format a validated integer-fen amount without converting through a float yuan value. */
 export function formatCnyFen(amount: CnyFen): string {
-  if (!Number.isSafeInteger(amount) || amount < 0 || amount > MAX_CNY_FEN) {
+  if (!isCnyFen(amount)) {
     throw new RangeError('CNY fen amount is outside the supported range');
   }
 

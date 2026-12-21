@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射、共享事务顺序和 FR00-22 本地 SP09 接线，正式业务未执行。",
+  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射、共享事务顺序、本地 SP09 接线和 FR00-23 需求及申请候选，正式业务未执行。",
   "offlineCandidates": [
     {
       "id": "TX08-BI07-coupon-claim-deterministic-document-id",
@@ -96,6 +96,15 @@
           "checks": ["withdrawal-first", "selection-first-before-withdrawal", "simulated-rebind-first", "selection-first-before-simulated-rebind", "unauthorized-receipt-read-denied"],
           "missingEvidence": "正式入口仅允许经验证的小程序调用、配置的实际 AppID、正式换绑事务，以及 PGDoc 对控制记录冲突、只读视图和事务终态的保证。"
         },
+        "localDemandApplicationIntegration": {
+          "taskId": "FR00-23",
+          "adapter": "apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts",
+          "testSource": "tests/fr00-22-selection-sp09.test.cjs",
+          "evidence": "locked-sdk-request-stub",
+          "cloudSchemaApproved": false,
+          "checks": ["current-round-and-eligibility", "demand-and-time-versions", "errand-integer-fen-and-aba", "atomic-two-updates", "both-candidate-commit-orders", "ownership-only-recovery-projection"],
+          "missingEvidence": "正式发布和申请写入口、存量数据字段、索引与有效申请唯一性、申请方资格源及撤权并发、实际 PGDoc 冲突行为和真实一致只读视图。"
+        },
         "records": [
           {
             "id": "identity-binding", "status": "local-sp09-mapped", "collection": "sp09_wechat_bindings", "fields": ["_id", "appId", "openId", "accountId", "active"],
@@ -120,18 +129,24 @@
             "responsibleCards": ["SP09", "SP18"], "missingEvidence": "正式资格记录字段、服务端年龄事实及其时效，选人事务读到资格变化时的目标环境行为。申请方当前资格映射另记在 application。"
           },
           {
-            "id": "demand", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "id": "demand", "status": "local-candidate-mapped", "collection": "sp08_tx02_local_demands",
+            "fields": ["_id", "ownerAccountId", "kind", "round", "status", "version", "timeVersion", "serviceStartsAtEpochMs", "serviceExpiresAtEpochMs", "serviceFeeFen"],
+            "key": "候选 _id 取需求 objectId", "indexes": null,
             "operations": ["readDemandForWrite", "readDemandForQuery", "selectDemandIfCurrent"],
-            "logicalFacts": ["objectId", "ownerAccountId", "round", "version", "openForSelection", "timeVersion", "serviceStartsAtEpochMs", "serviceExpiresAtEpochMs", "errandFeeYuan"],
-            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "packages/shared/src/contracts/request-selection-command.ts", "apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts"],
-            "responsibleCards": ["SP15", "SP18"], "missingEvidence": "发布事实的正式集合、键、字段与读取路径，以及按同一需求、当前轮次、开放状态、版本更新恰好一条的条件与状态迁移。"
+            "recoveryProjection": ["_id", "ownerAccountId"],
+            "selectionUpdate": "同一事务复核归属、当前轮次、开放状态和版本后按文档 ID 写 selected 并递增需求版本；恰好更新一条。",
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts", "packages/shared/src/contracts/repair-request-publication.ts", "packages/shared/src/contracts/errand-request-publication.ts"],
+            "responsibleCards": ["SP15", "SP18"], "missingEvidence": "正式发布集合、主键、状态及版本写入者、存量数据和时间归一化、正式索引与目标数据库冲突行为。候选公开事实独立于地址、联系资料及领取码。"
           },
           {
-            "id": "application", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
+            "id": "application", "status": "local-candidate-mapped", "collection": "sp08_tx02_local_applications",
+            "fields": ["_id", "objectId", "round", "applicantAccountId", "status", "acceptedDemandVersion", "acceptedTimeVersion", "acceptedServiceFeeFen"],
+            "key": "候选 _id 取申请 ID，objectId 和 round 明确关联当前需求轮次", "indexes": null,
             "operations": ["readSelectionFacts", "selectApplicationIfCurrent"],
-            "logicalFacts": ["applicationId", "applicationDemandId", "applicationActorId", "applicationIsActive", "applicationAcceptedDemandVersion", "applicationAcceptedTimeVersion", "acceptedErrandFeeYuan"],
-            "sourceRefs": ["packages/shared/src/contracts/request-selection-command.ts", "packages/shared/src/application/request-selection-service.ts"],
-            "responsibleCards": ["SP09", "SP16", "SP18"], "missingEvidence": "从同一需求当前轮次读取有效申请及接受快照的物理键、字段和索引，当前资格如何反映在有效申请判断中的可信证据，以及按申请、状态、身份和接受版本更新恰好一条的条件。"
+            "eligibilitySource": "本地读取同事务 SP09 申请人资格，并复用共享判定。",
+            "selectionUpdate": "同一事务复核申请、需求和轮次、有效状态、申请人、接受版本及跑腿接受金额后按文档 ID 写 selected；恰好更新一条。",
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts", "packages/shared/src/contracts/request-application-command.ts", "packages/shared/src/contracts/request-selection-command.ts"],
+            "responsibleCards": ["SP09", "SP16", "SP18"], "missingEvidence": "正式申请集合、自然人有效申请唯一性和物理索引、申请与变更撤回写入口、存量记录、正式资格事实来源及申请方撤权与选人竞争时的目标数据库保证。"
           },
           {
             "id": "trade-commission", "status": "repository-mapped", "collection": "sp08_selection_trades",

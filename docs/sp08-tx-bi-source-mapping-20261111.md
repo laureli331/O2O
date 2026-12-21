@@ -6,7 +6,7 @@
 
 ## 边界
 
-本索引列出 TX01–TX12 和 BI01–BI10 的合同覆盖与验证状态。FR00-21 登记 TX02 部分物理映射及事务边界，FR00-22 补充维修、跑腿的 SP09 本地接线。所有产品结果仍为 `not-executed`。
+本索引列出 TX01–TX12 和 BI01–BI10 的合同覆盖与验证状态。FR00-21 登记 TX02 部分物理映射及事务边界，FR00-22 和 FR00-23 分别补充 SP09 本地接线及维修、跑腿的需求与申请候选。所有产品结果仍为 `not-executed`。
 
 当前源码包含 F09 本地物理适配候选，覆盖地址簿的地址、Owner 控制、幂等记录及手动事务运行器。候选组件尚不能视为已启用的业务数据库访问服务，也无法证明 TX01、BI01 或其它业务的完整物理映射。除 TX02 的 `partially-mapped` 外，其余条目在本索引中仍为 `not-mapped`。 [F09 物理映射记录](sp08-f09-address-book-physical-mapping-20261110.md)
 
@@ -21,8 +21,8 @@ FR00-21 仅核对本地证据。A3-03 保持 HOLD，FR01 未放行，云端写�
 | `identity-binding` | 本地接入 `sp09_wechat_bindings`，以运行上下文的 `appId`、`openId` 派生 `_id`，校验身份对及 `active` 后取得 `accountId`。 | 正式调用来源、AppID、实际绑定存量和写入唯一性、正式换绑与旧绑定失效缺证。SP09。 |
 | `account-write-control` | 本地接入 `sp09_account_controls`，`_id` 取 `accountId`。选人和撤权读取同一控制记录，事务内核对旧 `revision` 后递增，须确认恰好更新一条。换绑按同一控制记录模拟。 | 正式换绑共用记录、目标 PGDoc 对旧快照的拒绝、更新回执及事务终态缺证。SP09、SP18。 |
 | `publisher-qualification` | 新选人提交在同一事务读 `sp09_identity_qualifications`，以 `accountId` 作 `_id`，复用共享资格规则检查 `phoneVerification` 和 `identity`。 | 正式资格记录、服务端年龄事实及时效、目标环境并发行为缺证。申请方资格仍见申请项。SP09、SP18。 |
-| `demand` | 提交读取归属、轮次、开放状态、版本，再在同一事务条件更新恰好一条。查回先验需求归属。选人同时使用时间版本和服务窗口，跑腿另有当前服务费。 | 正式发布集合、寻址键、字段和选中后的状态／版本写入条件缺证。SP15、SP18。 |
-| `application` | 读取同一需求当前轮次的有效申请、可信申请人、接受的需求／时间版本；跑腿比对接受金额与当前金额，精确到分。条件更新须恰好一条。 | 正式申请集合、关系键和索引、当前资格如何反映在有效性判断、接受快照及条件更新缺证。SP09、SP16、SP18。 |
+| `demand` | 本地候选 `sp08_tx02_local_demands`。按需求 `_id` 读取 `ownerAccountId`、`kind`、`round`、`status`、`version`、`timeVersion`、`serviceStartsAtEpochMs`、`serviceExpiresAtEpochMs`、跑腿 `serviceFeeFen`。同一事务复核归属、轮次、开放状态和版本后写 `selected` 并递增版本。查回只投影 `_id` 和 `ownerAccountId`。 | 正式发布集合、主键、存量字段、时间归一化、状态和版本写入口、目标索引与并发行为缺证。SP15、SP18。 |
+| `application` | 本地候选 `sp08_tx02_local_applications`。按申请 `_id` 读取 `objectId`、`round`、`applicantAccountId`、`status`、`acceptedDemandVersion`、`acceptedTimeVersion`、跑腿 `acceptedServiceFeeFen`。同一事务读取 SP09 申请人资格，核对当前轮次及接受快照后写 `selected`。 | 正式申请集合、存量字段、有效申请的自然人唯一键及索引、修改和撤回入口、正式资格来源及申请方撤权竞争缺证。SP09、SP16、SP18。 |
 | `trade-commission` | `sp08_selection_trades`。`_id` 按 `objectId`、`round` 稳定派生，同时有 `(objectId ASC, round ASC)` 联合唯一约束。字段还包括 `publisherAccountId`、`applicationId`、`applicantAccountId`、`commissionPolicyVersion`、`commissionTerms`。事务 `add` 仅创建且核对返回 ID；佣金版本和条款由服务端政策取值。 | 正式链路中的快照原子性、目标环境正式索引和竞争冲突回执待证。SP17、SP18。 |
 | `authorization` | 与成交在同一事务写入必要联系／地址授权，范围绑定交易、需求轮次和双方。 | 集合、字段、幂等键和实际读口的选中方／未选方访问证据缺失。SP18。 |
 | `notification-intent` | 与胜出交易一并写入通知意图，投递在提交确认之后。 | 集合、事件字段、去重键和消费接线缺证。SP08、SP18、SP22。 |
@@ -33,6 +33,8 @@ FR00-21 仅核对本地证据。A3-03 保持 HOLD，FR01 未放行，云端写�
 独立查回在同一个只读视图重解析身份、核验当前需求归属，再按稳定键读回执。无权时不读回执，同键异载荷拒绝，查无终态返回 `unknown`。查询不占用写控制，也不新增成交、授权或通知。目标环境的整条正式链路仍未执行，FR00-20 的合成数据库验收只证明独立的隔离数据库行为。 [查回适配器](../apps/cloud-functions/src/adapters/request-selection-cloudbase-query.ts) · [FR00-20 结果](first-release-plan-20261123.md#2026-12-21-隔离补验结果)
 
 FR00-22 用锁定 SDK `3.18.7` 的本地请求桩，验证维修、跑腿选人与真实撤权业务编排及合成换绑的两种提交顺序。撤权或换绑先提交时，旧事务回滚且无选人写入落盘。选人先提交时保留既有交易；撤权后拒绝新选人，仍持有效绑定的需求所有者可查询原结果；换绑后无权账号不读取回执。请求桩模拟数据库冲突及事务终态，正式换绑、只读视图一致性、PGDoc 冲突和真机调用均待验证。 [本地接线](../apps/cloud-functions/src/adapters/request-selection-sp09-local.ts) · [SDK 请求桩测试](../tests/fr00-22-selection-sp09.test.cjs)
+
+FR00-23 延用同一 SDK 请求桩，维修、跑腿均测试跨需求、旧轮次、无效申请、失效资格、过期需求及时间版本、关闭需求和无效服务窗口。跑腿另测金额差一分拒绝、等额写法通过及费用改回原值后旧版本拒绝。需求与申请两笔更新必须各确认恰好一条，任一笔回执不符或异常时回滚。两个候选分别先提交时，请求桩均只保留一组结果。正式发布和申请写入方如何生成这些字段，以及目标环境的实际冲突与只读一致性，仍待验证。 [候选适配器](../apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts) · [SDK 请求桩测试](../tests/fr00-22-selection-sp09.test.cjs)
 
 ## TX08/BI07 离线候选：账号＋活动确定性领取文档 ID
 

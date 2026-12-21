@@ -1,15 +1,19 @@
 import type { PrivateAddressBookPhysicalCollection } from '../../../../packages/shared/src/contracts/private-address-book-record-store';
 
 export interface CloudBaseDocumentReadPort {
-  collection(name: string): { doc(documentId: string): { get(): Promise<unknown> } };
+  collection(name: string): { doc(documentId: string): CloudBaseReadableDocument };
+}
+
+interface CloudBaseReadableDocument {
+  get(): Promise<unknown>;
+  field?(projection: Readonly<Record<string, boolean>>): { get(): Promise<unknown> };
 }
 
 export interface CloudBaseTransactionDocumentPort extends CloudBaseDocumentReadPort {
   getTransactionId(): string;
   collection(name: string): {
     add(data: object): Promise<unknown>;
-    doc(documentId: string): {
-      get(): Promise<unknown>;
+    doc(documentId: string): CloudBaseReadableDocument & {
       set(data: object): Promise<unknown>;
       update(data: object): Promise<unknown>;
       remove(): Promise<unknown>;
@@ -32,8 +36,12 @@ export async function readCloudBaseTransactionDocument(
   transaction: CloudBaseDocumentReadPort,
   collection: string,
   documentId: string,
+  projection?: Readonly<Record<string, boolean>>,
 ): Promise<Record<string, unknown> | null> {
-  const result: unknown = await transaction.collection(collection).doc(documentId).get();
+  const document = transaction.collection(collection).doc(documentId);
+  const reader = projection === undefined ? document : document.field?.(projection);
+  if (!reader) throw new Error('CLOUDBASE_DOCUMENT_PROJECTION_UNAVAILABLE');
+  const result = await reader.get();
   if (!isRecord(result) || !Object.prototype.hasOwnProperty.call(result, 'data')) {
     throw new Error('INVALID_F09_TRANSACTION_DOCUMENT_READ_RESULT');
   }

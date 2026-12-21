@@ -4,15 +4,13 @@ import {
   type CloudBaseF09TransactionDatabase,
 } from './private-address-book-cloudbase-transaction-runner';
 import { queryCloudBaseRequestSelection, type CloudBaseSelectionQueryPorts } from './request-selection-cloudbase-query';
+import { createLocalCloudBaseSelectionRecords } from './request-selection-cloudbase-records';
 import {
   createCloudBaseRequestSelectionSubmit,
   type SelectionSubmitPorts,
   type SelectionTransaction,
 } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
-
-type BusinessPorts = Pick<SelectionSubmitPorts, 'readDemandForWrite' | 'readSelectionFacts'
-  | 'selectDemandIfCurrent' | 'selectApplicationIfCurrent' | 'insertAuthorization' | 'insertNotificationIntent'>;
 
 /** Local assembly. A future entrypoint must verify the WeChat-only invocation boundary before supplying context. */
 export function createLocalSp09RequestSelection(
@@ -21,13 +19,16 @@ export function createLocalSp09RequestSelection(
     readonly expectedWechatAppId: string;
     readonly getWXContext: () => unknown;
     readonly nowMilliseconds: () => number;
-    readonly business: BusinessPorts;
-    readonly recovery: Pick<CloudBaseSelectionQueryPorts, 'runReadOnly' | 'readDemandForQuery'>;
+    readonly business: Pick<SelectionSubmitPorts, 'insertAuthorization' | 'insertNotificationIntent'>;
+    readonly recovery: Pick<CloudBaseSelectionQueryPorts, 'runReadOnly'>;
   },
 ) {
   const { expectedWechatAppId } = options;
   if (!/^wx[0-9a-f]{16}$/.test(expectedWechatAppId)) throw new Error('SELECTION_INVALID_WECHAT_APP_ID');
   const { readBinding, readQualification, writeControl } = createCloudBaseSp09AccountAccess<SelectionTransaction>(sp09IdentityCollections);
+  const { readDemandForQuery, ...selectionRecords } = createLocalCloudBaseSelectionRecords(
+    (tx, accountId) => readQualification(tx, accountId, true),
+  );
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
 
   function invocationIdentity() {
@@ -39,6 +40,7 @@ export function createLocalSp09RequestSelection(
     submit(input: unknown) {
       return createCloudBaseRequestSelectionSubmit(sha256Utf8Hex, {
         ...options.business,
+        ...selectionRecords,
         ...invocationIdentity(),
         ...writeControl,
         sha256Utf8Hex,
@@ -51,6 +53,7 @@ export function createLocalSp09RequestSelection(
     query(input: unknown) {
       return queryCloudBaseRequestSelection(input, {
         ...options.recovery,
+        readDemandForQuery,
         ...invocationIdentity(),
         sha256Utf8Hex,
         findBindingsForRead: (view, principal) => readBinding(view, principal, true),

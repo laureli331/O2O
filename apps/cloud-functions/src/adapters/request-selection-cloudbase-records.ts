@@ -1,0 +1,109 @@
+import { evaluateAccountQualification } from '../../../../packages/shared/src/contracts/account-qualification';
+import { formatCnyFen, isCnyFen } from '../../../../packages/shared/src/contracts/money';
+import {
+  readCloudBaseTransactionDocument,
+  type CloudBaseDocumentReadPort,
+} from './private-address-book-cloudbase-transaction-document-reader';
+import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
+
+export const localTx02SelectionCollections = {
+  demands: 'sp08_tx02_local_demands',
+  applications: 'sp08_tx02_local_applications',
+} as const;
+
+const ownershipFields = { _id: true, ownerAccountId: true } as const;
+const demandFields = { ...ownershipFields, kind: true, status: true, round: true, version: true,
+  timeVersion: true, serviceStartsAtEpochMs: true, serviceExpiresAtEpochMs: true, serviceFeeFen: true } as const;
+const applicationFields = { _id: true, objectId: true, round: true, applicantAccountId: true, status: true,
+  acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true } as const;
+
+type Demand = NonNullable<Awaited<ReturnType<SelectionSubmitPorts['readDemandForWrite']>>>;
+
+/** Candidate records for offline integration with SP15 and SP16. */
+export function createLocalCloudBaseSelectionRecords(
+  readQualification: (transaction: SelectionTransaction, accountId: string) => Promise<unknown>,
+) {
+  const { demands, applications } = localTx02SelectionCollections;
+  const readOwnedFields = async (view: CloudBaseDocumentReadPort, objectId: string) => {
+    const row = await readCloudBaseTransactionDocument(view, demands, objectId, ownershipFields);
+    return row?._id === objectId && identifier(row.ownerAccountId) ? { objectId, ownerAccountId: row.ownerAccountId } : null;
+  };
+
+  async function readDemand(transaction: SelectionTransaction, objectId: string) {
+    const row = await readCloudBaseTransactionDocument(transaction, demands, objectId, demandFields);
+    if (row?._id !== objectId || !identifier(row.ownerAccountId) || !positiveInteger(row.round) || !positiveInteger(row.version)) return null;
+    return { objectId, ownerAccountId: row.ownerAccountId, round: row.round, version: row.version,
+      openForSelection: row.status === 'open', kind: row.kind, timeVersion: row.timeVersion,
+      serviceStartsAtEpochMs: row.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: row.serviceExpiresAtEpochMs,
+      serviceFeeFen: row.serviceFeeFen };
+  }
+
+  async function readApplication(transaction: SelectionTransaction, demand: Demand, id: string) {
+    const row = await readCloudBaseTransactionDocument(transaction, applications, id, applicationFields);
+    if (row?._id !== id || row.objectId !== demand.objectId || row.round !== demand.round || row.status !== 'active'
+      || !identifier(row.applicantAccountId) || !positiveInteger(row.acceptedDemandVersion) || !positiveInteger(row.acceptedTimeVersion)) return null;
+    return { applicationId: id, applicantAccountId: row.applicantAccountId, acceptedDemandVersion: row.acceptedDemandVersion,
+      acceptedTimeVersion: row.acceptedTimeVersion, acceptedServiceFeeFen: row.acceptedServiceFeeFen };
+  }
+
+  return {
+    readDemandForQuery: readOwnedFields,
+    readDemandForWrite: readDemand,
+    async readSelectionFacts(transaction, demand, applicationId) {
+      const current = await readDemand(transaction, demand.objectId);
+      if (!current || !sameOpenDemand(current, demand) || (current.kind !== 'repair' && current.kind !== 'errand')
+        || !positiveInteger(current.timeVersion) || !positiveInteger(current.serviceStartsAtEpochMs)
+        || !positiveInteger(current.serviceExpiresAtEpochMs)) return null;
+      const application = await readApplication(transaction, demand, applicationId);
+      if (!application || !evaluateAccountQualification(application.applicantAccountId,
+        await readQualification(transaction, application.applicantAccountId)).qualified) return null;
+
+      const facts = {
+        demandId: demand.objectId, applicationDemandId: demand.objectId, demandKind: current.kind,
+        applicationId, applicationActorId: application.applicantAccountId, applicationIsActive: true,
+        demandVersion: current.version, timeVersion: current.timeVersion,
+        applicationAcceptedDemandVersion: application.acceptedDemandVersion,
+        applicationAcceptedTimeVersion: application.acceptedTimeVersion,
+        serviceStartsAtEpochMs: current.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: current.serviceExpiresAtEpochMs,
+      };
+      if (current.kind === 'repair') return facts;
+      if (!isCnyFen(current.serviceFeeFen) || !isCnyFen(application.acceptedServiceFeeFen)) return null;
+      return { ...facts, errandFeeYuan: formatCnyFen(current.serviceFeeFen), acceptedErrandFeeYuan: formatCnyFen(application.acceptedServiceFeeFen) };
+    },
+    async selectDemandIfCurrent(transaction, demand) {
+      const current = await readDemand(transaction, demand.objectId);
+      if (!current || !sameOpenDemand(current, demand)) return 0;
+      return updatedRows(await transaction.collection(demands).doc(demand.objectId)
+        .update({ status: 'selected', version: demand.version + 1 }));
+    },
+    async selectApplicationIfCurrent(transaction, demand, facts) {
+      const current = await readApplication(transaction, demand, facts.applicationId);
+      if (!current || current.applicantAccountId !== facts.applicationActorId
+        || current.acceptedDemandVersion !== facts.applicationAcceptedDemandVersion
+        || current.acceptedTimeVersion !== facts.applicationAcceptedTimeVersion
+        || (facts.demandKind === 'errand' && (!isCnyFen(current.acceptedServiceFeeFen)
+          || formatCnyFen(current.acceptedServiceFeeFen) !== facts.acceptedErrandFeeYuan))) return 0;
+      return updatedRows(await transaction.collection(applications).doc(facts.applicationId).update({ status: 'selected' }));
+    },
+  } satisfies Pick<SelectionSubmitPorts, 'readDemandForWrite' | 'readSelectionFacts' | 'selectDemandIfCurrent' | 'selectApplicationIfCurrent'> & {
+    readDemandForQuery: typeof readOwnedFields;
+  };
+}
+
+function sameOpenDemand(current: Demand, expected: Demand) {
+  return current.openForSelection && current.ownerAccountId === expected.ownerAccountId
+    && current.round === expected.round && current.version === expected.version;
+}
+
+function updatedRows(reply: unknown) {
+  return typeof reply === 'object' && reply !== null && !Array.isArray(reply)
+    && !('code' in reply && reply.code) && 'updated' in reply ? reply.updated : 0;
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function identifier(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.trim() === value;
+}

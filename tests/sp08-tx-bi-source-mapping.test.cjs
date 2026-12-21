@@ -123,7 +123,7 @@ test('FR00-21 maps only confirmed TX02 collections and preserves the official re
   for (const record of set.records) {
     const row = markdown.split('\n').find((line) => line.startsWith(`| \`${record.id}\` |`));
     assert.ok(row, record.id);
-    if (record.status === 'repository-mapped' || record.status === 'local-sp09-mapped') {
+    if (['repository-mapped', 'local-sp09-mapped', 'local-candidate-mapped'].includes(record.status)) {
       if (record.status === 'repository-mapped') assert.equal(record.clientDirectReadWrite, false);
       assert.ok(row.includes(record.collection), record.id);
       for (const field of record.fields) assert.ok(row.includes(`\`${field}\``), `${record.id}: ${field}`);
@@ -149,4 +149,19 @@ test('FR00-22 indexes local SP09 evidence without marking the formal environment
     ['sp09_wechat_bindings', 'sp09_account_controls', 'sp09_identity_qualifications']);
   assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
   assert.equal(set.runtimeAcceptance.cloudWriteAuthorized, false);
+});
+
+test('FR00-23 indexes only local demand and application candidates', () => {
+  const mapping = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const { physicalReadWriteSet: set } = mapping.transactions.find(({ id }) => id === 'TX02');
+  const integration = set.localDemandApplicationIntegration;
+  assert.equal(integration.taskId, 'FR00-23');
+  assert.equal(integration.evidence, 'locked-sdk-request-stub');
+  assert.equal(integration.cloudSchemaApproved, false);
+  assert.ok(fs.existsSync(path.join(root, integration.adapter)));
+  assert.ok(fs.existsSync(path.join(root, integration.testSource)));
+  const candidates = set.records.filter(({ status }) => status === 'local-candidate-mapped');
+  assert.deepEqual(candidates.map(({ id, indexes }) => [id, indexes]), [['demand', null], ['application', null]]);
+  assert.deepEqual(candidates[0].recoveryProjection, ['_id', 'ownerAccountId']);
+  assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
 });
