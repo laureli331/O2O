@@ -1,4 +1,8 @@
+import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
+import { authorizeLocalSelectionPrivateRead, createLocalSelectionEffects, deliverLocalSelectionNotice,
+  type SelectionPrivateRead } from './request-selection-cloudbase-effects';
+import type { CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
 import {
   createCloudBasePrivateAddressBookTransactionRunner,
   type CloudBaseF09TransactionDatabase,
@@ -7,7 +11,6 @@ import { queryCloudBaseRequestSelection, type CloudBaseSelectionQueryPorts } fro
 import { createLocalCloudBaseSelectionRecords } from './request-selection-cloudbase-records';
 import {
   createCloudBaseRequestSelectionSubmit,
-  type SelectionSubmitPorts,
   type SelectionTransaction,
 } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
@@ -19,8 +22,8 @@ export function createLocalSp09RequestSelection(
     readonly expectedWechatAppId: string;
     readonly getWXContext: () => unknown;
     readonly nowMilliseconds: () => number;
-    readonly business: Pick<SelectionSubmitPorts, 'insertAuthorization' | 'insertNotificationIntent'>;
     readonly recovery: Pick<CloudBaseSelectionQueryPorts, 'runReadOnly'>;
+    readonly readPrivateValue: (view: CloudBaseDocumentReadPort, grant: SelectionPrivateRead) => Promise<string | null>;
   },
 ) {
   const { expectedWechatAppId } = options;
@@ -30,6 +33,7 @@ export function createLocalSp09RequestSelection(
     (tx, accountId) => readQualification(tx, accountId, true),
   );
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
+  const effects = createLocalSelectionEffects();
 
   function invocationIdentity() {
     const identity = readWechatContext(options.getWXContext);
@@ -39,7 +43,7 @@ export function createLocalSp09RequestSelection(
   return {
     submit(input: unknown) {
       return createCloudBaseRequestSelectionSubmit(sha256Utf8Hex, {
-        ...options.business,
+        ...effects,
         ...selectionRecords,
         ...invocationIdentity(),
         ...writeControl,
@@ -58,6 +62,18 @@ export function createLocalSp09RequestSelection(
         sha256Utf8Hex,
         findBindingsForRead: (view, principal) => readBinding(view, principal, true),
       });
+    },
+    readPrivate(tradeId: unknown, scope: unknown) {
+      const identity = invocationIdentity();
+      return options.recovery.runReadOnly(async (view) => {
+        const account = await resolveAccountIdentity({ ...identity, findWechatAccountBindings: (principal) => readBinding(view, principal, true) });
+        if (account.kind !== 'resolved') return null;
+        const grant = await authorizeLocalSelectionPrivateRead(view, tradeId, account.accountId, scope);
+        return grant ? options.readPrivateValue(view, grant) : null;
+      });
+    },
+    deliverNotice(intentId: string) {
+      return runAtomic((tx) => deliverLocalSelectionNotice(tx, intentId, options.nowMilliseconds()));
     },
   };
 }

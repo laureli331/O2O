@@ -39,6 +39,13 @@ interface SelectedTrade {
   readonly commissionTerms: (typeof CURRENT_COMMISSION_POLICY.terms)['repair' | 'errand'];
 }
 
+export interface SelectionCommitContext {
+  readonly kind: 'repair' | 'errand';
+  readonly confirmedAtMs: number;
+  readonly sourceVersion: number;
+  readonly requestId: string;
+}
+
 export interface RequestSelectionWritePorts<T> extends SelectionIdentityPorts, AccountWriteControlStore<T> {
   readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
   readonly nowMilliseconds: () => number;
@@ -58,8 +65,8 @@ export interface RequestSelectionWritePorts<T> extends SelectionIdentityPorts, A
   /** Create only. Enforce uniqueness on objectId and round. */
   readonly insertTrade: (transaction: T, trade: SelectedTrade) => Promise<string>;
   /** Write only the contact/address permissions required for this transaction. */
-  readonly insertAuthorization: (transaction: T, transactionId: string, trade: SelectedTrade) => Promise<void>;
-  readonly insertNotificationIntent: (transaction: T, transactionId: string, trade: SelectedTrade) => Promise<void>;
+  readonly insertAuthorization: (transaction: T, transactionId: string, trade: SelectedTrade, context: SelectionCommitContext) => Promise<void>;
+  readonly insertNotificationIntent: (transaction: T, transactionId: string, trade: SelectedTrade, context: SelectionCommitContext) => Promise<void>;
   /** Create only and throw if the insert is not confirmed. */
   readonly insertOriginal: (transaction: T, claimId: string, receipt: SelectionReceipt) => Promise<void>;
 }
@@ -108,7 +115,8 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     if (!Number.isSafeInteger(trustedNowEpochMs) || trustedNowEpochMs < 0) throw new Error('SELECTION_INVALID_SERVER_TIME');
     const facts = { ...current, trustedNowEpochMs };
     const { demandKind } = facts;
-    if ((demandKind !== 'repair' && demandKind !== 'errand') || !matchesCurrentSelectionFacts(command, facts)) {
+    if ((demandKind !== 'repair' && demandKind !== 'errand') || facts.applicationActorId === accountId
+      || !matchesCurrentSelectionFacts(command, facts)) {
       return { kind: 'stale-or-invalid' } as const;
     }
 
@@ -124,8 +132,10 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     }
     const transactionId = await ports.insertTrade(transaction, trade);
     if (!identifier(transactionId)) throw new Error('SELECTION_TRADE_UNCONFIRMED');
-    await ports.insertAuthorization(transaction, transactionId, trade);
-    await ports.insertNotificationIntent(transaction, transactionId, trade);
+    const commitContext: SelectionCommitContext = { kind: demandKind, confirmedAtMs: trustedNowEpochMs,
+      sourceVersion: demand.version + 1, requestId: command.requestId };
+    await ports.insertAuthorization(transaction, transactionId, trade, commitContext);
+    await ports.insertNotificationIntent(transaction, transactionId, trade, commitContext);
     await ports.insertOriginal(transaction, claimId, {
       accountId, objectId: command.objectId, requestId: command.requestId, digest, round: demand.round, transactionId,
     });

@@ -160,8 +160,27 @@ test('FR00-23 indexes only local demand and application candidates', () => {
   assert.equal(integration.cloudSchemaApproved, false);
   assert.ok(fs.existsSync(path.join(root, integration.adapter)));
   assert.ok(fs.existsSync(path.join(root, integration.testSource)));
-  const candidates = set.records.filter(({ status }) => status === 'local-candidate-mapped');
+  const candidates = set.records.filter(({ id }) => id === 'demand' || id === 'application');
+  assert.ok(candidates.every(({ status }) => status === 'local-candidate-mapped'));
   assert.deepEqual(candidates.map(({ id, indexes }) => [id, indexes]), [['demand', null], ['application', null]]);
   assert.deepEqual(candidates[0].recoveryProjection, ['_id', 'ownerAccountId']);
   assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
+});
+
+test('FR00-24 records local effects, the roster gap and the unchanged release gates', () => {
+  const mapping = require('../docs/sp08-tx-bi-source-mapping-20261111.json');
+  const { physicalReadWriteSet: set } = mapping.transactions.find(({ id }) => id === 'TX02');
+  const integration = set.localEffectsIntegration;
+  assert.equal(integration.taskId, 'FR00-24');
+  assert.equal(integration.cloudSchemaApproved, false);
+  assert.equal(integration.roster.writerEvidence, 'not-mapped');
+  assert.equal(integration.inAppDelivery.collection, 'sp08_tx02_local_notices');
+  assert.ok(fs.existsSync(path.join(root, integration.adapter)));
+  assert.ok(fs.existsSync(path.join(root, integration.testSource)));
+  assert.deepEqual(set.records.filter(({ id }) => ['authorization', 'notification-intent'].includes(id))
+    .map(({ status, collection, indexes, clientDirectReadWrite }) => [status, collection, indexes, clientDirectReadWrite]), [
+    ['local-candidate-mapped', 'sp08_tx02_local_grants', null, false], ['local-candidate-mapped', 'sp08_tx02_local_outbox', null, false],
+  ]);
+  assert.equal(set.runtimeAcceptance.formalBusinessFlow, 'not-executed');
+  assert.equal(set.runtimeAcceptance.cloudWriteAuthorized, false);
 });

@@ -6,7 +6,7 @@
   "cloudMutationsPerformed": false,
   "cloudbaseExecutionAuthorized": false,
   "sourceContract": "docs/backend-architecture-contract-20261103.json",
-  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射、共享事务顺序、本地 SP09 接线和 FR00-23 需求及申请候选，正式业务未执行。",
+  "scope": "索引后端架构合同 TX01-TX12 与 BI01-BI10。TX02 登记维修、跑腿的部分物理映射及 FR00-22 至 FR00-24 本地接线，正式业务未执行。",
   "offlineCandidates": [
     {
       "id": "TX08-BI07-coupon-claim-deterministic-document-id",
@@ -105,6 +105,16 @@
           "checks": ["current-round-and-eligibility", "demand-and-time-versions", "errand-integer-fen-and-aba", "atomic-two-updates", "both-candidate-commit-orders", "ownership-only-recovery-projection"],
           "missingEvidence": "正式发布和申请写入口、存量数据字段、索引与有效申请唯一性、申请方资格源及撤权并发、实际 PGDoc 冲突行为和真实一致只读视图。"
         },
+        "localEffectsIntegration": {
+          "taskId": "FR00-24",
+          "adapter": "apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts",
+          "testSource": "tests/fr00-22-selection-sp09.test.cjs",
+          "evidence": "locked-sdk-request-stub",
+          "cloudSchemaApproved": false,
+          "roster": { "collection": "sp08_tx02_local_demands", "field": "applicationIds", "writerEvidence": "not-mapped" },
+          "inAppDelivery": { "collection": "sp08_tx02_local_notices", "fields": ["_id", "intentId", "recipientId", "objectId", "round", "result", "tradeId", "createdAtMs", "readAtMs"], "key": "由 intentId 稳定派生，未选中消息无 tradeId", "indexes": null },
+          "missingEvidence": "正式调度、并发领取及数据库隔离、频道授权、站内可见性和实际送达。候选只消费本地已提交的站内意图。"
+        },
         "records": [
           {
             "id": "identity-binding", "status": "local-sp09-mapped", "collection": "sp09_wechat_bindings", "fields": ["_id", "appId", "openId", "accountId", "active"],
@@ -154,19 +164,23 @@
             "key": "_id 由 objectId 与 round 稳定派生", "indexes": [{ "unique": true, "fields": ["objectId ASC", "round ASC"] }],
             "operations": ["insertTrade"], "sdkCalls": ["transaction.collection(name).add(data)"], "clientDirectReadWrite": false,
             "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts", "apps/cloud-functions/src/adapters/request-selection-cloudbase-trade.ts", "packages/shared/src/contracts/commission-policy.ts", "docs/first-release-plan-20261123.md"],
-            "responsibleCards": ["SP17", "SP18"], "missingEvidence": "正式入口竞争时按可信政策写入胜出方成交与原佣金快照，以及目标环境正式索引和 SDK 回执。"
+            "responsibleCards": ["SP17", "SP18"], "missingEvidence": "正式索引及 SDK 回执、实际营业政策的审批生效及读取、有效申请版本和约定引用、承担方已知悉的正式字段。正式费率仍待试运营复核。"
           },
           {
-            "id": "authorization", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
-            "operations": ["insertAuthorization"], "logicalFacts": ["transactionId", "objectId", "round", "publisherAccountId", "applicantAccountId"],
-            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "docs/backend-architecture-contract-20261103.md"],
-            "responsibleCards": ["SP18"], "missingEvidence": "必要联系或地址授权的正式集合、主体与对象范围字段、幂等键，以及实际读口的选中方与未选方权限验证。"
+            "id": "authorization", "status": "local-candidate-mapped", "collection": "sp08_tx02_local_grants",
+            "fields": ["_id", "tradeId", "objectId", "round", "sourceVersion", "viewerId", "subjectId", "scope", "state", "grantedAtMs"],
+            "key": "按 tradeId、viewerId 和 scope 稳定派生 _id；单行只授权一个方向。", "indexes": null,
+            "operations": ["insertAuthorization", "authorizeLocalSelectionPrivateRead"], "clientDirectReadWrite": false,
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts", "packages/shared/src/contracts/selection-effects.ts", "docs/prd.md"],
+            "responsibleCards": ["SP09", "SP18"], "missingEvidence": "正式 contactGrants 集合与索引、联系方式版本及具体字段读口、真实撤权写入和争议例外、同自然人跨账号校验、运行时权限。取件码及 F04 附件未接入。"
           },
           {
-            "id": "notification-intent", "status": "unmapped", "collection": null, "fields": null, "key": null, "indexes": null,
-            "operations": ["insertNotificationIntent"], "logicalFacts": ["transactionId", "objectId", "round", "publisherAccountId", "applicantAccountId"],
-            "sourceRefs": ["packages/shared/src/application/request-selection-service.ts", "docs/backend-architecture-contract-20261103.md"],
-            "responsibleCards": ["SP08", "SP18", "SP22"], "missingEvidence": "通知意图集合、字段、事件去重键及提交后消费接线。竞争或同键恢复时只有胜出事务的一条意图。"
+            "id": "notification-intent", "status": "local-candidate-mapped", "collection": "sp08_tx02_local_outbox",
+            "fields": ["_id", "tradeId", "objectId", "round", "sourceVersion", "eventKey", "recipientId", "channel", "result", "requestId", "state", "createdAtMs", "deliveredAtMs"],
+            "key": "按业务事件、接收者及渠道稳定派生 _id；事件绑定成交、结果类型及版本。", "indexes": null,
+            "operations": ["insertNotificationIntent", "deliverLocalSelectionNotice"], "clientDirectReadWrite": false,
+            "sourceRefs": ["apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts", "packages/shared/src/contracts/selection-effects.ts", "docs/prd.md"],
+            "responsibleCards": ["SP11", "SP16", "SP18", "SP22"], "missingEvidence": "正式 outbox 及站内消息集合和索引、SP16 名单写入与完整性、候选量与事务容量、并发领取与失败调度、正式站内消息读权限及微信授权和送达。"
           },
           {
             "id": "receipt", "status": "repository-mapped", "collection": "sp08_selection_receipts",
@@ -183,7 +197,7 @@
           "orderedPorts": ["findBindingsForWrite", "readDemandForWrite", "readOriginalForWrite", "readPublisherQualification", "readSelectionFacts", "readAccountControl", "updateAccountControlIfCurrent", "selectDemandIfCurrent", "selectApplicationIfCurrent", "insertTrade", "insertAuthorization", "insertNotificationIntent", "insertOriginal"],
           "preconditions": "同一事务确定可信绑定和发布者归属。旧回执优先查回；新提交核验发布者当前资格、轮次、开放状态、需求及接受版本、服务端时间和跑腿费用。账号控制、需求和申请更新分别须确认恰好一条。",
           "onFailure": "写入开始后的异常和条件冲突整笔回滚。仅在提交确认后返回成交；提交或回滚终态不明时不自动重试、不覆盖、不执行本次清理，另走授权只读查回。通用数据库错误不识别为唯一冲突。",
-          "afterCommit": "通知消费者仅在提交后投递已持久化的意图，正式消费者接线待证。"
+          "afterCommit": "本地内部消费者从独立事务读取已提交的意图，同事务创建稳定站内消息并标记已交付；正式调度、并发和渠道证据待验证。"
         },
         "readOnlyBoundary": {
           "orderedPorts": ["findBindingsForRead", "readAuthorizedOriginal"],

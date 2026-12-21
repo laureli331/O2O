@@ -1,0 +1,136 @@
+import { selectionAccessGrants, selectionNoticeRecipients, type SelectionAccessScope } from '../../../../packages/shared/src/contracts/selection-effects';
+import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { readCloudBaseTransactionDocument as read, type CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
+import { localTx02SelectionCollections } from './request-selection-cloudbase-records';
+import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
+import { sha256Utf8Hex } from './sha256-utf8';
+
+export const localTx02EffectsCollections = {
+  grants: 'sp08_tx02_local_grants',
+  outbox: 'sp08_tx02_local_outbox',
+  notices: 'sp08_tx02_local_notices',
+} as const;
+
+const { demands, applications } = localTx02SelectionCollections;
+const { grants, outbox, notices } = localTx02EffectsCollections;
+const tradeCollection = 'sp08_selection_trades';
+
+export interface SelectionPrivateRead {
+  readonly tradeId: string;
+  readonly objectId: string;
+  readonly round: number;
+  readonly viewerId: string;
+  readonly subjectId: string;
+  readonly scope: SelectionAccessScope;
+}
+
+export function createLocalSelectionEffects() {
+  return {
+    async insertAuthorization(tx, tradeId, trade, context) {
+      for (const grant of selectionAccessGrants(context.kind, trade)) {
+        const id = grantId(tradeId, grant.viewerId, grant.scope);
+        await insert(tx, grants, id, { ...grant, tradeId, objectId: trade.objectId, round: trade.round,
+          sourceVersion: context.sourceVersion, state: 'active', grantedAtMs: context.confirmedAtMs });
+      }
+    },
+    async insertNotificationIntent(tx, tradeId, trade, context) {
+      const accounts = await readCurrentCandidates(tx, trade.objectId, trade.round, trade.applicationId, trade.applicantAccountId);
+      for (const { recipientId, result } of selectionNoticeRecipients(trade, accounts)) {
+        const channel = 'in-app';
+        const eventKey = stableKey('selection-event', tradeId, context.sourceVersion, result);
+        const id = stableKey('outbox', eventKey, recipientId, channel);
+        await insert(tx, outbox, id, { tradeId, objectId: trade.objectId, round: trade.round, sourceVersion: context.sourceVersion,
+          eventKey, recipientId, channel, result, requestId: context.requestId, state: 'pending', createdAtMs: context.confirmedAtMs });
+      }
+    },
+  } satisfies Pick<SelectionSubmitPorts, 'insertAuthorization' | 'insertNotificationIntent'>;
+}
+
+/** Reads a candidate roster supplied by the future SP16 writer, using only exact-key reads inside TX02. */
+async function readCurrentCandidates(tx: SelectionTransaction, objectId: string, round: number, winnerId: string, winnerAccountId: string) {
+  const demand = await read(tx, demands, objectId, { _id: true, round: true, applicationIds: true });
+  const ids: unknown = demand?.applicationIds;
+  if (demand?._id !== objectId || demand.round !== round || !Array.isArray(ids) || !ids.every(identifier)
+    || !ids.includes(winnerId) || new Set(ids).size !== ids.length) throw new Error('SELECTION_ROSTER_UNCONFIRMED');
+  const accounts: string[] = [];
+  for (const id of ids) {
+    const application = await read(tx, applications, id, { _id: true, objectId: true, round: true, status: true, applicantAccountId: true });
+    if (application?._id !== id || application.objectId !== objectId || application.round !== round || !identifier(application.applicantAccountId)
+      || (id === winnerId && (application.status !== 'selected' || application.applicantAccountId !== winnerAccountId))) {
+      throw new Error('SELECTION_ROSTER_UNCONFIRMED');
+    }
+    if (id !== winnerId && application.status === 'active') accounts.push(application.applicantAccountId);
+  }
+  return accounts;
+}
+
+export async function authorizeLocalSelectionPrivateRead(view: CloudBaseDocumentReadPort, tradeId: unknown, viewerId: string, scope: unknown) {
+  if (!identifier(tradeId) || (scope !== 'trade-contact' && scope !== 'fulfillment-address')) return null;
+  const trade = await read(view, tradeCollection, tradeId, { _id: true, objectId: true, round: true, publisherAccountId: true, applicantAccountId: true });
+  if (trade?._id !== tradeId || !identifier(trade.objectId) || typeof trade.round !== 'number' || !Number.isSafeInteger(trade.round)
+    || trade.round < 1 || !identifier(trade.publisherAccountId) || !identifier(trade.applicantAccountId)
+    || trade.publisherAccountId === trade.applicantAccountId) return null;
+  const { objectId, round, publisherAccountId, applicantAccountId } = trade;
+  if (viewerId !== publisherAccountId && viewerId !== applicantAccountId) return null;
+  const demand = await read(view, demands, objectId, { _id: true, round: true, ownerAccountId: true, status: true, kind: true, version: true });
+  if (demand?._id !== objectId || demand.round !== round || demand.ownerAccountId !== publisherAccountId
+    || demand.status !== 'selected' || (demand.kind !== 'repair' && demand.kind !== 'errand')) return null;
+  const allowed = selectionAccessGrants(demand.kind, { publisherAccountId, applicantAccountId })
+    .find((grant) => grant.viewerId === viewerId && grant.scope === scope);
+  if (!allowed) return null;
+  const id = grantId(tradeId, viewerId, scope);
+  const grant = await read(view, grants, id);
+  if (grant?._id !== id || grant.tradeId !== tradeId || grant.objectId !== objectId || grant.round !== round || grant.viewerId !== viewerId
+    || grant.subjectId !== allowed.subjectId || grant.scope !== scope || grant.state !== 'active'
+    || typeof grant.sourceVersion !== 'number' || !Number.isSafeInteger(grant.sourceVersion) || grant.sourceVersion < 2
+    || typeof demand.version !== 'number' || !Number.isSafeInteger(demand.version) || grant.sourceVersion > demand.version) return null;
+  return { ...allowed, tradeId, objectId, round } satisfies SelectionPrivateRead;
+}
+
+/** Internal consumer; the caller runs this in its own transaction over committed intents. */
+export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number) {
+  if (!identifier(id) || !Number.isSafeInteger(deliveredAtMs) || deliveredAtMs < 0) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
+  const intent = await read(tx, outbox, id);
+  if (!intent) return 'not-found';
+  const { eventKey, tradeId, objectId, round, sourceVersion, recipientId, result, channel, state } = intent;
+  if (intent._id !== id || !identifier(eventKey) || !identifier(tradeId) || !identifier(objectId) || !identifier(recipientId)
+    || typeof round !== 'number' || !Number.isSafeInteger(round) || round < 1 || channel !== 'in-app'
+    || typeof sourceVersion !== 'number' || !Number.isSafeInteger(sourceVersion) || sourceVersion < 2
+    || (result !== 'selection-confirmed' && result !== 'selected' && result !== 'not-selected')
+    || stableKey('selection-event', tradeId, sourceVersion, result) !== eventKey
+    || stableKey('outbox', eventKey, recipientId, channel) !== id) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
+  const messageId = stableKey('notice', id);
+  if (state === 'delivered') {
+    const message = await read(tx, notices, messageId);
+    if (message?._id !== messageId || message.intentId !== id || message.recipientId !== recipientId
+      || message.objectId !== objectId || message.round !== round || message.result !== result
+      || message.tradeId !== (result === 'not-selected' ? undefined : tradeId)) {
+      throw new Error('SELECTION_NOTICE_DELIVERY_UNCONFIRMED');
+    }
+    return 'replayed';
+  }
+  if (state !== 'pending') throw new Error('SELECTION_INVALID_NOTICE_INTENT');
+  await insert(tx, notices, messageId, { intentId: id, recipientId, objectId, round, result,
+    ...(result !== 'not-selected' ? { tradeId } : {}), createdAtMs: deliveredAtMs, readAtMs: null });
+  const receipt = await tx.collection(outbox).doc(id).update({ state: 'delivered', deliveredAtMs });
+  if (typeof receipt !== 'object' || receipt === null || !('updated' in receipt) || receipt.updated !== 1
+    || ('code' in receipt && receipt.code)) throw new Error('SELECTION_NOTICE_DELIVERY_UNCONFIRMED');
+  return 'delivered';
+}
+
+async function insert(tx: SelectionTransaction, collection: string, id: string, fields: object) {
+  const receipt = requireSingleDocumentAddReceipt(await tx.collection(collection).add({ ...fields, _id: id }), 'transaction');
+  if (receipt.documentId !== id) throw new Error('SELECTION_EFFECT_INSERT_UNCONFIRMED');
+}
+
+function stableKey(namespace: string, ...parts: (string | number)[]) {
+  return `sel_${namespace}_${sha256Utf8Hex(JSON.stringify([namespace, 1, ...parts]))}`;
+}
+
+function grantId(tradeId: string, viewerId: string, scope: SelectionAccessScope) {
+  return stableKey('grant', tradeId, viewerId, scope);
+}
+
+function identifier(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.trim() === value;
+}

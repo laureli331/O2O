@@ -12,6 +12,7 @@ const { outputFiles: [bundle] } = buildSync({
   stdin: { resolveDir: join(__dirname, '..'), contents: `
     export * from './apps/cloud-functions/src/adapters/request-selection-sp09-local.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-records.ts';
+    export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts';
     export * from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts';
     export * from './packages/shared/src/application/claim-account-write-control.ts';
@@ -24,7 +25,8 @@ const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
 const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09IdentityCollections: tables,
   sp09BindingDocumentId, createCloudBaseSp09AccountAccess, createCloudBasePrivateAddressBookTransactionRunner,
-  claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, parseErrandServiceFee } = loaded.exports;
+  claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, localTx02EffectsCollections,
+  parseErrandServiceFee } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const owner = 'owner';
@@ -32,8 +34,8 @@ const command = { protocolVersion: 1, requestId: 'test-request', objectId: 'dema
   operationKey: 'test-operation', expectedVersion: 1, payload: { applicationId: 'application-1', acceptedTimeVersion: 1 } };
 const bindingId = (openId) => sp09BindingDocumentId({ appId, openId });
 const { demands, applications } = localTx02SelectionCollections;
-const targets = [demands, applications, 'sp08_selection_trades', 'test_authorizations',
-  'test_notifications', 'sp08_selection_receipts'];
+const { grants, outbox, notices } = localTx02EffectsCollections;
+const targets = [demands, applications, 'sp08_selection_trades', grants, outbox, notices, 'sp08_selection_receipts'];
 
 function latch() {
   let release;
@@ -51,9 +53,11 @@ function fixture(context, demandKind) {
   const key = (name, id) => `${name}/${id}`;
   const seed = (name, id, fields) => records.set(key(name, id), { _id: id, ...fields });
   const read = (name, id) => records.get(key(name, id));
+  const all = (name) => [...records].filter(([id]) => id.startsWith(`${name}/`)).map(([, row]) => structuredClone(row));
   const businessState = () => structuredClone([...records].filter(([id]) => targets.some((name) => id.startsWith(`${name}/`))));
   seed(tables.bindings, bindingId('publisher'), { appId, openId: 'publisher', active: true, accountId: owner });
   seed(tables.bindings, bindingId('visitor'), { appId, openId: 'visitor', active: true, accountId: 'other' });
+  seed(tables.bindings, bindingId('provider'), { appId, openId: 'provider', active: true, accountId: 'applicant' });
   seed(tables.controls, owner, { accountId: owner, revision: 0 });
   const qualify = (accountId) => seed(tables.qualifications, accountId, { accountId, identityVersion: 1,
     phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } });
@@ -61,7 +65,7 @@ function fixture(context, demandKind) {
   qualify('applicant');
   seed(demands, command.objectId, { ownerAccountId: owner, kind: demandKind, round: 1, version: 1, status: 'open',
     timeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, serviceFeeFen: 1230,
-    privateAddress: 'private-address', pickupCode: 'private-code' });
+    privateAddress: 'private-address', pickupCode: 'private-code', applicationIds: [command.payload.applicationId] });
   seed(applications, command.payload.applicationId, { objectId: command.objectId, round: 1, status: 'active',
     applicantAccountId: 'applicant', acceptedDemandVersion: 1, acceptedTimeVersion: 1, acceptedServiceFeeFen: 1230 });
 
@@ -70,6 +74,8 @@ function fixture(context, demandKind) {
   let currentContext = { APPID: appId, OPENID: 'publisher' };
   let beforeFacts;
   let failUpdate;
+  let failInsert;
+  let beforeCommit;
   requester.request = async ({ params }) => {
     const { action, collectionName: name, transactionId } = params;
     const id = params.query && EJSON.parse(params.query)._id;
@@ -84,7 +90,10 @@ function fixture(context, demandKind) {
     assert.ok(session, 'every SDK request uses an open transaction');
     if (action === 'database.abortTransaction' || action === 'database.commitTransaction') {
       if (action === 'database.commitTransaction') {
+        const loseResponse = await beforeCommit?.(session);
         for (const [id, row] of session.writes) records.set(id, row);
+        sessions.delete(transactionId);
+        if (loseResponse) throw new Error('synthetic commit response lost');
       }
       sessions.delete(transactionId);
       return { requestId };
@@ -115,17 +124,20 @@ function fixture(context, demandKind) {
     }
     assert.equal(action, 'database.insertDocument');
     const [row] = params.data.map((value) => EJSON.parse(value));
+    assert.equal(session.writes.has(key(name, row._id)) || records.has(key(name, row._id)), false, 'create-only document');
     session.writes.set(key(name, row._id), row);
+    if (name === failInsert) return { data: { insertedIds: ['incorrect-document-id'] }, requestId };
     return { data: { insertedIds: [row._id] }, requestId };
   };
 
   const database = sdk.init({ env: 'offline-fr00-22-only' }).database();
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
+  const privateReads = [];
   const service = createLocalSp09RequestSelection(database, {
     expectedWechatAppId: appId, getWXContext: () => currentContext, nowMilliseconds: () => 100,
-    business: {
-      insertAuthorization: (tx, id) => tx.collection('test_authorizations').add({ _id: id }),
-      insertNotificationIntent: (tx, id) => tx.collection('test_notifications').add({ _id: id }),
+    async readPrivateValue(_view, grant) {
+      privateReads.push(grant);
+      return grant.scope === 'trade-contact' ? `verified-contact:${grant.subjectId}` : 'private-address';
     },
     recovery: { runReadOnly: runAtomic },
   });
@@ -135,12 +147,14 @@ function fixture(context, demandKind) {
     expectedWechatAppId: appId, readVerifiedWechatIdentity: async () => ({ appId, openId: 'publisher' }), clock: () => 100,
   });
   const { writeControl } = createCloudBaseSp09AccountAccess(tables);
-  return { calls, seed, read, businessState, service, qualify,
+  return { calls, seed, read, all, businessState, service, qualify, privateReads,
     removeFixture: (name, id) => records.delete(key(name, id)),
     pauseBeforeFacts: (pause) => { beforeFacts = pause; },
     setContext: (value) => { currentContext = value; },
     setControlUpdateReply: (value) => { controlUpdateReply = value; },
     failUpdate: (collection, receipt) => { failUpdate = { collection, receipt }; },
+    failInsert: (collection) => { failInsert = collection; },
+    onCommit: (callback) => { beforeCommit = callback; },
     withdraw: () => runAccountIdentityCleanup(cleanup, withdrawal.dependencies.transactionPorts(cleanup)),
     rebind: () => runAtomic(async (tx) => {
       await claimAccountWriteControl(tx, owner, writeControl);
@@ -181,12 +195,13 @@ test('FR00-22 verifies both TX02 submit orders against withdrawal and simulated 
         const f = fixture(t, kind);
         const selected = await f.service.submit(command);
         assert.equal(selected.kind, 'selected');
-        assert.equal(f.businessState().length, targets.length);
+        assert.equal(f.all('sp08_selection_trades').length, 1);
+        assert.equal(f.all('sp08_selection_receipts').length, 1);
         assert.equal(f.read(demands, command.objectId).status, 'selected');
         assert.equal(f.read(applications, command.payload.applicationId).status, 'selected');
         assert.equal(f.read('sp08_selection_trades', selected.transactionId).publisherAccountId, owner);
-        assert.ok(f.read('test_authorizations', selected.transactionId));
-        assert.ok(f.read('test_notifications', selected.transactionId));
+        assert.equal(f.all(grants).length, kind === 'errand' ? 3 : 2);
+        assert.equal(f.all(outbox).length, 2);
         const selectedState = f.businessState();
         await f[change]();
         assert.equal(f.read(tables.controls, owner).revision, 2);
@@ -346,6 +361,7 @@ test('FR00-23 keeps only the winning candidate across both selection orders', as
         f.qualify('another-applicant');
         f.seed(applications, second.payload.applicationId, { ...application, _id: second.payload.applicationId,
           applicantAccountId: 'another-applicant' });
+        f.seed(demands, command.objectId, { ...f.read(demands, command.objectId), applicationIds: ['application-1', 'application-2'] });
         const pendingRead = latch();
         const resume = latch();
         f.pauseBeforeFacts(async () => {
@@ -362,9 +378,138 @@ test('FR00-23 keeps only the winning candidate across both selection orders', as
         assert.equal(f.read(applications, winner.payload.applicationId).status, 'selected');
         assert.equal(f.read(applications, loser.payload.applicationId).status, 'active');
         assert.equal(f.read('sp08_selection_trades', outcome.transactionId).applicationId, winner.payload.applicationId);
-        assert.equal(f.businessState().length, targets.length + 1);
+        assert.equal(f.all('sp08_selection_trades').length, 1);
+        assert.equal(f.all('sp08_selection_receipts').length, 1);
+        assert.equal(f.all(outbox).length, 3);
         assert.deepEqual(await f.service.query(loser), { kind: 'unknown', requestId: loser.requestId });
       });
     }
+  }
+});
+
+test('FR00-24 grants current participants only directional fulfillment access', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(kind, async (t) => {
+      const f = fixture(t, kind);
+      assert.equal(await f.service.readPrivate('uncommitted-trade', 'trade-contact'), null);
+      const loserId = 'application-not-selected';
+      f.seed(applications, loserId, { ...f.read(applications, command.payload.applicationId), _id: loserId,
+        applicantAccountId: 'other' });
+      f.seed(demands, command.objectId, { ...f.read(demands, command.objectId),
+        applicationIds: [command.payload.applicationId, loserId] });
+      const { transactionId } = await f.service.submit(command);
+      const [publisherGrant] = f.all(grants).filter(({ viewerId }) => viewerId === owner);
+      assert.equal(await f.service.readPrivate(transactionId, 'trade-contact'), 'verified-contact:applicant');
+      assert.equal(await f.service.readPrivate(transactionId, 'fulfillment-address'), null);
+      assert.equal(await f.service.readPrivate(transactionId, 'pickup-credential'), null);
+      f.setContext({ APPID: appId, OPENID: 'provider' });
+      assert.equal(await f.service.readPrivate(transactionId, 'trade-contact'), 'verified-contact:owner');
+      assert.equal(await f.service.readPrivate(transactionId, 'fulfillment-address'), kind === 'errand' ? 'private-address' : null);
+      const allowedReads = f.privateReads.length;
+      f.setContext({ APPID: appId, OPENID: 'visitor' });
+      assert.equal(await f.service.readPrivate(transactionId, 'trade-contact'), null);
+      f.setContext({ APPID: appId, OPENID: 'publisher' });
+      const selected = f.read(demands, command.objectId);
+      for (const state of [{ status: 'closed' }, { status: 'cancelled' }, { status: 'ended' }, { round: 2 }]) {
+        f.seed(demands, command.objectId, { ...selected, ...state });
+        assert.equal(await f.service.readPrivate(transactionId, 'trade-contact'), null);
+      }
+      f.seed(demands, command.objectId, selected);
+      f.seed(grants, publisherGrant._id, { ...publisherGrant, state: 'revoked' });
+      assert.equal(await f.service.readPrivate(transactionId, 'trade-contact'), null);
+      assert.equal(f.privateReads.length, allowedReads);
+    });
+  }
+});
+
+test('FR00-24 consumes only committed intents, uses current round recipients and deduplicates recovery', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(kind, async (t) => {
+      const f = fixture(t, kind);
+      const application = f.read(applications, command.payload.applicationId);
+      for (const [id, accountId, status] of [['other-active', 'other', 'active'], ['other-duplicate', 'other', 'active'],
+        ['withdrawn', 'withdrawn', 'withdrawn']]) {
+        f.seed(applications, id, { ...application, _id: id, applicantAccountId: accountId, status });
+      }
+      const demand = f.read(demands, command.objectId);
+      f.seed(demands, command.objectId, { ...demand, applicationIds: [application._id, 'other-active', 'other-duplicate', 'withdrawn'] });
+      const staged = latch();
+      const resume = latch();
+      let intentId;
+      f.onCommit(async ({ writes }) => {
+        const intent = [...writes.keys()].find((id) => id.startsWith(`${outbox}/`));
+        if (!intent) return false;
+        intentId = intent.split('/')[1];
+        f.onCommit(undefined);
+        staged.release();
+        await resume.waiting;
+        return true;
+      });
+      const pending = f.service.submit(command);
+      const rejected = assert.rejects(pending, /commit outcome is unknown/);
+      await Promise.race([staged.waiting, rejected.then(() => assert.fail('selection did not pause before commit'))]);
+      try {
+        assert.equal(await f.service.deliverNotice(intentId), 'not-found');
+        assert.equal(f.all(notices).length, 0);
+      } finally { resume.release(); }
+      await rejected;
+
+      const trade = f.all('sp08_selection_trades')[0];
+      assert.deepEqual(trade.commissionTerms, { rateBasisPoints: kind === 'errand' ? 300 : 500, capFen: null });
+      const winnerState = f.businessState();
+      assert.deepEqual(await f.service.query(command), { kind: 'replayed', requestId: command.requestId, round: 1, transactionId: trade._id });
+      assert.equal((await f.service.submit(command)).kind, 'replayed');
+      assert.deepEqual(f.businessState(), winnerState);
+      assert.deepEqual(f.all(outbox).map(({ recipientId, result }) => [recipientId, result]),
+        [[owner, 'selection-confirmed'], ['applicant', 'selected'], ['other', 'not-selected']]);
+
+      f.failUpdate(outbox, 0);
+      await assert.rejects(f.service.deliverNotice(intentId), /SELECTION_NOTICE_DELIVERY_UNCONFIRMED/);
+      assert.equal(f.all(notices).length, 0);
+      assert.equal(f.read(outbox, intentId).state, 'pending');
+      f.failUpdate(undefined);
+      for (const intent of f.all(outbox)) {
+        assert.equal(await f.service.deliverNotice(intent._id), 'delivered');
+        assert.equal(await f.service.deliverNotice(intent._id), 'replayed');
+      }
+      assert.equal(f.all(notices).length, 3);
+      assert.equal(f.all(notices).find(({ result }) => result === 'not-selected').tradeId, undefined);
+      assert.equal(/private-address|private-code|verified-contact/.test(JSON.stringify([...f.all(notices), ...f.all(outbox)])), false);
+
+      const historicalTrade = { ...trade, commissionPolicyVersion: 'test-history', commissionTerms: { rateBasisPoints: 712, capFen: 1000 } };
+      f.seed('sp08_selection_trades', trade._id, historicalTrade);
+      const newApp = { ...application, _id: 'new-round-application', round: 2, acceptedDemandVersion: 3 };
+      f.seed(applications, newApp._id, newApp);
+      f.seed(demands, command.objectId, { ...demand, round: 2, version: 3, applicationIds: [newApp._id] });
+      assert.equal((await f.service.submit({ ...command, requestId: 'next-round', operationKey: 'next-round', expectedVersion: 3,
+        payload: { ...command.payload, applicationId: newApp._id } })).kind, 'selected');
+      assert.equal(f.all(outbox).length, 5);
+      assert.equal(f.all(outbox).filter(({ round, state }) => round === 2 && state === 'pending').length, 2);
+      assert.deepEqual(f.read('sp08_selection_trades', trade._id), historicalTrade);
+      assert.equal((await f.service.query(command)).transactionId, trade._id);
+    });
+  }
+});
+
+test('FR00-24 rolls back the entire selection on grant, outbox or receipt failure', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(kind, async (t) => {
+      const f = fixture(t, kind);
+      const baseline = f.businessState();
+      for (const collection of [grants, outbox, 'sp08_selection_receipts']) {
+        f.failInsert(collection);
+        await assert.rejects(f.service.submit(command), /SELECTION_(EFFECT_INSERT|RECEIPT)_UNCONFIRMED/);
+        assert.equal(f.calls.at(-1).action, 'database.abortTransaction');
+        assert.equal(f.all(outbox).length, 0);
+        assert.equal(f.all(grants).length, 0);
+        assert.deepEqual(f.businessState(), baseline);
+        assert.equal(f.read(tables.controls, owner).revision, 0);
+      }
+      f.failInsert(undefined);
+      f.seed(demands, command.objectId, { ...f.read(demands, command.objectId), applicationIds: ['unrelated'] });
+      await assert.rejects(f.service.submit(command), /SELECTION_ROSTER_UNCONFIRMED/);
+      assert.equal(f.all('sp08_selection_trades').length, 0);
+      assert.deepEqual(await f.service.query(command), { kind: 'unknown', requestId: command.requestId });
+    });
   }
 });
