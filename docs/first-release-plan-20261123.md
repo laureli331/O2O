@@ -460,6 +460,10 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 维修隔离提案见 [FR00-29 授权单](fr00-29-repair-isolation-approval.md)。FR00-30 已完成本地写入口候选包，提交 b434fa3；由于缺可信宿主绑定，包默认拒绝，测试验证错误环境和无效命令不会触发数据库调用。FR00-28 之后的相关本地验收观察为 73 项通过；这不代表真实云端授权、部署或写入验收。
 
+#### FR00-31 A3-03 本地启动 readiness rehearsal
+
+E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-policies、local-operator-launcher、local-operator-bridge）。合成夹具覆盖 waiting-for-source 与 eadyToDispatch=false、授权窗口已过期时在启动阶段停止且不出现 sentinel、配置失败不触发 operator prompt、子进程失败输出脱敏。可复查：[bridge fixture](../tools/sp08-a3-03-github-oidc-smoke/local-operator-bridge.test.cjs) 与提交 79d1001b、d12c4bc1。这是离线状态机/日志行为证据；未证明真实 TLS/JWKS 传输、真实剩余授权阈值可用、runner dispatch 或 live source。当前不建议据此复用 live path；需先由用户决定是否重新确认授权窗口/来源方式，若既有授权已失效则先停止并评估，不采购、不派发、不解除 HOLD。2026-12-31 检查点仍有效。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
