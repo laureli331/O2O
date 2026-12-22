@@ -468,6 +468,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 选择与写入本地入口现共用严格来源、AppID、环境和 OpenID 字段存在性/格式验证；验证结果是冻结的身份副本，选择端仍映射为原有 `APPID/OPENID` 形状。回归覆盖 verifier 抛错、缺字段、错误 AppID/环境和无效 OpenID，并断言拒绝路径不进入 DB。相关 FR00-22/26 本地套件共 74 项通过，Node20 cloud-functions 类型检查和 diff 边界通过。它只验证本地注入事实的防御性处理；不证明真实 invocation source 可验证，不改变正式 CloudBase host 绑定或授权状态。A3-03 继续 HOLD，2026-12-31 检查点保持。
 
+#### FR00-33 A3-03 隔离来源验证方案
+
+制定 runner OIDC/TLS 同 run 证据与真实微信请求级来源两条分别审批的 SOURCE-ONLY 轨道。没有经核实的零增量隔离资源时停止，不购买、不重跑既有 TLS，也不假设旧资源可复用。已记录公开平台限制、暂定资源/预算上限、拒绝矩阵和独立审批门；详情见 [FR00-33 隔离来源验证方案](fr00-33-isolation-source-verification.md)。当前不执行云请求、创建函数或发起管理面调用；真实身份字段映射及 live 来源证明未建立。A3-03 HOLD 与 2026-12-31 检查点保持。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
