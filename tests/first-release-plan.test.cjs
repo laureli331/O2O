@@ -55,9 +55,14 @@ test('FR00-29 approval sheet separates evidence, proposed resources, budget and 
   assert.match(sheet, /2026-12-31.*不是上线日期/);
   assert.match(sheet, /sp08_fr00_26_demand_private_candidate/);
   assert.match(sheet, /e4f8d255-4b5c-4544-bde5-861015b5ddf2/);
-  assert.match(sheet, /100 次调用/);
+  assert.match(sheet, /100 次业务\/探针入口调用/);
   assert.match(sheet, /A3-03 HOLD 与产品发布批准分开/);
-  assert.match(sheet, /默认不新建、不部署函数/);
+  assert.match(sheet, /需另行批准部署上述最小入口/);
+  assert.match(sheet, /fr00Tx02Write29/);
+  assert.match(sheet, /ADMINONLY/);
+  assert.match(sheet, /160\.65 点/);
+  assert.match(sheet, /任何终态未知立即冻结流量/);
+  assert.match(sheet, /CSR\/JWKS 到确切 run/);
 });
 
 test('confirmed phased scope keeps full product acceptance open and documents navigation', () => {
