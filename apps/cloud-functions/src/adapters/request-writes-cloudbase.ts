@@ -59,7 +59,21 @@ export function createCloudBaseRequestWritePorts<T extends CloudBaseF09Transacti
       kind: row.kind, status: row.status, round: row.round, version: row.version, timeVersion: row.timeVersion,
       serviceStartsAtEpochMs: row.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: row.serviceExpiresAtEpochMs,
       ...(row.serviceFeeFen === undefined ? {} : { serviceFeeFen: row.serviceFeeFen }), ownerAccountId: row.ownerAccountId,
+      applicationIds: [...row.applicationIds],
     }),
+    appendApplicationId: async (tx, demand, applicationId) => {
+      if (!demand || typeof demand !== 'object' || !('_id' in demand) || typeof demand._id !== 'string'
+        || !('applicationIds' in demand) || !Array.isArray(demand.applicationIds)
+        || demand.applicationIds.some((id) => typeof id !== 'string') || demand.applicationIds.includes(applicationId)) {
+        throw new Error('REQUEST_WRITE_INVALID_APPLICATION_ROSTER');
+      }
+      const result: unknown = await tx.collection(collections.demands).doc(demand._id).update({
+        applicationIds: [...demand.applicationIds, applicationId],
+      });
+      if (!result || typeof result !== 'object' || !('updated' in result) || result.updated !== 1) {
+        throw new Error('REQUEST_WRITE_UNCONFIRMED_ROSTER_UPDATE');
+      }
+    },
     createDemandPrivate: (tx, id, row) => create(tx, collections.demandPrivate, id, row),
     createApplication: (tx, id, row) => create(tx, collections.applications, id, row),
     createApplicationPrivate: (tx, id, row) => create(tx, collections.applicationPrivate, id, row),

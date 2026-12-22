@@ -67,6 +67,7 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       createIdempotency: async (_tx, id, row) => { if (state.has(`idem/${id}`)) throw Error('duplicate'); state.set(`idem/${id}`, row); },
       readDemand: async (_tx, id) => state.get(`demand/${id}`),
       createPublicDemand: async (_tx, row) => { state.set(`demand/${row._id}`, row); },
+      appendApplicationId: async (_tx, demand, id) => { state.set(`demand/${demand._id}`, { ...demand, applicationIds: [...(demand.applicationIds ?? []), id] }); },
       createDemandPrivate: async (_tx, id, row) => { state.set(`demandPrivate/${id}`, row); },
       createApplication: async (_tx, id, row) => { savedApplication = row; state.set(`application/${id}`, row); },
       createApplicationPrivate: async (_tx, id, row) => { state.set(`applicationPrivate/${id}`, row); },
@@ -116,7 +117,8 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
     const tx = { getTransactionId: () => 'tx', get commited() { return done; }, get aborted() { return aborted; },
       commit: async () => { for (const [k, v] of staged) committed.set(k, v); done = true; return { code: 0 }; },
       rollback: async () => { aborted = true; return { code: 0 }; },
-      collection: (name) => ({ doc: (id) => ({ get: async () => ({ data: staged.get(`${name}/${id}`) ?? null }) }),
+      collection: (name) => ({ doc: (id) => ({ get: async () => ({ data: staged.get(`${name}/${id}`) ?? null }),
+        update: async (patch) => { const key = `${name}/${id}`; const current = staged.get(key); if (!current) return { updated: 0 }; staged.set(key, { ...current, ...patch }); return { updated: 1 }; } }),
         add: async (row) => { if (failAdd) return { id: 'wrong', inserted: 1, ok: 1 }; staged.set(`${name}/${row._id}`, row); return { id: row._id, inserted: 1, ok: 1 }; } }),
     };
     return tx;
@@ -138,6 +140,7 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const publicRepair = committed.get(`candidate_demands/${commands[0].objectId}`);
   const publicErrand = committed.get(`candidate_demands/${commands[1].objectId}`);
   assert.equal(publicRepair.kind, 'repair');
+  assert.deepEqual(publicRepair.applicationIds, []);
   assert.equal(publicErrand.kind, 'errand');
   assert.equal(typeof publicErrand.serviceFeeFen, 'number');
   assert.doesNotMatch(JSON.stringify([result, errand, publicRepair, publicErrand]), /pickupCode|deliveryAddress|recipientPhone|privateDetailAddress/);
@@ -158,6 +161,7 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
     const stored = committed.get(`candidate_applications/${submitted.result.resultId}`);
     assert.equal(stored.demandId, publish.objectId);
     assert.equal(stored.applicantAccountId, 'applicant-account');
+    assert.deepEqual(committed.get(`candidate_demands/${publish.objectId}`).applicationIds, [stored._id]);
   }
   const before = new Map(committed); failAdd = true;
   const failing = { ...commands[0], objectId: 'rollback-demand', operationKey: 'rollback-key' };

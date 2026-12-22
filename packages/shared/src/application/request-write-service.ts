@@ -13,6 +13,7 @@ export interface RequestWritePublicDemand {
   readonly serviceExpiresAtEpochMs: number;
   readonly serviceFeeFen?: number;
   readonly ownerAccountId: string;
+  readonly applicationIds: readonly string[];
 }
 
 export type RequestWriteProjection = { readonly kind: 'publication' | 'application'; readonly resultId: string };
@@ -20,6 +21,7 @@ export type RequestWriteProjection = { readonly kind: 'publication' | 'applicati
 export interface RequestWriteTransactionPorts<T> {
   readonly readDemand: (transaction: T, objectId: string) => Promise<unknown>;
   readonly createPublicDemand: (transaction: T, record: RequestWritePublicDemand) => Promise<void>;
+  readonly appendApplicationId: (transaction: T, demand: unknown, applicationId: string) => Promise<void>;
   readonly createDemandPrivate: (transaction: T, objectId: string, record: object) => Promise<void>;
   readonly createApplication: (transaction: T, applicationId: string, record: object) => Promise<void>;
   readonly createApplicationPrivate: (transaction: T, applicationId: string, record: object) => Promise<void>;
@@ -75,6 +77,7 @@ export async function persistNewRequestCommand<T>(
         advanceTerms: applicationPlan.advanceTerms };
     await ports.createApplication(transaction, applicationId, application);
     await ports.createApplicationPrivate(transaction, applicationId, { accountId, ...privateRecord });
+    await ports.appendApplicationId(transaction, demand, applicationId);
     await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId, digest,
       resultId: applicationId, demandVersion: command.expectedVersion });
     return { kind: 'application', resultId: applicationId };
@@ -100,7 +103,7 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
   if (!Number.isSafeInteger(now) || now <= 0) throw new Error('REQUEST_WRITE_INVALID_CLOCK');
   const publicDemand: RequestWritePublicDemand = { _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
-    serviceExpiresAtEpochMs: end, ownerAccountId: accountId,
+    serviceExpiresAtEpochMs: end, ownerAccountId: accountId, applicationIds: [],
     ...(fee === undefined ? {} : { serviceFeeFen: fee }) };
   await ports.createPublicDemand(transaction, publicDemand);
   await ports.createDemandPrivate(transaction, command.objectId, privateRecord);
