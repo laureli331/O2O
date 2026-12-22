@@ -20,4 +20,6 @@ test('FR00-33 keeps runner and WeChat source tracks separately gated and non-liv
   assert.match(source, /live 剩余时间证据/);
   assert.match(source, /A3-03 HOLD/);
   assert.match(source, /82c1a48c-7aa6-4f10-adca-558933fde8c7/);
+  assert.match(source, /cloud1-d2gjahlq39bf141c7/);
+  assert.match(source, /不能证明目标 PG 管理元数据所属环境与当前小程序运行时绑定/);
 });
