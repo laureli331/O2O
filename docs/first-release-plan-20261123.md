@@ -456,6 +456,10 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 写入候选现为发布时初始化公开需求 `applicationIds: []`，申请通过同一事务追加已校验的新申请 ID，再记录幂等结果；回放在持久化前返回，不重复追加。CloudBase 候选适配器保留 roster 其它字段并要求 update 回执 `updated === 1`。本地 SDK 形状测试验证发布后申请使选择读模型可见候选 ID。该修复不改变发布/申请版本或公开响应，不设名单上限。真实 PGDoc 对同一需求并发 roster 更新的冲突/重试语义、物理集合映射、ACL、双账号真机链路仍未验证；不可据本地事务桩宣称云端并发安全。
 
 
+#### FR00-29/FR00-30 维修隔离候选包与验证记录
+
+维修隔离提案见 [FR00-29 授权单](fr00-29-repair-isolation-approval.md)。FR00-30 已完成本地写入口候选包，提交 434fa3；由于缺可信宿主绑定，包默认拒绝，测试验证错误环境和无效命令不会触发数据库调用。FR00-28 之后的相关本地验收观察为 73 项通过；这不代表真实云端授权、部署或写入验收。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
