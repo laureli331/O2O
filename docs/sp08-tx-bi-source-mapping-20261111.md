@@ -141,3 +141,16 @@ TX01 与 BI01 仅附注 F09 局部证据边界：确定性 ID、`add` 回执适�
 - 产品验收未通过。
 
 下一步是等待 SP09 提供账号主键/可信映射、由 SP25 补齐活动与券码输入，再复核该离线候选能否形成真实物理读写映射；目标环境原子性和并发仍须在 A3-03 门禁满足后另行验证。
+
+### FR00-26 写入映射证据与缺口
+
+| 记录/边界 | 已核实的仓库事实 | FR00-26 状态 |
+|---|---|---|
+| 公共需求 | `request-selection-cloudbase-records.ts` 的本地读适配器使用 `sp08_tx02_local_demands`，读取 `_id/ownerAccountId/kind/status/round/version/timeVersion/serviceStartsAtEpochMs/serviceExpiresAtEpochMs/serviceFeeFen` | 已作为本地选择读兼容证据；不是正式环境物理映射证据 |
+| 申请 | 同一适配器使用 `sp08_tx02_local_applications`，读取 `_id/objectId/round/applicantAccountId/status/acceptedDemandVersion/acceptedTimeVersion/acceptedServiceFeeFen` | 已作为本地选择读兼容证据；不是正式环境物理映射证据 |
+| 私密需求、私密申请、幂等 | 新 `request-writes-cloudbase.ts` 的 `demandPrivate/applicationPrivate/idempotency` 是调用方注入的字符串字段 | 精确物理集合名、索引和权限映射未知；无正式映射 |
+| 授权 | 写入通过可信宿主事实、SP09 账号绑定、qualification 和 account write control gate；适配器不内置客户端授权规则 | 新五集合的 CloudBase ACL/ADMINONLY 配置及直接客户端拒绝证据均缺失。仓库既有 SP09/selection 配置不能外推 |
+| 隐私边界 | 写入 gate 只接受解析命令和可信账号；公开需求使用 allowlist projection，地址/附件细节写入注入的私密集合 | 本地测试验证公开投影/返回不含私密字段；真实规则 ACL、查询路径和数据隔离未测 |
+| 原子/幂等 | 本地 SDK 形状 mock 验证 transaction runner、add receipt failure rollback、同键重放与异载荷拒绝 | 真实 PGDoc 唯一约束、跨集合提交/回滚终态与并发竞争未证实 |
+
+以上状态不构成部署或云端写入授权；A3-03 继续 HOLD，FR01 不放行。

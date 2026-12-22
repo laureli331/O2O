@@ -435,8 +435,12 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 本地入口复用 TX02 命令解析、SP09 身份绑定和现有事务编排，分为提交与独立只读查回。入口要求调用宿主提供独立核实的来源、应用、环境和本次身份，测试通过注入可信事实验证拒绝路径。来源、AppID、环境或身份上下文不符在进入数据库前结束。已知的业务条件冲突、基础设施失败与事务终态未知分开返回。未知终态时没有自动重试、查回或清理。未新增依赖。 [本地入口](../apps/cloud-functions/src/entrypoints/request-selection-local.ts)
 
-维修与跑腿写入口候选现复用 shared 命令 gate，并以注入的可信宿主事实绑定身份；离线测试验证四种命令解析、未验证宿主拒绝。shared 持久化候选字段对齐选人读取的公开需求与申请版本/费用字段，并隔离私密投影；CloudBase 候选适配器现支持显式注入五个集合名，并复用既有事务 runner、文档读取及单文档 add 回执校验；没有默认集合映射。映射证据表：选人适配器源码确实使用本地候选集合 `sp08_tx02_local_demands`、`sp08_tx02_local_applications`；本写入适配器的五个集合名由调用方注入，没有正式默认值。现有 selection/identity adapters 的 ADMINONLY 授权字段只能证明这些既有适配器的配置，不能外推到新写入集合；正式环境 ACL、集合物理映射及部署状态均未证实。PGDoc 原键约束与跨集合原子性仍未证实。SDK 持久化回归及真实 CloudBase 失败回滚尚未完成；本地 Map 事务回归覆盖相同键重放和异载荷拒绝。A3-03 保持 HOLD，FR01 未放行。部署、调用与云端写入均须另行确认。 [FR00-26 本地写入入口测试](../tests/fr00-26-request-writes.test.cjs) · [复验与清理清单](fr00-25-tx02-isolation-recheck.md)
+本地入口复用 TX02 命令解析、SP09 身份绑定和现有事务编排，分为提交与独立只读查回。入口要求调用宿主提供独立核实的来源、应用、环境和本次身份，测试通过注入可信事实验证拒绝路径。来源、AppID、环境或身份上下文不符在进入数据库前结束。已知的业务条件冲突、基础设施失败与事务终态未知分开返回。未知终态时没有自动重试、查回或清理。未新增依赖。 [本地入口](../apps/cloud-functions/src/entrypoints/request-selection-local.ts)
 
+
+#### FR00-26 维修与跑腿写入口本地组合候选
+
+维修和跑腿发布、申请四种命令经 shared gate、可信身份事实、资格检查和账户写控制，使用显式注入的 CloudBase 候选适配器。本地 SDK 形状桩覆盖四命令；事务 Map 验证维修/跑腿发布后由不同可信账号申请、版本与费用字段、私密内容不出现在公开记录/结果、幂等同键重放、异载荷拒绝，以及 add 回执异常时整笔回滚。Node20 shared/cloud-functions 类型检查及 FR00-22、FR00-26、F09 runner、SP08 data-request 回归通过。五个物理集合名和直接客户端 ACL 均未有正式映射或部署核验；模拟 SDK 不是云端运行证明，PGDoc 唯一约束和跨集合事务终态仍未证实。A3-03 保持 HOLD，FR01 未放行；不得据此部署或云写。
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
