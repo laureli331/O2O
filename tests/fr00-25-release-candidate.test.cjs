@@ -9,14 +9,14 @@ const test = require('node:test');
 const { buildCandidatePackages } = require('../tools/fr00-25-release/build.cjs');
 const budget = require('../tools/fr00-25-release/budget.cjs');
 
-test('FR00-25 builds three isolated candidates that fail closed by default', async () => {
+test('FR00-25/29 builds four isolated candidates that fail closed by default', async () => {
   const root = mkdtempSync(join(tmpdir(), 'o2o-fr00-25-package-test-'));
   const output = buildCandidatePackages(root);
   const manifest = JSON.parse(readFileSync(join(output, 'candidate-manifest.json'), 'utf8'));
   assert.equal(manifest.deployable, false);
   assert.equal(manifest.cloudOperationsAuthorized, false);
   assert.deepEqual(manifest.budget, budget);
-  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25']);
+  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29']);
   const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
   const options = {
     readVerifiedInvocation: (value) => value,
@@ -36,9 +36,22 @@ test('FR00-25 builds three isolated candidates that fail closed by default', asy
       require('../apps/cloud-functions/package.json').dependencies['@cloudbase/node-sdk']);
     assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
       { status: 'rejected', code: 'runtime-verification-unavailable' });
+    const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name === 'fr00Tx02Write29') {
+      let attempts = 0;
+      const writeDb = { startTransaction() { attempts += 1; throw new Error('must not access database'); } };
+      const writeOptions = { ...options, expectedEnvironmentId: environmentId };
+      const writeHandle = bundle.bindLocalRuntime(writeDb, { demands: 'd', demandPrivate: 'dp', applications: 'a', applicationPrivate: 'ap', idempotency: 'i' },
+        { nowMilliseconds: () => 1, nowEpochMilliseconds: () => 1, toEpochMilliseconds: () => 1 }, (text) => createHash('sha256').update(text).digest('hex'), writeOptions);
+      assert.deepEqual(await writeHandle({}, { environmentId: 'wrong-env', appId: 'wx2414399d423dfb65', openId: 'synthetic', source: 'wechat-mini-program' }),
+        { status: 'rejected', code: 'unverified-invocation' });
+      assert.deepEqual(await writeHandle({}, { environmentId, appId: 'wx2414399d423dfb65', openId: 'synthetic', source: 'wechat-mini-program' }),
+        { status: 'rejected', code: 'invalid-command' });
+      assert.equal(attempts, 0);
+      continue;
+    }
     const handle = bundle.bindLocalRuntime(database, options);
     assert.deepEqual(await handle({ scope: 'tx02-notice-consume' }, null), { status: 'rejected', code: 'unverified-invocation' });
-    const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
     if (target.name === 'fr00Tx02Notice25') {
       assert.deepEqual(await handle('malformed', { environmentId, scope: 'tx02-notice-consume' }),
         { status: 'rejected', code: 'invalid-intent-id' });

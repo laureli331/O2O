@@ -12,6 +12,7 @@ const targets = [
   ['fr00Tx02Submit25', "export const bindLocalRuntime = bindSelectionCandidate.bind(undefined, 'submit');"],
   ['fr00Tx02Query25', "export const bindLocalRuntime = bindSelectionCandidate.bind(undefined, 'query');"],
   ['fr00Tx02Notice25', 'export const bindLocalRuntime = bindNoticeCandidate;'],
+  ['fr00Tx02Write29', 'export const bindLocalRuntime = bindWriteCandidate;'],
 ];
 
 function buildCandidatePackages(parentDirectory = outputRoot) {
@@ -22,7 +23,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     mkdirSync(targetDirectory);
     const content = buildSync({
       stdin: { resolveDir: __dirname, contents: `
-        import { bindSelectionCandidate, bindNoticeCandidate } from './candidate.ts';
+        import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate } from './candidate.ts';
         export { main } from './candidate.ts';
         ${binding}
       ` },
