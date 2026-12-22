@@ -16,4 +16,10 @@ test('FR00-34 keeps offline source readiness claims and proposal gates explicit'
   assert.match(artifact, /30 分钟/);
   assert.match(artifact, /现金 ¥0/);
   assert.match(artifact, /不做身份明文日志/);
+  assert.match(artifact, /function_name.*namespace.*request_id.*environ/);
+  assert.match(artifact, /M4 \| 核验本轮函数状态/);
+  assert.match(artifact, /M5 \| 删除已批准/);
+  assert.match(artifact, /M6 \| 确认删除结果/);
+  assert.match(artifact, /R11-R12 为预留/);
+  assert.match(artifact, /管理面 API 和定时/);
 });
