@@ -6,6 +6,7 @@ const { buildSync } = require('esbuild');
 
 const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirname, '..'), contents: `
   export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
+  export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
   export * from './packages/shared/src/application/run-new-qualified-request-command.ts';
     export * from './packages/shared/src/application/request-write-service.ts';
   export * from './packages/shared/src/contracts/account-qualification.ts';
@@ -18,7 +19,7 @@ const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirnam
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
-const { createLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand } = loaded.exports;
+const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand } = loaded.exports;
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
@@ -105,4 +106,37 @@ test('shared persistence creates selection fields, replays normalized key, rejec
     await assert.rejects(run(altered), /IDEMPOTENCY_CONFLICT/);
     assert.deepEqual(state, before);
   }
+});
+
+test('CloudBase local composition commits candidate writes and rolls back an unconfirmed add', async () => {
+  const committed = new Map();
+  let failAdd = false;
+  const db = { startTransaction: async () => {
+    const staged = new Map(committed); let aborted = false; let done = false;
+    const tx = { getTransactionId: () => 'tx', get commited() { return done; }, get aborted() { return aborted; },
+      commit: async () => { for (const [k, v] of staged) committed.set(k, v); done = true; return { code: 0 }; },
+      rollback: async () => { aborted = true; return { code: 0 }; },
+      collection: (name) => ({ doc: (id) => ({ get: async () => ({ data: staged.get(`${name}/${id}`) ?? null }) }),
+        add: async (row) => { if (failAdd) return { id: 'wrong', inserted: 1, ok: 1 }; staged.set(`${name}/${row._id}`, row); return { id: row._id, inserted: 1, ok: 1 }; } }),
+    };
+    return tx;
+  } };
+  const host = { expectedWechatAppId: 'wx1234567890abcdef', expectedEnvironmentId: 'env-a', readVerifiedInvocation: () => verified,
+    readVerifiedWechatIdentity: async () => ({ appId: verified.appId, openId: verified.openId }),
+    findWechatAccountBindingsForWrite: async (_tx, identity) => [{ ...identity, accountId: 'account-a' }],
+    readAccountQualificationForWrite: async () => qualification, readAccountControl: async () => ({ accountId: 'account-a', revision: 0 }),
+    updateAccountControlIfCurrent: async () => 1 };
+  const entry = createCloudBaseLocalRequestWriteEntrypoint(db, { demands: 'candidate_demands', demandPrivate: 'candidate_demand_private',
+    applications: 'candidate_applications', applicationPrivate: 'candidate_application_private', idempotency: 'candidate_idempotency' },
+    { nowMilliseconds: () => 1, nowEpochMilliseconds: () => 1, toEpochMilliseconds: (d) => Date.parse(`${d}:00+08:00`) },
+    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), host);
+  const result = await entry(commands[0], {});
+  assert.equal(result.status, 'succeeded', JSON.stringify(result));
+  assert.equal(committed.has(`candidate_demands/${commands[0].objectId}`), true);
+  const before = new Map(committed); failAdd = true;
+  const failing = { ...commands[0], objectId: 'rollback-demand', operationKey: 'rollback-key' };
+  const denied = await entry(failing, {});
+  assert.equal(denied.status, 'rejected');
+  assert.deepEqual(committed, before);
+  assert.equal(committed.has('candidate_demands/rollback-demand'), false);
 });

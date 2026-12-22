@@ -2,6 +2,9 @@ import type { RequestWritePublicDemand, RequestWriteTransactionPorts } from '../
 import { createCloudBasePrivateAddressBookTransactionRunner, type CloudBaseF09Transaction, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument, type CloudBaseTransactionDocumentPort } from './private-address-book-cloudbase-transaction-document-reader';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { createLocalRequestWriteEntrypoint } from '../entrypoints/request-writes-local';
+import { persistNewRequestCommand } from '../../../../packages/shared/src/application/request-write-service';
+import type { RunNewQualifiedRequestCommandPorts } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
 
 export interface RequestWriteCandidateCollections {
   readonly demands: string;
@@ -9,6 +12,28 @@ export interface RequestWriteCandidateCollections {
   readonly applications: string;
   readonly applicationPrivate: string;
   readonly idempotency: string;
+}
+
+export type LocalRequestWriteHostPorts<T> = Omit<RunNewQualifiedRequestCommandPorts<T>, 'runAtomic' | 'readVerifiedWechatIdentity'> & {
+  readonly expectedEnvironmentId: string;
+  readonly readVerifiedInvocation: (runtimeContext: unknown) => unknown;
+  readonly readVerifiedWechatIdentity: () => Promise<unknown>;
+};
+
+/** Explicit local composition for SDK stubs and isolated candidate validation. */
+export function createCloudBaseLocalRequestWriteEntrypoint<T extends CloudBaseF09Transaction & CloudBaseTransactionDocumentPort>(
+  database: CloudBaseF09TransactionDatabase<T>,
+  collections: RequestWriteCandidateCollections,
+  time: { readonly nowMilliseconds: () => number; readonly nowEpochMilliseconds: () => number; readonly toEpochMilliseconds: (input: string) => number },
+  sha256Utf8Hex: (input: string) => string,
+  host: LocalRequestWriteHostPorts<T>,
+) {
+  const storage = createCloudBaseRequestWritePorts(database, collections, time, sha256Utf8Hex);
+  const { expectedEnvironmentId, readVerifiedInvocation, ...authorization } = host;
+  return createLocalRequestWriteEntrypoint({ ...authorization, expectedEnvironmentId, readVerifiedInvocation,
+    runAtomic: storage.runAtomic,
+    persist: (transaction, accountId, parsed) => persistNewRequestCommand(transaction, accountId, parsed, storage),
+  });
 }
 
 /** Candidate-only storage adapter. Collection mapping/permissions require independent deployment evidence. */
