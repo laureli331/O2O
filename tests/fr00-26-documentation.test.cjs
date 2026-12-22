@@ -9,11 +9,14 @@ test('FR00-26 documentation separates local evidence from official mapping and A
   const mapping = readFileSync(join(root, 'docs/sp08-tx-bi-source-mapping-20261111.md'), 'utf8');
   assert.match(plan, /#### FR00-25 TX02/);
   assert.match(plan, /#### FR00-26 维修与跑腿写入口本地组合候选/);
-  assert.match(plan, /#### FR00-27 维修发布与双账号端到端修复验收/);
-  assert.match(plan, /2026-12-31 是真实设备端到端修复检查点，不是上线日期/);
+  assert.match(plan, /#### FR00-27 维修发布与双账号真机链路验收/);
+  assert.match(plan, /2026-12-31 是维修真机链路端到端修复检查点，不是上线日期/);
   assert.match(plan, /demandPrivate.*applicationPrivate.*idempotency/);
   assert.match(plan, /发布→申请→选择→回执/);
-  assert.match(plan, /当前状态未知/);
+  assert.match(plan, /8c482164-cf22-43b2-8cf9-0199737e20fe/);
+  assert.match(plan, /ACL 当前仍未核实/);
+  assert.ok(plan.indexOf("#### FR00-26") < plan.indexOf("#### FR00-27"));
+  assert.match(plan, /2026-12-31 \| 维修真机链路端到端修复检查点/);
   assert.match(plan, /云写入\/部署\/解除 HOLD 前需另行/);
   assert.match(plan, /直接客户端 ACL 均未有正式映射或部署核验/);
   assert.match(mapping, /### FR00-26 写入映射证据与缺口/);

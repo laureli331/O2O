@@ -1,6 +1,6 @@
 # 2026年末首批上线执行计划
 
-2026-11-23用户确认。目标为2026-12-31前在微信实际可用，日期为争取目标。范围决定已确认，产品验收尚未通过。
+2026-11-23用户确认完整首批范围。2026-12-31现作为维修真机链路端到端修复检查点，不代表上线日期；原先“争取在微信实际可用”的表述为历史目标，当前产品验收尚未通过，A3-03仍HOLD。
 
 ## 已确认范围
 
@@ -438,19 +438,20 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 本地入口复用 TX02 命令解析、SP09 身份绑定和现有事务编排，分为提交与独立只读查回。入口要求调用宿主提供独立核实的来源、应用、环境和本次身份，测试通过注入可信事实验证拒绝路径。来源、AppID、环境或身份上下文不符在进入数据库前结束。已知的业务条件冲突、基础设施失败与事务终态未知分开返回。未知终态时没有自动重试、查回或清理。未新增依赖。 [本地入口](../apps/cloud-functions/src/entrypoints/request-selection-local.ts)
 
 
-#### FR00-27 维修发布与双账号端到端修复验收
+#### FR00-26 维修与跑腿写入口本地组合候选
 
-范围沿用用户已确认的完整发布修复范围。2026-12-31 是真实设备端到端修复检查点，不是上线日期。A3-03 继续 HOLD；部署、云写入及解除 HOLD 均须另行批准。
+维修和跑腿发布、申请四种命令经 shared gate、可信身份事实、资格检查和账户写控制，使用显式注入的 CloudBase 候选适配器。本地 SDK 形状桩覆盖四命令；事务 Map 验证维修/跑腿发布后由不同可信账号申请、版本与费用字段、私密内容不出现在公开记录/结果、幂等同键重放、异载荷拒绝，以及 add 回执异常时整笔回滚。Node20 shared/cloud-functions 类型检查及 FR00-22、FR00-26、F09 runner、SP08 data-request 回归通过。五个物理集合名和直接客户端 ACL 均未有正式映射或部署核验；模拟 SDK 不是云端运行证明，PGDoc 唯一约束和跨集合事务终态仍未证实。A3-03 保持 HOLD，FR01 未放行；不得据此部署或云写。
+#### FR00-27 维修发布与双账号真机链路验收
 
-证据账本：FR00-26 本地写适配器把 `demandPrivate`、`applicationPrivate`、`idempotency` 作为注入字段；正式物理集合名、索引、ACL 和直接客户端拒绝仍无已核实映射（见 [TX/BI 映射记录](sp08-tx-bi-source-mapping-20261111.md#fr00-26-写入映射证据与缺口)）。A3-03 指定 runner 的页面普通 `wx.cloud.callFunction` 路径仅证明源码调用路径；服务端不能据此证明具体页面/runner，客服书面答复称目标环境不支持不可伪造 runner 身份（见 [来源调查](sp08-a3-03-invocation-source-progress-20261110.md)）。TX02 的本地事务/mock 证据不等于正式 PGDoc 唯一约束或真实跨集合事务证明（见 [FR00-25 复核](fr00-25-tx02-isolation-recheck.md)）。当前控制台显示登录页，Edge 可见窗口两次 AX 读取超时，因此本轮没有新的 live collection/ACL 观察；当前状态未知。
+范围沿用用户已确认的完整首批范围。2026-12-31 是维修真机链路端到端修复检查点，不是上线日期。A3-03 继续 HOLD；部署、云写入及解除 HOLD 均须另行批准。
+
+证据账本：FR00-26 本地写适配器把 `demandPrivate`、`applicationPrivate`、`idempotency` 作为注入字段；五类候选写入为公开需求、需求私密详情、申请、申请私密详情、幂等记录，正式物理集合名/索引尚未映射（见 [TX/BI 映射记录](sp08-tx-bi-source-mapping-20261111.md#fr00-26-写入映射证据与缺口)）。只读 CLI 对 AppID `wx2414399d423dfb65`、EnvID `env-d9gvgjzzu8f34092e` 返回五个集合：`sp09_account_controls`、`sp09_free_ai_dedup_months`、`sp09_identity_cleanup_results`、`sp09_identity_qualifications`、`sp09_wechat_bindings`（listCollections requestId `8c482164-cf22-43b2-8cf9-0199737e20fe`）；未见上述新写入或 selection 集合。`sp09_wechat_bindings` 描述结果（requestId `5455a4ba-adb2-4b96-9031-a2d0e9d67a8b`）显示 `appId`+`openId` 升序唯一索引；CLI 不返回 ACL，故 ACL 当前仍未核实。函数列表只有 `sp09IdentityReceiptJob`、`sp09IdentityWithdrawal`、`sp09SyntheticEnrollmentNode20`、`sp09SyntheticEnrollmentOnce`，未见 TX02/FR00-26 入口。历史 SP09 ACL 证据仅适用于 SP09（见 [SP03 隐私删除记录](sp03-data-privacy-deletion-20261104.md#L240)），不可外推到这五类候选写入。A3-03 runner 来源限制及本地 TX02 证据边界分别见[来源调查](sp08-a3-03-invocation-source-progress-20261110.md)和[FR00-25复核](fr00-25-tx02-isolation-recheck.md)。
 
 双账号验收：账号 A 创建维修需求并发布；账号 B 独立登录后可申请/提交；A 在原设备按既定选择规则选定 B；再核验双方可见的回执与对象/轮次/版本一致。逐段记录实际 AppID、EnvID、账号主体、请求 ID/时间、设备、函数/页面、集合/索引/ACL、前后状态及错误码。负例验证未登录/第三账号不可读写私密需求、私密申请和幂等记录；同键同载荷重放返回原结果，异载荷拒绝；并发重复提交只形成一个有效结果。发布→申请→选择→回执每一步须在真机完成，浏览器预览或本地 mock 不计端到端通过。
 
 当前阻断与下一批准：cloud1 上原生小程序调用无法提供不可伪造的指定 runner 证明（客服书面答复，详见来源调查）；获批的替代 TLS/JWKS 路径也未完成 runner 等待态、GitHub workflow dispatch 或 TLS 验证。跨工作树记录 `E:\O2O-sp08-a3-03-tls-prep\docs\external-evidence.md`（commit `8a3fa9bf`）记载 2026-11-27 最后一次获批尝试：CVM/CLB/TAT 与 Node/JWKS 准备完成，但 launcher 未进入 waiting-for-source，剩余 JWKS/授权窗口不足 7 分钟；随后清理 commit `d2f2ea5d`，诊断 `d12c4bc1`，离线启动演练 `79d1001b`。该证据不证明云端调用成功。既有记录建议视为最后一次尝试、不重复购买；任何重试须另行批准并先证明预算、窗口与 runner 状态可满足。另须取得可审计的目标环境/账号关联及五项私有存储物理映射与 ACL 只读证据。若平台无法提供指定 runner 证明，需单独提交可验证替代门禁方案供批准；不得以普通函数调用、管理端写入或本地事务替代。后续云写入/部署/解除 HOLD 前需另行明确资源、账号、调用数、回退和清理范围并取得批准。
 
-#### FR00-26 维修与跑腿写入口本地组合候选
 
-维修和跑腿发布、申请四种命令经 shared gate、可信身份事实、资格检查和账户写控制，使用显式注入的 CloudBase 候选适配器。本地 SDK 形状桩覆盖四命令；事务 Map 验证维修/跑腿发布后由不同可信账号申请、版本与费用字段、私密内容不出现在公开记录/结果、幂等同键重放、异载荷拒绝，以及 add 回执异常时整笔回滚。Node20 shared/cloud-functions 类型检查及 FR00-22、FR00-26、F09 runner、SP08 data-request 回归通过。五个物理集合名和直接客户端 ACL 均未有正式映射或部署核验；模拟 SDK 不是云端运行证明，PGDoc 唯一约束和跨集合事务终态仍未证实。A3-03 保持 HOLD，FR01 未放行；不得据此部署或云写。
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
@@ -537,7 +538,7 @@ HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提
 
 可信身份或私密存储权限未建立时，停在对应阶段并记录结果。验证通过后再决定是否采用 HTTP 云函数。本次只准备本地验收顺序。
 
-## 倒排目标与外部条件
+## 历史倒排目标（已被当前检查点取代）
 
 | 日期（Asia/Shanghai） | 目标结果 |
 | --- | --- |
@@ -545,7 +546,7 @@ HTTP 云函数的实际读取身份及限制仍待验证。若当前平台能提
 | 11月26日—12月8日 | 优先跑通FR01/FR02，真机完成维修或跑腿的一条真实发布、申请与确认流程 |
 | 12月9—18日 | 完成FR03/FR04/FR05的适用闭环，核对可配合人员、资料与地点覆盖 |
 | 12月19—25日 | FR06真实集成、受邀验收、修复和发布准备 |
-| 12月26—31日 | FR07批准后提审发布，预留审核修改时间；实际审核周期待核实 |
+| 2026-12-31 | 维修真机链路端到端修复检查点；不是上线日期。完整首批范围继续保留，发布须另行批准。 |
 | 实际发布及完整真实验收后 | 按SP36原规则进行连续14天稳定观察 |
 
 12月8日检查真实端到端进度，若仍无法跑通，则向用户报告具体阻断与修订日期。每个执行单元结束按实际结果调整预测，日期不替代前置与验收。
