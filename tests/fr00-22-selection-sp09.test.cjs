@@ -16,6 +16,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-effects.ts';
     export * from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts';
+    export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
     export * from './packages/shared/src/application/claim-account-write-control.ts';
     export * from './packages/shared/src/application/run-account-identity-cleanup.ts';
     export * from './packages/shared/src/contracts/errand-service-fee.ts';
@@ -31,7 +32,7 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   sp09BindingDocumentId, createCloudBaseSp09AccountAccess, createCloudBasePrivateAddressBookTransactionRunner,
   claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, localTx02EffectsCollections,
   parseErrandServiceFee, createLocalRequestSelectionEntrypoints, parseErrandRequestPublicationCommand,
-  parseRepairRequestPublicationCommand, parseRequestApplicationCommand } = loaded.exports;
+  parseRepairRequestPublicationCommand, parseRequestApplicationCommand, createCloudBaseLocalRequestWriteEntrypoint } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const environmentId = 'offline-fr00-25-only';
@@ -165,9 +166,22 @@ function fixture(context, demandKind) {
     expectedWechatAppId: appId, readVerifiedWechatIdentity: async () => ({ appId, openId: 'publisher' }), clock: () => 100,
   });
   const { writeControl } = createCloudBaseSp09AccountAccess(tables);
+  const accountAccess = createCloudBaseSp09AccountAccess(tables);
+  const writeEntrypoint = createCloudBaseLocalRequestWriteEntrypoint(database, {
+    demands, demandPrivate: 'sp08_fr00_26_demand_private_candidate', applications,
+    applicationPrivate: 'sp08_fr00_26_application_private_candidate', idempotency: 'sp08_fr00_26_idempotency_candidate',
+  }, { nowMilliseconds: () => nowMilliseconds, nowEpochMilliseconds: () => nowMilliseconds,
+    toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`) },
+  (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex'), {
+    expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
+    readVerifiedInvocation: (runtime) => runtime,
+    findWechatAccountBindingsForWrite: (tx, key) => accountAccess.readBinding(tx, key, true),
+    readAccountQualificationForWrite: (tx, accountId) => accountAccess.readQualification(tx, accountId, true),
+    ...accountAccess.writeControl,
+  });
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
     setClock: (value) => { nowMilliseconds = value; },
-    writeFixtures: (work) => runAtomic(work),
+    writeFixtures: (work) => runAtomic(work), writeEntrypoint,
     removeFixture: (name, id) => records.delete(key(name, id)),
     pauseBeforeFacts: (pause) => { beforeFacts = pause; },
     setContext: (value) => { currentContext = value; },
@@ -570,13 +584,9 @@ async function persistLocalJourney(f, kind) {
   const window = publication.serviceTime ?? publication.publicProjection;
   f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
 
-  // The real SP15/SP16 writers are still unmapped. Persist their parsed facts through the SDK fixture transactions.
-  await f.writeFixtures(async (tx) => {
-    await tx.collection(demands).add({ _id: publication.command.objectId, ownerAccountId: owner, kind, round: 1,
-      status: publication.initialStatus, version: publication.initialVersion, timeVersion: 1, applicationIds: [],
-      serviceStartsAtEpochMs: Date.parse(`${window.startDateTime}:00+08:00`), serviceExpiresAtEpochMs: Date.parse(`${window.endDateTime}:00+08:00`),
-      ...(kind === 'errand' ? { serviceFeeFen: publication.publicProjection.serviceFeeFen } : {}) });
-  });
+  const published = await f.writeEntrypoint(publish, invocation);
+  assert.equal(published.status, 'succeeded', JSON.stringify(published));
+  assert.equal(published.result.resultId, objectId);
   const candidates = ['applicant', 'other'];
   const selections = [];
   for (const [index, accountId] of candidates.entries()) {
@@ -587,15 +597,13 @@ async function persistLocalJourney(f, kind) {
         advanceTerms: { willingToAdvance: false } } });
     assert.equal(application.ok, true, application.reason);
     f.qualify(accountId);
-    await f.writeFixtures(async (tx) => {
-      const previous = await tx.collection(demands).doc(objectId).get();
-      await tx.collection(applications).add({ _id: id, applicantAccountId: accountId, objectId: application.value.command.objectId,
-        round: previous.data.round, status: 'active', acceptedDemandVersion: application.value.command.expectedVersion,
-        acceptedTimeVersion: application.value.command.payload.acceptedTimeVersion,
-        ...(kind === 'errand' ? { acceptedServiceFeeFen: application.value.acceptedServiceFeeFen } : {}) });
-      await tx.collection(demands).doc(objectId).update({ applicationIds: [...previous.data.applicationIds, id] });
-    });
-    selections.push({ ...command, objectId, requestId: `choose-${id}`, operationKey: `choose-${id}`, payload: { applicationId: id, acceptedTimeVersion: 1 } });
+    f.seed(tables.controls, accountId, { accountId, revision: 0 });
+    const openId = accountId === 'applicant' ? 'provider' : 'visitor';
+    const submitted = await f.writeEntrypoint(application.value.command, { ...invocation, openId });
+    assert.equal(submitted.status, 'succeeded', `${application.value.command.operation}: ${JSON.stringify(submitted)}`);
+    const applicationId = submitted.result.resultId;
+    assert.equal(typeof applicationId, 'string');
+    selections.push({ ...command, objectId, requestId: `choose-${id}`, operationKey: `choose-${id}`, payload: { applicationId, acceptedTimeVersion: 1 } });
   }
   return selections;
 }

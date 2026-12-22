@@ -64,13 +64,15 @@ export function createCloudBaseRequestWritePorts<T extends CloudBaseF09Transacti
     appendApplicationId: async (tx, demand, applicationId) => {
       if (!demand || typeof demand !== 'object' || !('_id' in demand) || typeof demand._id !== 'string'
         || !('applicationIds' in demand) || !Array.isArray(demand.applicationIds)
-        || demand.applicationIds.some((id) => typeof id !== 'string') || demand.applicationIds.includes(applicationId)) {
+        || demand.applicationIds.some((id) => typeof id !== 'string' || !id.trim())
+        || new Set(demand.applicationIds).size !== demand.applicationIds.length || demand.applicationIds.includes(applicationId)) {
         throw new Error('REQUEST_WRITE_INVALID_APPLICATION_ROSTER');
       }
       const result: unknown = await tx.collection(collections.demands).doc(demand._id).update({
         applicationIds: [...demand.applicationIds, applicationId],
       });
-      if (!result || typeof result !== 'object' || !('updated' in result) || result.updated !== 1) {
+      if (!result || typeof result !== 'object' || !('updated' in result) || result.updated !== 1
+        || ('code' in result && result.code)) {
         throw new Error('REQUEST_WRITE_UNCONFIRMED_ROSTER_UPDATE');
       }
     },
