@@ -21,5 +21,5 @@ test('FR00-34 keeps offline source readiness claims and proposal gates explicit'
   assert.match(artifact, /M5 \| 删除已批准/);
   assert.match(artifact, /M6 \| 确认删除结果/);
   assert.match(artifact, /R11-R12 为预留/);
-  assert.match(artifact, /管理面 API 和定时/);
+  assert.match(artifact, /普通云函数、管理 API、定时器、数据库触发器分别会得到什么上下文/);
 });
