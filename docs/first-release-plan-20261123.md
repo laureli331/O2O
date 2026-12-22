@@ -474,7 +474,7 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 #### FR00-34 来源验证 readiness artifact
 
-形成可供后续审阅的离线字段/证据清单与未发送技术询问草稿，拆分 gate metadata、AppID/PG 关联与逐请求身份来源三类证明。草稿按 Node 20.19、SDK 3.18.7 记载；对 `parseContext` 与混合通道身份语义不作推断。附带待批准的 8 次管理请求/12 次调用/30 分钟/¥0 计划台账；未做外发咨询、云调用、函数创建或身份测试。详细边界见 [FR00-34 readiness artifact](fr00-34-source-readiness-artifact.md)。
+形成可供后续审阅的离线字段/证据清单与未发送技术询问草稿，拆分 gate metadata、AppID/PG 关联与逐请求身份来源三类证明。目标 PG 登录方式页已显示 AppID 登记启用，但不证明原生 callFunction 真机路由；套餐用量按页面原样记录，不外推未来 ¥0。附带待批准的 8 次管理请求/12 次调用/30 分钟拟议台账；未做外发咨询、云调用、函数创建或身份测试。详细边界见 [FR00-34 readiness artifact](fr00-34-source-readiness-artifact.md)。
 
 #### F04 私密附件的小程序传输候选
 

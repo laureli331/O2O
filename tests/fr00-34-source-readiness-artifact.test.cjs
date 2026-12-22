@@ -22,4 +22,9 @@ test('FR00-34 keeps offline source readiness claims and proposal gates explicit'
   assert.match(artifact, /M6 \| 确认删除结果/);
   assert.match(artifact, /R11-R12 为预留/);
   assert.match(artifact, /普通云函数、管理 API、定时器、数据库触发器分别会得到什么上下文/);
+  assert.match(artifact, /湘邻湘友 已启用 微信云开发小程序（wx2414399d423dfb65）/);
+  assert.match(artifact, /不证明原生 `wx\.cloud\.callFunction` 真机路由/);
+  assert.match(artifact, /套餐资源点 2\.17 万点 \/ 4 万点/);
+  assert.match(artifact, /不推算、不承诺未来 ¥0/);
+  assert.match(artifact, /该登记对原生 `wx\.cloud\.callFunction` 路由是否充分/);
 });
