@@ -12,9 +12,12 @@ test('FR00-33 keeps runner and WeChat source tracks separately gated and non-liv
   assert.match(source, /轨道 A：指定 runner/);
   assert.match(source, /轨道 B：真实微信请求级来源/);
   assert.match(source, /两条轨道分别批准/);
-  assert.match(source, /没有经核实的零增量隔离资源/);
+  assert.match(source, /只排除名称冲突/);
   assert.match(source, /fr00Tx02Source33/);
   assert.match(source, /不创建或调用函数/);
+  assert.match(source, /0 次运行、¥0/);
+  assert.match(source, /管理 API、定时器和数据库触发器可绕过客户端访问控制/);
+  assert.match(source, /真实授权阈值/);
   assert.match(source, /A3-03 HOLD/);
   assert.match(source, /82c1a48c-7aa6-4f10-adca-558933fde8c7/);
 });

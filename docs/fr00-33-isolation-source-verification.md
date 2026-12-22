@@ -12,7 +12,7 @@
 2. CSR、私钥持有证明和签发/配置都绑定同一个 run。私钥不进入日志、聊天、环境报告或工件；只输出不可逆短指纹和验签布尔值。
 3. 使用标准 TLS 实际握手证明目标名/地址、证书链、时间边界与一次性授权一致。只看本地证书文件、模拟 TLS 或静态配置不算实际 TLS 证据。
 4. 在同一隔离入口记录脱敏的 `accepted/rejected`、run/attempt 引用、请求引用和阶段；不得记录 token、CSR 原文、私钥、JWKS 敏感载荷或 OpenID。普通拒绝试验必须证明错误 run、过期授权与重复使用都拒绝。
-5. 先独立确认可复用资源当前未计费、未被其他任务占用且逻辑隔离。现有证据没有已批准且可复用的目标；不得假定旧资源还在，也不得重购作为默认路径。找不到符合条件的零增量资源时停止，先让用户决定是否允许提出有成本/资源变化的具体选项。
+5. 轨道 A 目前没有经核实且获批的可复用 runner verifier。该轨道云端范围当前为 0 个资源、0 次运行、¥0；任何候选资源/运行都须先提交精确范围和独立授权，不重购、不重跑历史 TLS。
 
 ### 失败条件
 
@@ -20,16 +20,17 @@
 
 ## 轨道 B：真实微信请求级来源
 
-目标隔离环境为 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，AppID 为 `wx2414399d423dfb65`；这只是目标标识，不证明当前账号/工程/运行时实际连接关系。CloudBase PG 资料表明 `wx.cloud.callFunction` 支持 OPA，而 PG 原生数据库调用不支持 OPA；安全规则页面说明管理 API、定时器和数据库触发器可绕过客户端访问控制。因此这条探针只可验证请求级入口，不可替代数据库 ACL。实例复用说明混用调用通道时 `getWXContext` 可能保留旧身份，并建议 `parseContext` 作为候选；公开 JS SDK v3 `parseContext` 文档只定义 namespace/function/request_id/environment，没有给出本 PG runtime 的 OpenID/AppID/source 映射。先要求可核实的平台字段映射与隔离证据；没有之前不实现探针、不引入 SDK、不把客户端字段/warm instance 状态作为证明。[CloudBase function call](https://docs.cloudbase.net/cloud-function/function-calls) · [CloudBase security rules](https://docs.cloudbase.net/database/security-rules) · [CloudBase instance reuse](https://docs.cloudbase.net/cloud-function/develop/instance-reuse) · [JS SDK parseContext](https://docs.cloudbase.net/api-reference/webv3/functions#parsecontext)
+目标隔离环境标识为 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，AppID 为 `wx2414399d423dfb65`；最新只读 preflight 未发现候选名 `fr00Tx02Source33`，这只排除名称冲突，不证明该环境不能承载隔离验证。轨道 B 仍缺 runtime/request-source 字段映射、账号/工程当前绑定确认和配额/费用核实。CloudBase PG 资料表明 `wx.cloud.callFunction` 支持 OPA；管理 API、定时器和数据库触发器可绕过客户端访问控制，因此探针只验证请求入口，不替代 DB ACL。[OPA overview](https://docs.cloudbase.net/envconfig/authz-opa/intro) · [function calls](https://docs.cloudbase.net/cloud-function/function-calls) · [security rules](https://docs.cloudbase.net/cloud-function/security-rules) · [function coding context](https://docs.cloudbase.net/cloud-function/how-coding)
+
+CloudBase 实例复用文档指出混用调用通道时 `getWXContext` 可能保留旧身份，建议评估 request `parseContext`；公开 JS SDK v3 文档只定义 namespace/function/request_id/environment，没有给出此 PG runtime 的 OpenID/AppID/source 字段映射。[instance reuse](https://docs.cloudbase.net/cloud-function/instance) · [JS SDK parseContext](https://docs.cloudbase.net/api-reference/webv3/functions#parsecontext)。在取得字段来源与通道矩阵前，不实现 probe、不加 SDK、不接受客户端声明字段。可向平台核实：每个字段是否由平台生成且不可伪造；原生小程序、普通函数、管理 API、定时器/触发器分别如何填充；warm instance 是否每请求重建可信上下文；哪些官方或隔离证据能独立验证这些事实。仅整理问题，不对外发送。
 
 最小提案为一个临时 `SOURCE-ONLY` 函数候选 `fr00Tx02Source33`：Node 20；0 个新集合、0 个索引、无数据库读写；无第三方/日志服务输出身份；只返回脱敏的成功/拒绝布尔值和请求引用。对同账号 A/B/A 验证 A 的伪名一致、B 不同；对未登录/普通函数来源、错误 AppID、错误环境、缺失/不可信身份验证失败，且在同一 warm instance 先成功后仍失败。不得显示、记录或传输原始 OpenID。
 
-### 建议硬上限（不含审批）
+### 轨道 B 候选上限（仍需单独授权；不代表技术或套餐限制）
 
-- 至多 1 个新增临时函数；管理面请求单独计数上限 8。
-- 运行调用上限 12，绝对窗口 30 分钟；不得用 exhausted/unknown 结果自动重试。
-- 现金上限 ¥0；不增加数据库/存储资源。当前套餐配额和函数是否免费尚未确认，超过 ¥0 或产生账单风险即停止。
-- 只清理本轮经审批新建且已确认 ID 的资源；任何基线重名、状态不明或终态未知资源都不自动删除。
+- 条件候选为 1 个临时函数 `fr00Tx02Source33`、Node 20.19、256 MiB、10 秒；8 次管理请求、12 次运行调用、30 分钟绝对窗口、现金 ¥0。
+- 200 点是继承的规划上限，不是技术或厂商配额。执行前刷新账户配额/价格；不能证明 ¥0 或预算越界即停止。
+- 仅清理本轮已批准新建且 ID 已核验的资源；状态未知不自动删除。A 轨预算独立，当前 0 资源/0 运行/¥0。
 
 此 SOURCE-ONLY 探针不验证 FR00-29 的业务集合 ACL、发布/申请事务、PGDoc 原子性、生产路由或完整产品功能；也不构成 runner 轨道 A 的来源证明。
 
@@ -43,8 +44,8 @@
 | 3 证据运行 | 分轨按上述成功/拒绝矩阵采集脱敏证据；发生超时、歧义、成本变化或来源不符立即停止 | 不恢复重跑、不自动清理未知终态 |
 | 4 验收/发布 | 用户审阅证据后另行决定；A3-03 HOLD 和 FR01 放行仍是独立决策 | 失败保持 HOLD |
 
-当前没有达到阶段 1 的资源和来源证明，因此本文件是计划，不是执行许可；没有重新购买或重跑 TLS。用户下一步只需先决定是否愿意在来源不明确时继续让团队核对现有授权/资源，以及是否愿意在没有零成本隔离资源时接收独立的成本/资源提案。
+当前未完成阶段 1 的来源字段映射与配额核实，因此本文件是计划，不是执行许可；未重新购买或重跑 TLS。既有只读核查不需额外用户介入；只有当字段映射/目标账号确认/预算明确后，才提交包含确切窗口、资源、调用数和清理范围的执行授权请求。
 
 ## 本地只读 preflight 记录
 
-本轮同 AppID/目标环境的只读 CLI 列表显示 8 个函数、10 个集合；候选 `fr00Tx02Source33` 不存在，且无 `sp08` 集合。集合列表请求引用 `82c1a48c-7aa6-4f10-adca-558933fde8c7`。这没有读取凭据或数据行，也不能证明当前桌面/运行时连接状态。由于未找到零增量隔离目标，停止在阶段 1，不创建或调用函数。
+本轮同 AppID/目标环境的只读 CLI 列表显示 8 个函数、10 个集合；候选 `fr00Tx02Source33` 不存在，且无 `sp08` 集合。集合列表请求引用 `82c1a48c-7aa6-4f10-adca-558933fde8c7`。这没有读取凭据或数据行，也不能证明当前桌面/运行时连接状态。仅确认候选名无冲突；停止在来源字段和配额待核实处，不创建或调用函数。
