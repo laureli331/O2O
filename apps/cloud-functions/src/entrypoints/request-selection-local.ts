@@ -1,6 +1,7 @@
 import { parseRequestSelectionCommand } from '../../../../packages/shared/src/contracts/request-selection-command';
 import { createLocalSp09RequestSelection } from '../adapters/request-selection-sp09-local';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from '../adapters/private-address-book-cloudbase-transaction-runner';
+import { readVerifiedInvocationIdentity } from './verified-invocation-identity';
 
 type SelectionService = ReturnType<typeof createLocalSp09RequestSelection>;
 type SelectionOutcome = Awaited<ReturnType<SelectionService['submit'] | SelectionService['query']>>;
@@ -30,7 +31,8 @@ export function createLocalRequestSelectionEntrypoints(
   async function handle(mode: 'submit' | 'query', input: unknown, runtimeContext: unknown): Promise<SelectionEntryResult> {
     let identity;
     try {
-      identity = verifiedWechatIdentity(readVerifiedInvocation(runtimeContext), options.expectedWechatAppId, expectedEnvironmentId);
+      const verified = readVerifiedInvocationIdentity(readVerifiedInvocation(runtimeContext), options.expectedWechatAppId, expectedEnvironmentId);
+      identity = verified ? { APPID: verified.appId, OPENID: verified.openId } : null;
     } catch {
       return { status: 'rejected', code: 'unverified-invocation' };
     }
@@ -73,17 +75,10 @@ function toEntryResult(outcome: SelectionOutcome, requestId: string): SelectionE
   }
 }
 
-function verifiedWechatIdentity(facts: unknown, expectedAppId: string, expectedEnvironmentId: string) {
-  if (!isRecord(facts) || !['source', 'appId', 'environmentId', 'openId'].every((field) => Object.hasOwn(facts, field))
-    || facts.source !== 'wechat-mini-program' || facts.appId !== expectedAppId
-    || facts.environmentId !== expectedEnvironmentId || !validId(facts.openId)) return null;
-  return { APPID: expectedAppId, OPENID: facts.openId };
+function isRecord(input: unknown): input is Record<string, unknown> {
+  return typeof input === 'object' && input !== null && !Array.isArray(input);
 }
 
 function validId(input: unknown): input is string {
   return typeof input === 'string' && input.length > 0 && input.trim() === input;
-}
-
-function isRecord(input: unknown): input is Record<string, unknown> {
-  return typeof input === 'object' && input !== null && !Array.isArray(input);
 }

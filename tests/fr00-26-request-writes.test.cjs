@@ -6,6 +6,7 @@ const { buildSync } = require('esbuild');
 
 const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirname, '..'), contents: `
   export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
+  export * from './apps/cloud-functions/src/entrypoints/verified-invocation-identity.ts';
   export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
   export * from './packages/shared/src/application/run-new-qualified-request-command.ts';
     export * from './packages/shared/src/application/request-write-service.ts';
@@ -19,7 +20,7 @@ const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirnam
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
-const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand } = loaded.exports;
+const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand, readVerifiedInvocationIdentity } = loaded.exports;
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
@@ -43,6 +44,14 @@ test('rejects unverified invocation before persistence', async () => {
   const f = harness({ ...verified, environmentId: 'wrong' });
   assert.deepEqual(await f.handler(commands[0], {}), { status: 'rejected', code: 'unverified-invocation' });
   assert.equal(f.seen.length, 0);
+});
+test('shared identity snapshot rejects malformed, missing and hostile verifier facts', () => {
+  assert.deepEqual(readVerifiedInvocationIdentity(verified, verified.appId, verified.environmentId), { appId: verified.appId, openId: verified.openId });
+  assert.equal(readVerifiedInvocationIdentity({ ...verified, openId: ' bad ' }, verified.appId, verified.environmentId), null);
+  assert.equal(readVerifiedInvocationIdentity({ source: verified.source, appId: verified.appId, environmentId: verified.environmentId }, verified.appId, verified.environmentId), null);
+  assert.equal(readVerifiedInvocationIdentity({ ...verified, appId: 'wrong' }, verified.appId, verified.environmentId), null);
+  assert.equal(readVerifiedInvocationIdentity({ ...verified, environmentId: 'wrong' }, verified.appId, verified.environmentId), null);
+  assert.equal(readVerifiedInvocationIdentity(new Proxy({}, { getOwnPropertyDescriptor() { throw Error('hostile'); } }), verified.appId, verified.environmentId), null);
 });
 test('verified invocation sends all four parsed operations through shared gate', async () => {
   const f = harness(verified);

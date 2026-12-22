@@ -4,6 +4,7 @@ import {
   type NewWorkRequestCommand,
 } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN } from '../adapters/private-address-book-cloudbase-transaction-runner';
+import { readVerifiedInvocationIdentity } from './verified-invocation-identity';
 
 export type LocalRequestWriteResult =
   | { readonly status: 'succeeded'; readonly result: unknown }
@@ -26,13 +27,14 @@ export function createLocalRequestWriteEntrypoint<T>(options: WriteOptions<T>) {
     let facts: unknown;
     try { facts = options.readVerifiedInvocation(runtimeContext); }
     catch { return { status: 'rejected', code: 'unverified-invocation' }; }
-    if (!verified(facts, options.expectedWechatAppId, options.expectedEnvironmentId)) {
+    const identity = readVerifiedInvocationIdentity(facts, options.expectedWechatAppId, options.expectedEnvironmentId);
+    if (!identity) {
       return { status: 'rejected', code: 'unverified-invocation' };
     }
     try {
       const result = await runNewQualifiedRequestCommand(input, {
         ...options,
-        readVerifiedWechatIdentity: async () => ({ appId: options.expectedWechatAppId, openId: facts.openId }),
+        readVerifiedWechatIdentity: async () => ({ appId: identity.appId, openId: identity.openId }),
       }, (transaction, accountId, command) => options.persist(transaction, accountId, command));
       return result.kind === 'handled'
         ? { status: 'succeeded', result: result.result }
@@ -44,13 +46,9 @@ export function createLocalRequestWriteEntrypoint<T>(options: WriteOptions<T>) {
   };
 }
 
-function verified(facts: unknown, appId: string, environmentId: string): facts is Record<string, string> {
-  return isRecord(facts) && facts.source === 'wechat-mini-program' && facts.appId === appId
-    && facts.environmentId === environmentId && validId(facts.openId);
+function isRecord(value: unknown): value is Record<string, string> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function validId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.trim() === value;
-}
-function isRecord(value: unknown): value is Record<string, string> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
