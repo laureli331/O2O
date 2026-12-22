@@ -50,6 +50,16 @@ test('the launch commission trial starts with live trading and billing and requi
   assert.match(document, /到期前明确决定是否延长并公示新截止日/);
 });
 
+test('FR00-29 approval sheet separates evidence, proposed resources, budget and cloud authorization', () => {
+  const sheet = fs.readFileSync(path.join(root, 'docs/fr00-29-repair-isolation-approval.md'), 'utf8');
+  assert.match(sheet, /2026-12-31.*不是上线日期/);
+  assert.match(sheet, /sp08_fr00_26_demand_private_candidate/);
+  assert.match(sheet, /e4f8d255-4b5c-4544-bde5-861015b5ddf2/);
+  assert.match(sheet, /100 次调用/);
+  assert.match(sheet, /A3-03 HOLD 与产品发布批准分开/);
+  assert.match(sheet, /默认不新建、不部署函数/);
+});
+
 test('confirmed phased scope keeps full product acceptance open and documents navigation', () => {
   assert.deepEqual(plan.includedBusinesses, ['repair', 'errand']);
   assert.equal(plan.merchantMode, 'free-trial-basic-display');
