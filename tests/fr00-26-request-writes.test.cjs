@@ -7,6 +7,7 @@ const { buildSync } = require('esbuild');
 const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirname, '..'), contents: `
   export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
   export * from './packages/shared/src/application/run-new-qualified-request-command.ts';
+    export * from './packages/shared/src/application/request-write-service.ts';
   export * from './packages/shared/src/contracts/account-qualification.ts';
   export * from './packages/shared/src/application/claim-account-write-control.ts';
   export * from './packages/shared/src/application/resolve-qualified-account.ts';
@@ -17,7 +18,7 @@ const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirnam
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
-const { createLocalRequestWriteEntrypoint } = loaded.exports;
+const { createLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand } = loaded.exports;
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
@@ -49,4 +50,59 @@ test('verified invocation sends all four parsed operations through shared gate',
     assert.equal(result.status, 'succeeded', `${command.operation}: ${JSON.stringify(result)}`);
   }
   assert.deepEqual(f.seen.map((row) => row[1]), ['repair-publication', 'errand-publication', 'application', 'application']);
+});
+
+test('shared persistence creates selection fields, replays normalized key, rejects changed payload atomically', async () => {
+  const crypto = require('node:crypto');
+  const digest = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  for (const command of commands) {
+    const state = new Map();
+    const tx = {};
+    let savedApplication;
+    const ports = {
+      sha256Utf8Hex: digest, nowMilliseconds: () => 1000, nowEpochMilliseconds: () => Date.parse('2026-12-21T00:00:00Z'),
+      toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`),
+      readIdempotency: async (_tx, id) => state.get(`idem/${id}`) ?? null,
+      createIdempotency: async (_tx, id, row) => { if (state.has(`idem/${id}`)) throw Error('duplicate'); state.set(`idem/${id}`, row); },
+      readDemand: async (_tx, id) => state.get(`demand/${id}`),
+      createPublicDemand: async (_tx, row) => { state.set(`demand/${row._id}`, row); },
+      createDemandPrivate: async (_tx, id, row) => { state.set(`demandPrivate/${id}`, row); },
+      createApplication: async (_tx, id, row) => { savedApplication = row; state.set(`application/${id}`, row); },
+      createApplicationPrivate: async (_tx, id, row) => { state.set(`applicationPrivate/${id}`, row); },
+    };
+    if (command.operation.endsWith('.apply')) {
+      const kind = command.operation.startsWith('repair') ? 'repair' : 'errand';
+      state.set(`demand/${command.objectId}`, { _id: command.objectId, kind, status: 'open', ownerAccountId: 'owner', round: 1,
+        version: 1, timeVersion: 1, serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'),
+        serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'), serviceFeeFen: 1230 });
+    }
+    const run = (input) => runNewQualifiedRequestCommand(input, { expectedWechatAppId: 'wx1234567890abcdef',
+      readVerifiedWechatIdentity: async () => ({ appId: 'wx1234567890abcdef', openId: 'openid' }), runAtomic: async (work) => work(tx),
+      findWechatAccountBindingsForWrite: async () => [{ appId: 'wx1234567890abcdef', openId: 'openid', accountId: 'account-a' }],
+      readAccountQualificationForWrite: async () => qualification, readAccountControl: async () => ({ accountId: 'account-a', revision: 0 }),
+      updateAccountControlIfCurrent: async () => 1 }, (_transaction, accountId, parsed) => persistNewRequestCommand(tx, accountId, parsed, ports));
+    if (command.operation === 'errand.apply') state.set(`demand/${command.objectId}`, {
+      _id: command.objectId, kind: 'errand', status: 'open', ownerAccountId: 'owner', round: 1, version: 1, timeVersion: 1,
+      serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'), serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'),
+      serviceFeeFen: 1000,
+    });
+    const firstRun = await run(command);
+    assert.equal(firstRun.kind, 'handled', `${command.operation}: ${JSON.stringify(firstRun)}`);
+    const first = firstRun.result;
+    assert.equal(typeof first.resultId, 'string');
+    if (command.operation === 'errand.publish') assert.equal(typeof state.get(`demand/${command.objectId}`).serviceFeeFen, 'number');
+    else if (command.operation.endsWith('.apply')) {
+      const app = savedApplication;
+      assert.equal(app.demandId, command.objectId);
+      assert.equal(app.acceptedTimeVersion, 1);
+      if (command.operation === 'errand.apply') assert.equal(app.acceptedServiceFeeFen, 1000);
+    } else assert.equal(state.has(`demand/${command.objectId}`), true);
+    const replay = await run({ ...command, requestId: `${command.requestId}-new` });
+    assert.deepEqual(replay.result, first);
+    const before = new Map(state);
+    const altered = structuredClone(command);
+    if (altered.payload.title) altered.payload.title += '变更'; else altered.payload.explanation = 'changed';
+    await assert.rejects(run(altered), /IDEMPOTENCY_CONFLICT/);
+    assert.deepEqual(state, before);
+  }
 });

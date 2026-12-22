@@ -11,13 +11,11 @@ export interface RequestWritePublicDemand {
   readonly timeVersion: number;
   readonly serviceStartsAtEpochMs: number;
   readonly serviceExpiresAtEpochMs: number;
-  readonly serviceFeeFen?: string;
+  readonly serviceFeeFen?: number;
   readonly ownerAccountId: string;
 }
 
-export type RequestWriteProjection =
-  | { readonly kind: 'publication'; readonly publicDemand: RequestWritePublicDemand; readonly resultId: string }
-  | { readonly kind: 'application'; readonly application: object; readonly resultId: string };
+export type RequestWriteProjection = { readonly kind: 'publication' | 'application'; readonly resultId: string };
 
 export interface RequestWriteTransactionPorts<T> {
   readonly readDemand: (transaction: T, objectId: string) => Promise<unknown>;
@@ -28,6 +26,7 @@ export interface RequestWriteTransactionPorts<T> {
   readonly readIdempotency: (transaction: T, commandId: string) => Promise<unknown>;
   readonly createIdempotency: (transaction: T, commandId: string, record: object) => Promise<void>;
   readonly nowMilliseconds: () => number;
+  readonly nowEpochMilliseconds: () => number;
   readonly toEpochMilliseconds: (dateTime: string) => number;
   readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
 }
@@ -44,7 +43,7 @@ export async function persistNewRequestCommand<T>(
     operationKey: envelope.operationKey }, ports.sha256Utf8Hex);
   if (!claim.ok) throw new Error('REQUEST_WRITE_INVALID_IDEMPOTENCY_KEY');
   const key = claim.documentId;
-  const digest = ports.sha256Utf8Hex(JSON.stringify(parsed.value));
+  const digest = ports.sha256Utf8Hex(stableJson(normalizeCommand(parsed)));
   if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('REQUEST_WRITE_INVALID_DIGEST');
   const prior = await ports.readIdempotency(transaction, key);
   if (prior !== null) {
@@ -52,15 +51,20 @@ export async function persistNewRequestCommand<T>(
       || prior.objectId !== envelope.objectId || prior.digest !== digest || typeof prior.resultId !== 'string') {
       throw new Error('REQUEST_WRITE_IDEMPOTENCY_CONFLICT');
     }
-    return { kind: envelope.operation.endsWith('.apply') ? 'application' : 'publication', resultId: prior.resultId } as RequestWriteProjection;
+    return { kind: envelope.operation.endsWith('.apply') ? 'application' : 'publication', resultId: prior.resultId };
   }
   if (parsed.kind === 'application') {
     const applicationPlan = parsed.value;
     const command = applicationPlan.command;
-    const applicationId = command.operationKey;
+    const applicationId = key;
     const demand = await ports.readDemand(transaction, command.objectId);
+    const now = ports.nowEpochMilliseconds();
     if (!isRecord(demand) || demand._id !== command.objectId || demand.status !== 'open'
-      || demand.version !== command.expectedVersion || demand.kind !== applicationPlan.kind) throw new Error('REQUEST_WRITE_DEMAND_STALE');
+      || demand.version !== command.expectedVersion || demand.kind !== applicationPlan.kind || demand.ownerAccountId === accountId
+      || !positive(demand.round) || !positive(demand.timeVersion) || !positive(demand.serviceStartsAtEpochMs)
+      || !positive(demand.serviceExpiresAtEpochMs) || demand.serviceStartsAtEpochMs <= now || demand.serviceExpiresAtEpochMs <= now
+      || command.payload.acceptedTimeVersion !== demand.timeVersion) throw new Error('REQUEST_WRITE_DEMAND_STALE');
+    if (applicationPlan.kind === 'errand' && applicationPlan.acceptedServiceFeeFen !== demand.serviceFeeFen) throw new Error('REQUEST_WRITE_TERMS_MISMATCH');
     const application = { _id: applicationId, objectId: command.objectId, demandId: command.objectId, round: demand.round,
       applicantAccountId: accountId, status: 'active', acceptedDemandVersion: command.expectedVersion,
       acceptedTimeVersion: command.payload.acceptedTimeVersion,
@@ -73,7 +77,7 @@ export async function persistNewRequestCommand<T>(
     await ports.createApplicationPrivate(transaction, applicationId, { accountId, ...privateRecord });
     await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId, digest,
       resultId: applicationId, demandVersion: command.expectedVersion });
-    return { kind: 'application', application, resultId: applicationId };
+    return { kind: 'application', resultId: applicationId };
   }
 
   if (parsed.kind === 'repair-publication') return persistPublication(transaction, accountId, parsed.kind, parsed.value.command,
@@ -97,13 +101,24 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
   const publicDemand: RequestWritePublicDemand = { _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
     serviceExpiresAtEpochMs: end, ownerAccountId: accountId,
-    ...(fee === undefined ? {} : { serviceFeeFen: String(fee) }) };
+    ...(fee === undefined ? {} : { serviceFeeFen: fee }) };
   await ports.createPublicDemand(transaction, publicDemand);
   await ports.createDemandPrivate(transaction, command.objectId, privateRecord);
   await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,
     digest, resultId: command.objectId, createdAtMs: now });
-  return { kind: 'publication', publicDemand, resultId: command.objectId };
+  return { kind: 'publication', resultId: command.objectId };
 }
+
+function normalizeCommand(parsed: NewWorkRequestCommand) {
+  const command = parsed.value.command;
+  return { operation: command.operation, objectId: command.objectId, expectedVersion: command.expectedVersion, payload: command.payload };
+}
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (isRecord(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
