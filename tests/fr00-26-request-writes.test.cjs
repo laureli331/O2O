@@ -35,7 +35,7 @@ function harness(facts) {
 const verified = { source: 'wechat-mini-program', appId: 'wx1234567890abcdef', environmentId: 'env-a', openId: 'openid' };
 const commands = [
   { protocolVersion: 1, requestId: 'r1', objectId: 'd1', operationKey: 'k1', operation: 'repair.publish', payload: { title: '社区服务', description: '请帮忙处理', business: 'repair', repairCategory: '家电', community: '幸福社区', imageAssetIds: [], startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T16:00' } },
-  { protocolVersion: 1, requestId: 'r2', objectId: 'd2', operationKey: 'k2', operation: 'errand.publish', payload: { title: '社区服务', description: '请帮忙处理', taskType: '取送物品', community: '幸福社区', serviceFeeYuan: '12.30', attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T16:00' } },
+  { protocolVersion: 1, requestId: 'r2', objectId: 'd2', operationKey: 'k2', operation: 'errand.publish', payload: { title: '社区服务', description: '请帮忙处理', taskType: '取送物品', community: '幸福社区', serviceFeeYuan: '10.00', attachmentAssetIds: [], pickupAddress: '小区驿站', deliveryAddress: '幸福社区东门', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T16:00' } },
   { protocolVersion: 1, requestId: 'r3', objectId: 'd1', operationKey: 'k3', operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } },
   { protocolVersion: 1, requestId: 'r4', objectId: 'd2', operationKey: 'k4', operation: 'errand.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '10', advanceTerms: { willingToAdvance: false } } },
 ];
@@ -133,6 +133,32 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const result = await entry(commands[0], {});
   assert.equal(result.status, 'succeeded', JSON.stringify(result));
   assert.equal(committed.has(`candidate_demands/${commands[0].objectId}`), true);
+  const errand = await entry(commands[1], {});
+  assert.equal(errand.status, 'succeeded', JSON.stringify(errand));
+  const publicRepair = committed.get(`candidate_demands/${commands[0].objectId}`);
+  const publicErrand = committed.get(`candidate_demands/${commands[1].objectId}`);
+  assert.equal(publicRepair.kind, 'repair');
+  assert.equal(publicErrand.kind, 'errand');
+  assert.equal(typeof publicErrand.serviceFeeFen, 'number');
+  assert.doesNotMatch(JSON.stringify([result, errand, publicRepair, publicErrand]), /pickupCode|deliveryAddress|recipientPhone|privateDetailAddress/);
+
+  const applicant = { ...host, readVerifiedInvocation: () => ({ ...verified, openId: 'applicant-open' }),
+    readVerifiedWechatIdentity: async () => ({ appId: verified.appId, openId: 'applicant-open' }),
+    findWechatAccountBindingsForWrite: async () => [{ appId: verified.appId, openId: 'applicant-open', accountId: 'applicant-account' }],
+    readAccountQualificationForWrite: async () => ({ ...qualification, accountId: 'applicant-account' }),
+    readAccountControl: async () => ({ accountId: 'applicant-account', revision: 0 }) };
+  const applicantEntry = createCloudBaseLocalRequestWriteEntrypoint(db, { demands: 'candidate_demands', demandPrivate: 'candidate_demand_private',
+    applications: 'candidate_applications', applicationPrivate: 'candidate_application_private', idempotency: 'candidate_idempotency' },
+    { nowMilliseconds: () => 2, nowEpochMilliseconds: () => 2, toEpochMilliseconds: (d) => Date.parse(`${d}:00+08:00`) },
+    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), applicant);
+  for (const [publish, apply] of [[commands[0], commands[2]], [commands[1], commands[3]]]) {
+    const application = { ...apply, requestId: `${apply.requestId}-applicant` };
+    const submitted = await applicantEntry(application, {});
+    assert.equal(submitted.status, 'succeeded', JSON.stringify(submitted));
+    const stored = committed.get(`candidate_applications/${submitted.result.resultId}`);
+    assert.equal(stored.demandId, publish.objectId);
+    assert.equal(stored.applicantAccountId, 'applicant-account');
+  }
   const before = new Map(committed); failAdd = true;
   const failing = { ...commands[0], objectId: 'rollback-demand', operationKey: 'rollback-key' };
   const denied = await entry(failing, {});
