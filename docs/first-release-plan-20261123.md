@@ -462,7 +462,11 @@ FR00-20 云端验收未通过，A3-03 保持 HOLD，FR01 未放行，TX02 正式
 
 #### FR00-31 A3-03 本地启动 readiness rehearsal
 
-E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-policies、local-operator-launcher、local-operator-bridge）。合成夹具覆盖 `waiting-for-source` 与 `readyToDispatch=false`、授权窗口已过期时在启动阶段停止且不出现 sentinel、配置失败不触发 operator prompt、子进程失败输出脱敏。可复查：[bridge fixture](../tools/sp08-a3-03-github-oidc-smoke/local-operator-bridge.test.cjs) 与提交 `79d1001b`、`d12c4bc1`。这是离线状态机/日志行为证据；未证明真实 TLS/JWKS 传输、真实剩余授权阈值可用、runner dispatch 或 live source。当前不建议据此复用 live path；需先由用户决定是否重新确认授权窗口/来源方式，若既有授权已失效则先停止并评估，不采购、不派发、不解除 HOLD。2026-12-31 检查点仍有效。
+E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-policies、local-operator-launcher、local-operator-bridge）。合成夹具覆盖 `waiting-for-source` 与 `readyToDispatch=false`、授权窗口已过期时在启动阶段停止且不出现 sentinel、配置失败不触发 operator prompt、子进程失败输出脱敏。可复查：[bridge fixture](../../O2O-sp08-a3-03-tls-prep/tools/sp08-a3-03-github-oidc-smoke/local-operator-bridge.test.cjs) 与提交 `79d1001b`、`d12c4bc1`。这是离线状态机/日志行为证据；未证明真实 TLS/JWKS 传输、真实剩余授权阈值可用、runner dispatch 或 live source。当前不建议据此复用 live path；需先由用户决定是否重新确认授权窗口/来源方式，若既有授权已失效则先停止并评估，不采购、不派发、不解除 HOLD。2026-12-31 检查点仍有效。
+
+#### FR00-32 本地调用身份快照验证
+
+选择与写入本地入口现共用严格来源、AppID、环境和 OpenID 字段存在性/格式验证；验证结果是冻结的身份副本，选择端仍映射为原有 `APPID/OPENID` 形状。回归覆盖 verifier 抛错、缺字段、错误 AppID/环境和无效 OpenID，并断言拒绝路径不进入 DB。相关 FR00-22/26 本地套件共 74 项通过，Node20 cloud-functions 类型检查和 diff 边界通过。它只验证本地注入事实的防御性处理；不证明真实 invocation source 可验证，不改变正式 CloudBase host 绑定或授权状态。A3-03 继续 HOLD，2026-12-31 检查点保持。
 
 #### F04 私密附件的小程序传输候选
 
