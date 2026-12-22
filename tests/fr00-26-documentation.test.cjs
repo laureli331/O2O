@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 test('FR00-26 documentation separates local evidence from official mapping and ACL gaps', () => {
@@ -8,6 +9,12 @@ test('FR00-26 documentation separates local evidence from official mapping and A
   const mapping = readFileSync(join(root, 'docs/sp08-tx-bi-source-mapping-20261111.md'), 'utf8');
   assert.match(plan, /#### FR00-25 TX02/);
   assert.match(plan, /#### FR00-26 维修与跑腿写入口本地组合候选/);
+  assert.match(plan, /#### FR00-27 维修发布与双账号端到端修复验收/);
+  assert.match(plan, /2026-12-31 是真实设备端到端修复检查点，不是上线日期/);
+  assert.match(plan, /demandPrivate.*applicationPrivate.*idempotency/);
+  assert.match(plan, /发布→申请→选择→回执/);
+  assert.match(plan, /当前状态未知/);
+  assert.match(plan, /云写入\/部署\/解除 HOLD 前需另行/);
   assert.match(plan, /直接客户端 ACL 均未有正式映射或部署核验/);
   assert.match(mapping, /### FR00-26 写入映射证据与缺口/);
   assert.match(mapping, /真实 PGDoc 唯一约束/);
