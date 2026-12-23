@@ -11,9 +11,9 @@ test('FR00-39 records historical isolated calls without assigning them to device
   assert.match(evidence, /sp09WithdrawalEnvelopeCheck/);
   assert.match(evidence, /o2o-f09-pg-test-d2fdhy2c3aaa4c3a/);
   assert.match(evidence, /20\/20/);
-  assert.match(evidence, /不能证明调用者是 A（华为）/);
   assert.match(evidence, /用户后来确认这次看到的撤回和清理成功是 A（华为）/);
   assert.match(evidence, /3 条记录，均为“已激活”/);
+  assert.match(evidence, /只有 1 条有昵称，未提取\/展示昵称内容/);
   assert.match(evidence, /不记录该值、不称为 CloudBase UID/);
   assert.match(evidence, /当前不能把任一现存行认作 A 或 B/);
   assert.match(evidence, /没有读取\/输出日志正文、用户字段或凭据/);
