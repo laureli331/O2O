@@ -38,3 +38,9 @@ CloudBase PG 小程序专页指定 PG EnvID；PG overview 的 `wx-server-sdk` �
 用户转述支持后续承认此前因缺少授权凭证，关联查询没有实际发出；AppID/目标环境关联仍未核实。主账号关联和目标环境登录设置已分别按 FR00-37 记录为只读页面观察，不用工单答复替代。支持称 PG `auth.users.id` 即 OpenID；官方文档核对后已纠正：CloudBase AuthUser 的 `Id` 是用户 UUID，登录说明中的 `auth.users.id` 对应 JWT `sub`，微信 OpenID 由 `getWXContext` 的 `OPENID` 读取，二者不等同。[AuthUser schema](https://cloud.tencent.com/document/api/876/34822#AuthUser) · [miniprogram login](https://docs.cloudbase.net/authentication-v3/method/miniprogram-login)。`DescribeAuthUsers` 必填 `EnvId`，可选 `PageNumber` 和 `PageSize`（1–1000），并返回总数，不提供 OpenID 过滤；全量差分只生成候选，不能证明 B 归属。[DescribeAuthUsers](https://cloud.tencent.com/document/product/876/142134)。若已有已知且获授权的用户 UUID，优先用官方 `DescribeAuthUser`（EnvId + Id，返回单个 User）；当前 B UUID 未知，不能以昵称/OpenID 代替。[DescribeAuthUser](https://cloud.tencent.com/document/api/876/142135)。零新增差分也不能反推 B 已有记录。关闭身份源自动注册可能影响登录，未核实前不得改。不得关闭注册、跑 SQL/云调用、改依赖或外发咨询。
 
 当前没有发送工单答复、升级 SDK、创建资源、调用云函数或变更 HOLD。即使无 probe 自身 DB 操作，也须把平台自动 `auth.users` 写入作为可能副作用另行核准。FR00-33 两轨仍独立，A3-03 保持 HOLD，FR01 不放行。
+
+## FR00-43 只读定位与人工复核
+
+- `DescribeAuthUsers` 的可选 `Filter` 仅模糊匹配邮箱或用户资料全名。两个测试昵称可能相同，并无经过核验的 B UUID；调用列表接口不会解决归属，现有记录保持未确认。[DescribeAuthUsers](https://cloud.tencent.com/document/product/876/142134)
+- 历史 `sp09WithdrawalEnvelopeCheck` 运行的是合成登记、撤回准备、提交和回执查询；已有导出可以佐证历史到达，不能据此认定该历史业务函数是可安全复用的无写入探针。[历史记录](fr00-39-historical-device-call-linkage.md)
+- 下一项可请用户批准在原工单 `202612220420` 转人工，仅核对精确 EnvID/AppID 的关联和 B 账号安全只读核对方式。无需新工单、服务角色或原始身份。尚未转人工；FR00-41 的部署与调用审批条件继续适用。

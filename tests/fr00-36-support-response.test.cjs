@@ -24,4 +24,7 @@ test('FR00-36 separates support paraphrase, runtime proof and automatic auth.use
   assert.match(doc, /不能证明 B 归属/);
   assert.match(doc, /DescribeAuthUser/);
   assert.match(plan, /FR00-41 两阶段来源验证门/);
+  assert.match(doc, /FR00-43 只读定位与人工复核/);
+  assert.match(doc, /可选 `Filter` 仅模糊匹配邮箱或用户资料全名/);
+  assert.match(doc, /尚未转人工/);
 });
