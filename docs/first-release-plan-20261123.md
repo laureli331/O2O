@@ -480,6 +480,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 按用户转述记录工单答复并与公开 PG 文档交叉核对，区分身份登录源、环境关联和逐请求来源。首次原生 callFunction 可能自动写 auth.users，关闭 traceUser 不消除此副作用；需在运行前确认既有测试身份和清理批准。Node SDK 3.18.7 不变，未发送工单或执行云操作。详见 [FR00-36 工单答复记录](fr00-36-cloudbase-support-response.md)。
 
+#### FR00-37 来源探针审批草案
+
+同一腾讯账号微信公众号登记与目标隔离环境登录方式启用各有只读证据；独立环境关联及真机逐请求来源仍未证。用户管理页面的既有记录没有映射到获授权测试 A/B 身份。身份/环境和 runtime 证据齐备前不请求部署/调用批准。草案保留预算边界并列出首次 callFunction 可能自动写 `auth.users` 的另行审批/清理门槛。详见 [FR00-37 审批草案](fr00-37-source-probe-approval-draft.md)。A3-03 HOLD 与 2026-12-31 检查点保持。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
