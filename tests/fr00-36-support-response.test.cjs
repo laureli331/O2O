@@ -17,6 +17,11 @@ test('FR00-36 separates support paraphrase, runtime proof and automatic auth.use
   assert.match(doc, /A3-03 保持 HOLD/);
   assert.match(plan, /#### FR00-42 工单后续身份\/用户行辨析/);
   assert.match(doc, /关联查询没有实际发出/);
-  assert.match(doc, /全量差分可能同时含其他活动，不可独自归因给 B/);
+  assert.match(doc, /全量差分只生成候选，不能证明 B 归属/);
   assert.match(doc, /不得关闭注册、跑 SQL\/云调用、改依赖或外发咨询/);
+  assert.match(doc, /AuthUser 的 `Id` 是用户 UUID/);
+  assert.match(doc, /DescribeAuthUsers/);
+  assert.match(doc, /不能证明 B 归属/);
+  assert.match(doc, /DescribeAuthUser/);
+  assert.match(plan, /FR00-41 两阶段来源验证门/);
 });
