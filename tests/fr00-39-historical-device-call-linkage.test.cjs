@@ -14,6 +14,10 @@ test('FR00-39 records historical isolated calls without assigning them to device
   assert.match(evidence, /用户后来确认这次看到的撤回和清理成功是 A（华为）/);
   assert.match(evidence, /3 条记录，均为“已激活”/);
   assert.match(evidence, /只有 1 条有昵称，未提取\/展示昵称内容/);
+  assert.match(evidence, /两个设备的账号昵称“应该都是 a”/);
+  assert.match(evidence, /首次平台登录可能新增 0–2 条记录/);
+  assert.match(evidence, /已有行保留不删/);
+  assert.match(evidence, /无法唯一识别本轮新增行时不删/);
   assert.match(evidence, /不记录该值、不称为 CloudBase UID/);
   assert.match(evidence, /当前不能把任一现存行认作 A 或 B/);
   assert.match(evidence, /没有读取\/输出日志正文、用户字段或凭据/);
