@@ -486,7 +486,7 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 #### FR00-38 设备角色与测试身份缺口
 
-用户确认 OPPO 最高权限、华为备用机非管理员，且两台为不同微信账号并都做过真机调试。尚未确认调试是否指向目标 EnvID、是否成功调用目标函数、目标 `auth.users` 是否分别存在对应记录。华为候选用于普通用户拒绝验收，OPPO仅作独立账号原生身份对照，不改权限。历史隔离 OPA UI 命中无云端 RequestId；正式环境 OPA 权限预览不外推到隔离 PG。Manager SDK `describeEnvRegistry` 属 TCR 绑定查询，排除。见 [FR00-38 记录](fr00-38-device-account-evidence.md)。未进行用户查询、云调用或权限变更。
+用户确认 OPPO 最高权限、华为备用机非管理员，且两台为不同微信账号并都做过真机调试；另确认 A（华为）曾在目标隔离环境成功完成一次调用。该调用尚无已关联的函数名、时间、平台 RequestId 或 `auth.users` 行证据；用户对 B（OPPO）是否成功调用答复为“不确定”。历史隔离 OPA UI 命中无云端 RequestId；正式环境 OPA 权限预览不外推到隔离 PG。Manager SDK `describeEnvRegistry` 属 TCR 绑定查询，排除。见 [FR00-38 记录](fr00-38-device-account-evidence.md)。未进行用户查询、云调用或权限变更。
 
 #### F04 私密附件的小程序传输候选
 

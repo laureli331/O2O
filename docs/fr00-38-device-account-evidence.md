@@ -4,6 +4,7 @@
 
 - 用户说明 OPPO 设备拥有最高权限，华为备用机为非管理员。
 - 用户已明确确认华为与 OPPO 登录的是两个不同微信账号，两台设备均做过真机调试。账号独立和设备可用历史已确认；尚不清楚调试是否指向目标 EnvID、是否成功调用目标函数、以及目标 PG `auth.users` 是否各有对应记录。
+- 用户进一步确认：A（华为非管理员）曾在目标隔离环境成功完成一次调用。这是用户确认的历史事实，不是助手通过平台日志独立核验；具体函数名、页面提示、时间、云端 RequestId 和 A 的现存 `auth.users` 对应行未核实。用户对 B（OPPO）是否曾成功调用该目标环境答复为“不确定”，不标记成功或失败。
 - 候选安排：华为可用于普通/非管理员拒绝和最低权限验收；OPPO 可作为另一微信账号的原生身份对照，但不能代替普通用户授权证据。使用仍需单独的真机调用和探针审批；不得改设备/账号权限。
 - 尚需澄清两台设备既有真机调试是否指向目标 EnvID、是否成功调用目标环境函数，以及目标 `auth.users` 是否各有对应记录。真机调试历史本身不证明这些目标环境事实。
 
@@ -12,6 +13,7 @@
 - `docs/sp03-data-privacy-deletion-20261104.md:234`：隔离环境候选清理函数的页面显示 OPA 命中；无同一链路的云端 RequestId，因此不证明进入函数。
 - `docs/sp03-data-privacy-deletion-20261104.md:246`：正式环境 `o2o-pg-prod` 的 `sp09IdentityReceiptJob` 权限预览记录非管理员测试微信直调命中；这是正式环境预览，不能外推到隔离 PG，也无对应 RequestId。
 - 未找到 env ID + 函数名 + 云端 RequestId 同链路证据；也未找到两位独立测试微信持有人与目标 `auth.users` 记录的获授权映射。
+- 本地仓库只读搜索未找到能把 A 的这次确认关联到具体云端 RequestId/函数名的历史日志条目；不得将合成夹具或正式环境 OPA 预览补作该关联。
 - CloudBase Manager SDK `describeEnvRegistry` 是 TCR 镜像仓库绑定查询，不是 AppID/PG 来源关联查询，已排除该路线。[describeEnvRegistry](https://docs.cloudbase.net/api-reference/manager/node/env#环境镜像仓库)
 
 ## 后续问题草稿（不发送）

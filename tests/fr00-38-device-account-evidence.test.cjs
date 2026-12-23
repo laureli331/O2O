@@ -11,6 +11,9 @@ test('FR00-38 treats device role as distinct from test identity evidence', () =>
   assert.match(evidence, /OPPO 设备拥有最高权限/);
   assert.match(evidence, /华为备用机为非管理员/);
   assert.match(evidence, /两台设备均做过真机调试/);
+  assert.match(evidence, /用户进一步确认：A（华为非管理员）曾在目标隔离环境成功完成一次调用/);
+  assert.match(evidence, /具体函数名、页面提示、时间、云端 RequestId.*未核实/);
+  assert.match(evidence, /用户对 B（OPPO）是否曾成功调用该目标环境答复为“不确定”/);
   assert.match(evidence, /尚不清楚调试是否指向目标 EnvID/);
   assert.match(evidence, /无同一链路的云端 RequestId/);
   assert.match(evidence, /describeEnvRegistry.*TCR/);
