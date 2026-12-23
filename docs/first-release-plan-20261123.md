@@ -492,6 +492,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 经 CLS 导出白名单元数据核对，2026-12-16 四个请求 ID 后缀关联 `sp09WithdrawalEnvelopeCheck`、namespace 为目标隔离 EnvID 的 20 条状态记录；用户确认同期撤回/清理成功对应 A（华为）。目标用户管理当前 3 行均激活但不可关联到 A/B；两个昵称“应该都是 a”，不能区分，且不再按时间归属。若未来获批探针，平台首次登录可能新增 0–2 行；已有行保留，仅清理可唯一识别且另行批准的本轮新增记录。详情见 [FR00-39 记录](fr00-39-historical-device-call-linkage.md)。
 
+#### FR00-41 两阶段来源验证门
+
+仅提出第一阶段 B 最多一次原生到达验证；A 不调用。精确环境/函数/平台请求 ID/时间关联和 `auth.users` 基线及新增量可识别性是执行前阻塞。第二阶段逐请求身份、A/B/A 与拒绝矩阵需独立审批；不把混合通道 getWXContext 字段当可信判据，不扩展当前额度、不解除 HOLD。未执行云调用、部署或外发。详见 [FR00-41 两阶段建议](fr00-41-two-stage-source-gates.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
