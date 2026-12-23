@@ -1,0 +1,36 @@
+# FR00-36 CloudBase 支持答复记录（用户转述；本地未独立核验）
+
+来源：用户转述腾讯云工单 `202612220420`。本记录不是助手直接读取工单，也不表示已按建议升级或实测。
+
+## 答复摘要与证据边界
+
+- 控制台「身份认证 → 登录方式」的 AppID 启用只表示微信登录身份源；目标环境与小程序的独立关联尚未核验。既有页面观察不构成原生 `wx.cloud.callFunction` 路由证据。
+- 支持建议原生 `wx-server-sdk >=5.0.1-beta.1` 的 handler 内读取 `getWXContext()`：`OPENID/APPID/UNIONID/ENV/SOURCE/CLIENTIP`，并称 `SOURCE=wx_client`。这些是工单转述；没有本项目 PG 环境与混合通道实测。支持同时提醒环境变量复用可能残留，所以混合通道不能把 `SOURCE/APPID/ENV` 同源值单独当唯一判据。
+- `auth().getUserInfo()` 在 PG 未证；客户端 `data` 不能作为可信身份依据。`parseContext` 的 `request_id/namespace` 可用于日志关联，其中 `namespace` 与真实 EnvID 的语义仍需官方明确对照。客户端 `requestId` 是独立字段，不得互换。
+- `traceUser:true` 会记录用户活动。验证提案默认省略/false；除非平台核实必要性并经另行批准，不开启。日志缺失或错误码只作诊断线索，不能证明来源拒绝/通过。
+- 仓库继续锁定 Node SDK 3.18.7。支持建议版本不是本地验证或升级授权；需核准确版本、包作用域、PG runtime 支持范围，再由用户单独决定是否改依赖。
+
+## 公开文档交叉核对（范围有限）
+
+CloudBase PG 小程序专页指定 PG EnvID；PG overview 的 `wx-server-sdk` 最低版本要求针对函数访问 PG 资源，不证明 `getWXContext` 的字段在此环境可用。[PG in miniprogram](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) · [PG overview](https://docs.cloudbase.net/quick-start/pg-overview)。`parseContext.namespace` 的公共定义是命名空间，不应直接当真实 EnvID，需平台说明/实测。小程序云函数示例对 `traceUser` 说明会收集 OpenID/最近活跃，故本提案默认不启用。[parseContext API](https://docs.cloudbase.net/api-reference/webv3/functions#parsecontext) · [traceUser example](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram)
+
+### `auth.users` 副作用授权门
+
+原生小程序首次 `callFunction` 自动登录可能写入 PG `auth.users`；关闭 `traceUser` 不会消除此登录副作用。正式候选运行前，优先由用户指定且确认可用的两个既有测试身份，核对调用前后仅与这两个身份相关的记录/副作用，不查看或输出原始身份。不允许扩大到真实用户、其他表或业务记录。
+
+若不能限定为既有测试身份或不能确认前后副作用，执行停止。任何新增 auth 用户都须在调用前单独批准：测试身份数量、目标环境、留存时长、可验证清理方法及失败回滚；cleanup 只针对经批准且本轮明确 ID 的新增测试记录。不得因函数删除推断 auth.users 已清理，不自动删既有身份。当前未验证该副作用，也未取得上述批准。
+
+官方原生小程序登录说明 `callFunction` 自动登录，首次调用可能在 PG `auth.users` 创建记录；即使 probe 不访问数据库且不启用 `traceUser`，仍可能发生平台自动写入。[miniprogram login](https://docs.cloudbase.net/authentication-v3/method/miniprogram-login)。执行前须优先核对两个既有测试身份及副作用；若不能证明零新增用户记录，必须将可能写入 `auth.users`、留存范围和清理方式单列审批，不能以“只删函数”代替数据副作用审批。页面提及按当前 event/context 创建新实例并下发登录票据的候选机制；不读取/打印票据，不据示例推定能证明微信直连或同实例，优先向平台确认其可信边界。
+
+## 公开文档交叉核对（范围有限）
+
+CloudBase PG 小程序专页指定 PG EnvID；PG overview 的 `wx-server-sdk` 最低版本要求针对函数访问 PG 资源，不证明 `getWXContext` 的字段在此环境可用。[PG in miniprogram](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) · [PG overview](https://docs.cloudbase.net/quick-start/pg-overview)。`parseContext.namespace` 的公共定义是命名空间，不应直接当真实 EnvID，需平台说明/实测。小程序云函数示例对 `traceUser` 说明会收集 OpenID/最近活跃，故本提案默认不启用。[parseContext API](https://docs.cloudbase.net/api-reference/webv3/functions#parsecontext) · [traceUser example](https://docs.cloudbase.net/recipes/add-cloud-function-wechat-miniprogram)
+
+## 后续核实清单
+
+1. 在目标 PG 管理端核对「小程序与环境独立关联」的确切设置位置、同账号 AppID/EnvID 的权威读证据及它与登录方式启用的差别。
+2. 取得 PG runtime 对逐请求可信字段的版本/类型/不可伪造语义；证明可以阻断管理 API、定时器、数据库触发器和其他非原生通道，并解释 warm instance 混用后如何刷新身份。
+3. 对照 `parseContext.request_id/namespace/environ` 与 `getWXContext` 的作用域，确认 namespace 是否对应真实 EnvID；使用非敏感状态和平台请求 ID 做同一实例 A/B/A 证据，不记录原始身份。
+4. 确认最小部署/删除权限、函数运行时准确版本、执行和清理回执，以及执行前套餐与费用。FR00-34 的 8 管理请求/12 调用/30 分钟/¥0 仍只是待刷新、待授权候选。
+
+当前没有发送工单答复、升级 SDK、创建资源、调用云函数或变更 HOLD。即使无 probe 自身 DB 操作，也须把平台自动 `auth.users` 写入作为可能副作用另行核准。FR00-33 两轨仍独立，A3-03 保持 HOLD，FR01 不放行。
