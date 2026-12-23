@@ -14,7 +14,7 @@ test('FR00-39 records historical isolated calls without assigning them to device
   assert.match(evidence, /用户后来确认这次看到的撤回和清理成功是 A（华为）/);
   assert.match(evidence, /3 条记录，均为“已激活”/);
   assert.match(evidence, /只有 1 条有昵称，未提取\/展示昵称内容/);
-  assert.match(evidence, /两个设备的账号昵称“应该都是 a”/);
+  assert.match(evidence, /两台设备的账号昵称“应该都是 a”/);
   assert.match(evidence, /首次平台登录可能新增 0–2 条记录/);
   assert.match(evidence, /已有行保留不删/);
   assert.match(evidence, /无法唯一识别本轮新增行时不删/);
