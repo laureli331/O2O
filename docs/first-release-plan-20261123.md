@@ -488,6 +488,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 用户确认 OPPO 最高权限、华为备用机非管理员，且两台为不同微信账号并都做过真机调试；另确认 A（华为）曾在目标隔离环境成功完成一次调用。该调用尚无已关联的函数名、时间、平台 RequestId 或 `auth.users` 行证据；用户对 B（OPPO）是否成功调用答复为“不确定”。历史隔离 OPA UI 命中无云端 RequestId；正式环境 OPA 权限预览不外推到隔离 PG。Manager SDK `describeEnvRegistry` 属 TCR 绑定查询，排除。见 [FR00-38 记录](fr00-38-device-account-evidence.md)。未进行用户查询、云调用或权限变更。
 
+#### FR00-39 历史隔离真机请求关联
+
+经 CLS 导出白名单元数据核对，2026-12-16 四个请求 ID 后缀关联 `sp09WithdrawalEnvelopeCheck`、namespace 为目标隔离 EnvID 的 20 条状态记录；同期脱敏档案叙述合成真机流程成功。证实历史隔离函数执行及流程层旁证，但不能归属 A（华为）、证明当前路由/身份字段或 `auth.users`。未读取原始日志正文或身份字段。详情见 [FR00-39 记录](fr00-39-historical-device-call-linkage.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
