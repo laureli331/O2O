@@ -490,7 +490,7 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 #### FR00-39 历史隔离真机请求关联
 
-经 CLS 导出白名单元数据核对，2026-12-16 四个请求 ID 后缀关联 `sp09WithdrawalEnvelopeCheck`、namespace 为目标隔离 EnvID 的 20 条状态记录；同期脱敏档案叙述合成真机流程成功。证实历史隔离函数执行及流程层旁证，但不能归属 A（华为）、证明当前路由/身份字段或 `auth.users`。未读取原始日志正文或身份字段。详情见 [FR00-39 记录](fr00-39-historical-device-call-linkage.md)。
+经 CLS 导出白名单元数据核对，2026-12-16 四个请求 ID 后缀关联 `sp09WithdrawalEnvelopeCheck`、namespace 为目标隔离 EnvID 的 20 条状态记录；用户后来确认同期所见撤回/清理成功对应 A（华为）。目标用户管理当前 3 行均激活，但不可关联到 A/B；页面字段和时间不足，历史 `user_id` 数值语义未证，不作 UID 匹配。未读取原始日志正文或身份字段。详情见 [FR00-39 记录](fr00-39-historical-device-call-linkage.md)。
 
 #### F04 私密附件的小程序传输候选
 
