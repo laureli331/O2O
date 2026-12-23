@@ -496,6 +496,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 仅提出第一阶段 B 最多一次原生到达验证；A 不调用。精确环境/函数/平台请求 ID/时间关联和 `auth.users` 基线及新增量可识别性是执行前阻塞。第二阶段逐请求身份、A/B/A 与拒绝矩阵需独立审批；不把混合通道 getWXContext 字段当可信判据，不扩展当前额度、不解除 HOLD。未执行云调用、部署或外发。详见 [FR00-41 两阶段建议](fr00-41-two-stage-source-gates.md)。
 
+#### FR00-42 工单后续身份/用户行辨析
+
+工单后续（用户转述）承认关联查询因缺授权凭证未实际发出；目标关联仍未核实。支持建议 `auth.users.id`/`DescribeAuthUsers` 快照语义尚未经官方文档独立确认，不能把全量差分归因 B 或与 OpenID 任意等同；不关闭自动注册、不运行 SQL/云调用、不改 SDK。详见 FR00-36 工单后续记录。本轮无外发、云操作或 HOLD 变更。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
