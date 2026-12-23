@@ -10,7 +10,8 @@ test('FR00-38 treats device role as distinct from test identity evidence', () =>
   assert.match(plan, /\[FR00-38 记录\]\(fr00-38-device-account-evidence\.md\)/);
   assert.match(evidence, /OPPO 设备拥有最高权限/);
   assert.match(evidence, /华为备用机为非管理员/);
-  assert.match(evidence, /不证明两台设备登录不同微信账号/);
+  assert.match(evidence, /两台设备均做过真机调试/);
+  assert.match(evidence, /尚不清楚调试是否指向目标 EnvID/);
   assert.match(evidence, /无同一链路的云端 RequestId/);
   assert.match(evidence, /describeEnvRegistry.*TCR/);
   assert.match(evidence, /后续问题草稿（不发送）/);
