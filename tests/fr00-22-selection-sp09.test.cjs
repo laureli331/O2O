@@ -669,6 +669,16 @@ test('FR00-52 traces local repair SDK requests by phase', async (t) => {
   assert.equal(f.calls.length, 0);
   const [winner] = await persistLocalJourney(f, 'repair');
   const writeCounts = summarize(f.calls);
+  const grouped = [];
+  for (const call of f.calls) {
+    if (call.action === 'database.startTransaction') grouped.push([]);
+    grouped.at(-1).push(call);
+  }
+  const groupCounts = grouped.map(summarize);
+  assert.equal(groupCounts.length, 3);
+  const model = require('../tools/fr00-53-request-model.cjs');
+  assert.deepEqual(groupCounts.map((counts) => Object.values(counts).reduce((sum, n) => sum + n, 0)),
+    [model.sdkCalls.publish, model.sdkCalls.apply, model.sdkCalls.apply]);
   const selectionOffset = f.calls.length;
   const selected = await f.entrypoints.submit(winner, invocation);
   assert.equal(selected.status, 'succeeded');
@@ -681,6 +691,8 @@ test('FR00-52 traces local repair SDK requests by phase', async (t) => {
   assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 14,
     'database.modifyDocument': 3, 'database.insertDocument': 7, 'database.commitTransaction': 1 });
   assert.deepEqual(queryCounts, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
+  assert.equal(Object.values(selectionCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.select);
+  assert.equal(Object.values(queryCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.query);
 });
 
 test('FR00-48 repair journey selects once and recovers the original after a lost commit response', async (t) => {

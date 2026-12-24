@@ -538,6 +538,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 已审计三入口默认拒绝、主体映射和九集合逻辑权限。维修 SDK 请求桩示例共 68 次，不能作为云端计费或全部分支上限。可信宿主、运行角色和管理/数据请求额度未核实，整单仍不可启动。无业务云调用、部署或云写入，OPPO B 挂起，A3-03 保持 HOLD。详见 [FR00-52 审计](fr00-52-local-host-permission-audit.md)。
 
+#### FR00-53 可信宿主与预算只读预检
+
+锁定 SDK 的上下文解析不证明逐请求可信身份，微型实例不支持新增用户角色，受限事务路径仍未证实。条件模型为 30 次业务入口、384 个 SDK 逻辑请求，不能视作硬上限或现金保证。管理、清理、内容写入与宿主缺证仍阻塞启动。本轮无云写入、部署或业务调用，OPPO B 挂起，A3-03 保持 HOLD。详见 [FR00-53 预检](fr00-53-trusted-host-and-budget-preflight.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
