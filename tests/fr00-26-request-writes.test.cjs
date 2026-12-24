@@ -40,6 +40,15 @@ const commands = [
   { protocolVersion: 1, requestId: 'r3', objectId: 'd1', operationKey: 'k3', operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } },
   { protocolVersion: 1, requestId: 'r4', objectId: 'd2', operationKey: 'k4', operation: 'errand.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '10', advanceTerms: { willingToAdvance: false } } },
 ];
+
+test('FR00-54 keeps the PRD content revision boundary explicit', () => {
+  const { readFileSync } = require('node:fs');
+  const read = (file) => readFileSync(join(__dirname, '..', file), 'utf8');
+  assert.match(read('docs/prd.md'), /\x60activeRevisionId\x60.*demandRevisions/);
+  const audit = read('docs/fr00-54-repair-content-mapping-audit.md');
+  assert.match(audit, /不能把版本内容平铺到需求摘要作为最终修复/);
+  assert.match(audit, /生产版本写入及物理映射缺证/);
+});
 test('rejects unverified invocation before persistence', async () => {
   const f = harness({ ...verified, environmentId: 'wrong' });
   assert.deepEqual(await f.handler(commands[0], {}), { status: 'rejected', code: 'unverified-invocation' });
