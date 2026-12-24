@@ -22,5 +22,6 @@ test('FR00-53 conditional request model remains distinct from an execution cap',
   assert.deepEqual(rows.map((row) => row.sdkCalls), [55, 218, 49, 62]);
   assert.deepEqual(totals, { publish: 3, apply: 6, select: 8, query: 13, sdkCalls: 384 });
   assert.equal(createdBusinessDocuments, 69);
+  assert.equal((createdBusinessDocuments + 1) * 3, 210);
   assert.equal(342 * 0.5 * 5 / 60 * 7, 99.75);
 });
