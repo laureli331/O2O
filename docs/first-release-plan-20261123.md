@@ -562,6 +562,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 按版本接线更新条件模型，458 个 SDK 逻辑请求与 75 条业务文档仍非实际硬上限。只读观察及权限、身份、路由、清理与费用缺证见 [FR00-58](fr00-58-repair-approval-reconciliation.md)。禁止启动，OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
 
+#### FR00-59 隔离维修验收范围与预算
+
+本地隔离守卫限定每轮原始申请名单最多两条，覆盖越界零业务写、跨轮旧申请拒绝、旧回执与授权撤销。48 次拟议入口、568 个 SDK 条件操作，正常 62 条及保守 64 条业务文档，条件模型 866/872 均非云端硬上限。权限、可信审核及真实重开入口未证，禁止启动，HOLD 与 12/31 检查点不变。详见 [FR00-59](fr00-59-isolated-repair-acceptance.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

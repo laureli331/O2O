@@ -18,6 +18,11 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts';
     export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
+    export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
+    export * from './packages/shared/src/application/request-write-service.ts';
+    export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
+    export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
+    export * from './apps/cloud-functions/src/adapters/cloudbase-add-result.ts';
     export * from './apps/cloud-functions/src/adapters/repair-version-cloudbase.ts';
     export * from './packages/shared/src/application/claim-account-write-control.ts';
     export * from './packages/shared/src/application/run-account-identity-cleanup.ts';
@@ -35,7 +40,10 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, localTx02EffectsCollections,
   parseErrandServiceFee, createLocalRequestSelectionEntrypoints, parseErrandRequestPublicationCommand,
   parseRepairRequestPublicationCommand, parseRequestApplicationCommand, createCloudBaseLocalRequestWriteEntrypoint,
-  createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairVersionPorts, readCloudBasePublicRepairDetail } = loaded.exports;
+  createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairVersionPorts, readCloudBasePublicRepairDetail,
+  createCloudBaseRequestWritePorts, createLocalRequestWriteEntrypoint, persistNewRequestCommand,
+  createCloudBaseRequestSelectionSubmit, createLocalCloudBaseSelectionRecords, createLocalSelectionEffects,
+  readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const environmentId = 'offline-fr00-25-only';
@@ -93,6 +101,7 @@ function fixture(context, demandKind) {
   let controlUpdateReply;
   let currentContext = { APPID: appId, OPENID: 'publisher' };
   let beforeFacts;
+  let beforeDemandRead;
   let failUpdate;
   let failInsert;
   let beforeCommit;
@@ -124,6 +133,7 @@ function fixture(context, demandKind) {
     const rowKey = key(name, id);
     const existing = session.writes.get(rowKey) ?? session.snapshot.get(rowKey);
     if (action === 'database.getDocument') {
+      if (name === demands && !params.projection) await beforeDemandRead?.(transactionId);
       if (name === tables.qualifications && id !== owner) await beforeFacts?.(transactionId);
       const projection = params.projection && EJSON.parse(params.projection);
       const projected = existing && projection
@@ -131,6 +141,9 @@ function fixture(context, demandKind) {
       return { data: { list: projected ? [JSON.stringify(projected)] : [] }, requestId };
     }
     if (action === 'database.modifyDocument') {
+      if (name === demands && JSON.stringify(records.get(rowKey)?.applicationIds) !== JSON.stringify(session.snapshot.get(rowKey)?.applicationIds)) {
+        return { code: 'DATABASE_TRANSACTION_CONFLICT', requestId };
+      }
       if (name === tables.controls) {
         assert.equal(params.upsert, false);
         if (controlUpdateReply) return { ...controlUpdateReply, requestId };
@@ -180,30 +193,55 @@ function fixture(context, demandKind) {
   });
   const { writeControl } = createCloudBaseSp09AccountAccess(tables);
   const accountAccess = createCloudBaseSp09AccountAccess(tables);
-  const writeEntrypoint = createCloudBaseLocalRequestWriteEntrypoint(database, {
+  const writeCollections = {
     demands, demandPrivate: 'sp08_fr00_26_demand_private_candidate', applications,
     applicationPrivate: 'sp08_fr00_26_application_private_candidate', idempotency: 'sp08_fr00_26_idempotency_candidate',
-  }, { nowMilliseconds: () => nowMilliseconds, nowEpochMilliseconds: () => nowMilliseconds,
-    toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`) },
-  (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex'), {
+  };
+  const time = { nowMilliseconds: () => nowMilliseconds, nowEpochMilliseconds: () => nowMilliseconds,
+    toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`) };
+  const sha = (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex');
+  const writeHost = {
     expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
     readVerifiedInvocation: (runtime) => runtime,
     findWechatAccountBindingsForWrite: (tx, key) => accountAccess.readBinding(tx, key, true),
     readAccountQualificationForWrite: (tx, accountId) => accountAccess.readQualification(tx, accountId, true),
     ...accountAccess.writeControl,
-  }, { collections: repair.collections, resolvePublicationFacts: repair.resolvePublicationFacts });
+  };
+  const repairPorts = { collections: repair.collections, resolvePublicationFacts: repair.resolvePublicationFacts };
+  const writeEntrypoint = createCloudBaseLocalRequestWriteEntrypoint(database, writeCollections, time, sha, writeHost, repairPorts);
+  const guards = require('../tools/fr00-59-isolation-guards.cjs');
+  const isolatedStorage = guards.isolatedWritePorts(createCloudBaseRequestWritePorts(database, writeCollections, time, sha, repairPorts));
+  let isolatedWriteError;
+  const isolatedWrite = createLocalRequestWriteEntrypoint({ ...writeHost, runAtomic,
+    persist: async (tx, accountId, command) => {
+      try { return await persistNewRequestCommand(tx, accountId, command, isolatedStorage); }
+      catch (error) { isolatedWriteError = error.message; throw error; }
+    } });
+  const selectionRecords = createLocalCloudBaseSelectionRecords((tx, id) => accountAccess.readQualification(tx, id, true), repair.collections);
+  const { readDemandForQuery: _query, ...submitRecords } = selectionRecords;
+  const isolatedSelectionAs = (openId) => createCloudBaseRequestSelectionSubmit(sha, guards.isolatedSelectionPorts({
+    ...createLocalSelectionEffects(), ...submitRecords, ...accountAccess.writeControl,
+    expectedWechatAppId: appId, readVerifiedWechatIdentity: async () => ({ appId, openId }),
+    sha256Utf8Hex: sha, nowMilliseconds: time.nowMilliseconds, runAtomic,
+    findBindingsForWrite: (tx, principal) => accountAccess.readBinding(tx, principal, true),
+    readPublisherQualification: (tx, id) => accountAccess.readQualification(tx, id, true),
+  }, async (tx, id) => (await readCloudBaseTransactionDocument(tx, demands, id, { _id: true, applicationIds: true }))?.applicationIds));
+  const isolatedSelection = isolatedSelectionAs('publisher');
   const writeQuery = createCloudBaseLocalRequestWriteQuery({ expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
     readVerifiedInvocation: (runtime) => runtime, runReadOnly: runAtomic,
     findBindingsForRead: (view, principal) => accountAccess.readBinding(view, principal, true),
     idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
     sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') });
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
+    snapshotKeys: () => new Set(records.keys()),
     setClock: (value) => { nowMilliseconds = value; },
-    writeFixtures: (work) => runAtomic(work), writeEntrypoint, writeQuery,
+    writeFixtures: (work) => runAtomic(work), writeEntrypoint, writeQuery, isolatedWrite, isolatedSelection, isolatedSelectionAs,
+    isolatedWriteError: () => isolatedWriteError,
     detail: (id) => runAtomic((tx) => readCloudBasePublicRepairDetail(tx, demands, id,
       createCloudBaseRepairVersionPorts(repair.collections, repair.resolvePublicationFacts))),
     removeFixture: (name, id) => records.delete(key(name, id)),
     pauseBeforeFacts: (pause) => { beforeFacts = pause; },
+    pauseBeforeDemandRead: (pause) => { beforeDemandRead = pause; },
     setContext: (value) => { currentContext = value; },
     setControlUpdateReply: (value) => { controlUpdateReply = value; },
     failUpdate: (collection, receipt) => { failUpdate = { collection, receipt }; },
@@ -375,6 +413,225 @@ test('FR00-58 separates rejected, rolled-back and unknown selection requests', a
   assert.equal(unknown['database.abortTransaction'], undefined);
   const recovery = await trace(async () => assert.equal((await f.entrypoints.query(winner, invocation)).status, 'succeeded'));
   assert.deepEqual(recovery, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
+});
+
+test('FR00-59 rejects overlong and malformed raw rosters before business writes', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const demand = f.read(demands, winner.objectId);
+  const control = f.read(tables.controls, 'other');
+  const third = { protocolVersion: 1, requestId: 'third', operationKey: 'third', objectId: demand._id,
+    operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const assertNoBusinessWrite = (offset) => {
+    const writes = f.calls.slice(offset).filter(({ action, name }) =>
+      ['database.modifyDocument', 'database.insertDocument'].includes(action) && name !== tables.controls);
+    assert.equal(writes.length, 0);
+  };
+  let offset = f.calls.length;
+  assert.deepEqual(await f.isolatedSelectionAs('visitor')(winner), { kind: 'forbidden' });
+  assertNoBusinessWrite(offset);
+  offset = f.calls.length;
+  assert.equal((await f.isolatedWrite(third, { ...invocation, openId: 'visitor' })).status, 'rejected');
+  assert.equal(f.isolatedWriteError(), 'FR00_59_ISOLATED_ROSTER_LIMIT');
+  assertNoBusinessWrite(offset);
+  assert.deepEqual(f.read(tables.controls, 'other'), control);
+  assert.deepEqual(await f.writeQuery(third, { ...invocation, openId: 'visitor' }), { kind: 'unknown' });
+  const original = { protocolVersion: 1, requestId: 'retry', operationKey: 'apply-repair-application-1',
+    objectId: demand._id, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  offset = f.calls.length;
+  assert.equal((await f.isolatedWrite(original, { ...invocation, openId: 'provider' })).status, 'succeeded');
+  assertNoBusinessWrite(offset);
+  for (const applicationIds of [[...demand.applicationIds, ''], ['duplicate', 'duplicate'], undefined]) {
+    f.seed(demands, demand._id, { ...demand, applicationIds });
+    const before = f.businessState();
+    offset = f.calls.length;
+    await assert.rejects(f.isolatedSelection(winner), /FR00_59_ISOLATED_ROSTER_LIMIT/);
+    assertNoBusinessWrite(offset);
+    assert.deepEqual(f.businessState(), before);
+  }
+  f.seed(demands, demand._id, demand);
+  assert.equal((await f.isolatedSelection(winner)).kind, 'selected');
+});
+
+test('FR00-59 isolated concurrent selection commits one trade and one receipt', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner, loser] = await persistLocalJourney(f, 'repair');
+  const paused = latch();
+  const resume = latch();
+  f.pauseBeforeFacts(async () => { f.pauseBeforeFacts(undefined); paused.release(); await resume.waiting; });
+  const pending = f.isolatedSelection(loser);
+  await Promise.race([paused.waiting, pending.then(() => assert.fail('selection did not pause'))]);
+  try { assert.equal((await f.isolatedSelection(winner)).kind, 'selected'); }
+  finally { resume.release(); }
+  await assert.rejects(pending, /SP09_IDENTITY_SDK_RECEIPT_UNCONFIRMED/);
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal(f.all('sp08_selection_receipts').length, 1);
+  assert.equal((await f.service.query(winner)).kind, 'replayed');
+  assert.equal((await f.service.query(loser)).kind, 'unknown');
+});
+
+test('FR00-59 concurrent appends require a demand write conflict to keep the raw roster bounded', async (t) => {
+  const f = fixture(t, 'repair');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const pub = { protocolVersion: 1, requestId: 'publish', objectId: 'append-race', operation: 'repair.publish', operationKey: 'publish',
+    payload: { title: '维修服务', description: '检查设备', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      imageAssetIds: [], startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  assert.equal((await f.isolatedWrite(pub, invocation)).status, 'succeeded');
+  f.qualify('applicant'); f.qualify('other');
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  f.seed(tables.controls, 'other', { accountId: 'other', revision: 0 });
+  const apply = { protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: pub.objectId,
+    operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const provider = { ...invocation, openId: 'provider' };
+  assert.equal((await f.isolatedWrite(apply, provider)).status, 'succeeded');
+  const paused = latch(); const resume = latch();
+  f.pauseBeforeDemandRead(async () => { f.pauseBeforeDemandRead(undefined); paused.release(); await resume.waiting; });
+  const pendingCommand = { ...apply, requestId: 'pending', operationKey: 'pending' };
+  const pending = f.isolatedWrite(pendingCommand, provider);
+  await Promise.race([paused.waiting, pending.then(() => assert.fail('append did not pause'))]);
+  try { assert.equal((await f.isolatedWrite({ ...apply, requestId: 'winner', operationKey: 'winner' },
+    { ...invocation, openId: 'visitor' })).status, 'succeeded'); }
+  finally { resume.release(); }
+  assert.equal((await pending).status, 'rejected');
+  assert.equal(f.read(demands, pub.objectId).applicationIds.length, 2);
+  assert.equal(f.all(applications).filter((row) => row.objectId === pub.objectId).length, 2);
+  assert.deepEqual(await f.writeQuery(pendingCommand, provider), { kind: 'unknown' });
+});
+
+test('FR00-59 bounds modeled SDK paths against actual candidate traces', async (t) => {
+  const f = fixture(t, 'repair');
+  const model = require('../tools/fr00-59-repair-budget.cjs').sdkPerPath;
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const groups = [];
+  for (const call of f.calls) {
+    if (call.action === 'database.startTransaction') groups.push([]);
+    groups.at(-1).push(call);
+  }
+  assert.deepEqual(groups.map((g) => g.length), [model.publish, model.apply, model.apply]);
+  const count = async (work, limit) => {
+    const offset = f.calls.length;
+    const result = await work();
+    assert.equal(f.calls.length - offset, limit);
+    return result;
+  };
+  const pub = { protocolVersion: 1, requestId: 'publish', objectId: winner.objectId, operation: 'repair.publish', operationKey: 'publish',
+    payload: { title: '社区服务', description: '请帮忙处理', community: '幸福社区', business: 'repair', repairCategory: '家电',
+      imageAssetIds: [], startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const app = { protocolVersion: 1, requestId: 'apply-repair-application-1', operationKey: 'apply-repair-application-1',
+    objectId: winner.objectId, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  assert.equal((await count(() => f.writeQuery(pub, invocation), model.publishQuery)).kind, 'replayed');
+  assert.equal((await count(() => f.writeQuery(app, { ...invocation, openId: 'provider' }), model.applyQuery)).kind, 'replayed');
+  assert.ok(await count(() => f.detail(winner.objectId), model.detail));
+  const selected = await count(() => f.isolatedSelection(winner), model.select);
+  assert.equal(selected.kind, 'selected');
+  assert.equal((await count(() => f.service.query(winner), model.selectQuery)).kind, 'replayed');
+});
+
+test('FR00-59 synthetic confirmed cancellation opens a new round without reviving old permissions', async (t) => {
+  const f = fixture(t, 'repair');
+  const baseline = f.snapshotKeys();
+  const [first] = await persistLocalJourney(f, 'repair', { privateAddress: '原合成地址' });
+  const selectionOffset = f.calls.length;
+  const selected = await f.isolatedSelection(first);
+  assert.equal(selected.kind, 'selected');
+  assert.equal(f.calls.length - selectionOffset, 34);
+  assert.deepEqual(await f.isolatedSelection({ ...first, operationKey: 'same-round-again' }), { kind: 'stale-or-invalid' });
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  const demand = f.read(demands, first.objectId);
+  const oldRound = f.read(repair.collections.rounds, demand.currentRoundId);
+  const oldRevision = f.read(repair.collections.revisions, demand.activeRevisionId);
+  const privateCollection = 'sp08_fr00_26_demand_private_candidate';
+  const oldPrivate = f.read(privateCollection, oldRevision._id);
+  assert.equal(oldPrivate.detailAddress, '原合成地址');
+  const trade = f.read('sp08_selection_trades', selected.transactionId);
+  const receipt = f.all('sp08_selection_receipts').find((row) => row.transactionId === trade._id);
+  const oldGrants = f.all(grants).filter((row) => row.tradeId === trade._id);
+  assert.equal(oldGrants.length, 2);
+  let readOffset = f.calls.length;
+  assert.equal(await f.service.readPrivate(trade._id, 'trade-contact'), 'verified-contact:applicant');
+  assert.equal(f.calls.length - readOffset, 6);
+  // Synthetic bilateral cancellation evidence only. No production reopen/cancel endpoint is exercised.
+  const confirmations = { publisher: true, selectedApplicant: true, reviewedNewRevision: true, newPrivateAddress: '新合成地址' };
+  assert.ok(confirmations.publisher && confirmations.selectedApplicant && confirmations.reviewedNewRevision && demand.status === 'selected');
+  const revisionId = 'synthetic-revision-2';
+  const roundId = 'synthetic-round-2';
+  const startAt = oldRevision.startAt + 86400000;
+  const dueAt = oldRevision.dueAt + 86400000;
+  const newPrivateSnapshot = (address) => ({ _id: revisionId, revisionId, accountId: owner,
+    detailAddress: address ?? null, version: 1 });
+  assert.equal(newPrivateSnapshot(undefined).detailAddress, null);
+  assert.ok(startAt > oldRound.openedAt);
+  const reopenOffset = f.calls.length;
+  await f.writeFixtures(async (tx) => {
+    const update = async (name, id, patch) => assert.equal((await tx.collection(name).doc(id).update(patch)).updated, 1);
+    const add = async (name, row) => assert.equal(requireSingleDocumentAddReceipt(await tx.collection(name).add(row), 'transaction').documentId, row._id);
+    await update('sp08_selection_trades', trade._id, { state: 'cancelled' });
+    await update(repair.collections.rounds, oldRound._id, { state: 'cancelled', version: oldRound.version + 1 });
+    for (const grant of oldGrants) await update(grants, grant._id, { state: 'revoked' });
+    await add(repair.collections.revisions, { ...oldRevision, _id: revisionId, revision: 2, timeVersion: 2, startAt, dueAt });
+    await add(privateCollection, newPrivateSnapshot(confirmations.newPrivateAddress));
+    await add(repair.collections.rounds, { _id: roundId, demandId: demand._id, revisionId, roundNo: 2, state: 'open', version: 1 });
+    await update(demands, demand._id, { status: 'open', version: 3, round: 2, timeVersion: 2, activeRevisionId: revisionId,
+      currentRoundId: roundId, serviceStartsAtEpochMs: startAt, serviceExpiresAtEpochMs: dueAt, applicationIds: [],
+      firstPublishedAt: oldRound.openedAt, listedAt: oldRound.openedAt + 1 });
+  });
+  assert.equal(f.calls.length - reopenOffset, 10);
+  assert.deepEqual(f.read(privateCollection, oldRevision._id), oldPrivate);
+  assert.equal(f.read(privateCollection, revisionId).detailAddress, '新合成地址');
+  assert.ok(startAt > oldRevision.startAt && dueAt > startAt);
+  assert.deepEqual(f.read('sp08_selection_receipts', receipt._id), receipt);
+  readOffset = f.calls.length;
+  assert.equal(await f.service.readPrivate(trade._id, 'trade-contact'), null);
+  assert.equal(f.calls.length - readOffset, 5);
+  const apply = { protocolVersion: 1, requestId: 'round2-apply', operationKey: 'round2-apply', objectId: demand._id,
+    operation: 'repair.apply', expectedVersion: 3, payload: { acceptedTimeVersion: 2 } };
+  const applyOffset = f.calls.length;
+  const submitted = await f.isolatedWrite(apply, { ...invocation, openId: 'provider' });
+  assert.equal(submitted.status, 'succeeded', `${JSON.stringify(submitted)} ${f.isolatedWriteError()}`);
+  assert.equal(f.calls.length - applyOffset, 15);
+  const stale = { ...first, requestId: 'stale', operationKey: 'stale', expectedVersion: 3,
+    payload: { ...first.payload, acceptedTimeVersion: 2 } };
+  assert.deepEqual(await f.isolatedSelection(stale), { kind: 'stale-or-invalid' });
+  const next = { ...stale, requestId: 'round2-select', operationKey: 'round2-select',
+    payload: { applicationId: submitted.result.resultId, acceptedTimeVersion: 2 } };
+  const selectOffset = f.calls.length;
+  const selected2 = await f.isolatedSelection(next);
+  assert.equal(selected2.kind, 'selected');
+  assert.equal(f.calls.length - selectOffset, 32);
+  assert.notEqual(selected2.transactionId, selected.transactionId);
+  assert.equal(f.read('sp08_selection_trades', selected2.transactionId).roundId, roundId);
+  assert.equal(f.read('sp08_selection_trades', trade._id).state, 'cancelled');
+  assert.deepEqual(await f.service.query(first), { ...selected, kind: 'replayed' });
+  assert.deepEqual(await f.service.query(next), { ...selected2, kind: 'replayed' });
+  readOffset = f.calls.length;
+  assert.equal(await f.service.readPrivate(selected2.transactionId, 'trade-contact'), 'verified-contact:applicant');
+  assert.equal(f.calls.length - readOffset, 6);
+  readOffset = f.calls.length;
+  assert.equal(await f.service.readPrivate(trade._id, 'trade-contact'), null);
+  assert.equal(f.calls.length - readOffset, 5);
+  assert.equal(f.all('sp08_selection_trades').length, 2);
+  for (const grant of oldGrants) assert.equal(f.read(grants, grant._id).state, 'revoked');
+  const inserted = f.calls.filter(({ action }) => action === 'database.insertDocument');
+  const byCollection = Object.fromEntries([...new Set(inserted.map(({ name }) => name))]
+    .map((name) => [name, inserted.filter((call) => call.name === name).length]));
+  assert.deepEqual(byCollection, { [demands]: 1, [repair.collections.revisions]: 2, [repair.collections.rounds]: 2,
+    [privateCollection]: 2, sp08_fr00_26_idempotency_candidate: 4, [applications]: 3,
+    sp08_fr00_26_application_private_candidate: 3, sp08_selection_trades: 2, sp08_selection_receipts: 2,
+    [grants]: 4, [outbox]: 5 });
+  assert.equal(inserted.length, 30);
+  const allowedCollections = new Set([demands, applications, repair.collections.revisions, repair.collections.rounds,
+    privateCollection, 'sp08_fr00_26_application_private_candidate', 'sp08_fr00_26_idempotency_candidate',
+    'sp08_selection_trades', 'sp08_selection_receipts', grants, outbox]);
+  const receipts = inserted.map(({ name, params }) => {
+    const [row] = params.data.map((value) => EJSON.parse(value));
+    return { runId: 'synthetic-run', collection: name, id: row._id, confirmed: f.read(name, row._id)?._id === row._id };
+  });
+  const plan = require('../tools/fr00-59-cleanup-plan.cjs').planSyntheticCleanup({ runId: 'synthetic-run', terminal: 'confirmed',
+    baseline, allowedCollections, receipts, maxDocuments: 30,
+    verifyCurrent: (_key, receipt) => f.read(receipt.collection, receipt.id)?._id === receipt.id ? 'owned' : 'unknown' });
+  assert.equal(plan.frozen, false);
+  assert.equal(plan.eligible.length, 30);
+  assert.equal(new Set(plan.eligible).size, 30);
 });
 
 test('FR00-22 verifies both TX02 submit orders against withdrawal and simulated rebind', async (context) => {
@@ -754,7 +1011,7 @@ test('FR00-25 rejects unverified invocation facts before database access at both
   assert.deepEqual(await f.entrypoints.query(command, invocation), { status: 'unknown', requestId: command.requestId });
 });
 
-async function persistLocalJourney(f, kind) {
+async function persistLocalJourney(f, kind, options = {}) {
   const objectId = `${kind}-journey-demand`;
   const dates = { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' };
   const publish = { protocolVersion: 1, requestId: 'publish', objectId, operation: `${kind}.publish`, operationKey: 'publish',
@@ -762,6 +1019,7 @@ async function persistLocalJourney(f, kind) {
   if (kind === 'repair') Object.assign(publish.payload, { business: 'repair', repairCategory: '家电', imageAssetIds: [] });
   else Object.assign(publish.payload, { taskType: '取送物品', serviceFeeYuan: '12.30', attachmentAssetIds: [],
     pickupAddress: '测试取件处', deliveryAddress: '测试送达处' });
+  if (kind === 'repair' && options.privateAddress) publish.payload.privateDetailAddress = options.privateAddress;
   const parsed = kind === 'repair' ? parseRepairRequestPublicationCommand(publish) : parseErrandRequestPublicationCommand(publish);
   assert.equal(parsed.ok, true, parsed.reason);
   const publication = parsed.value;

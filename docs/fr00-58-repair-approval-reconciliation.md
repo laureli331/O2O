@@ -1,5 +1,7 @@
 # FR00-58 维修 PG 审批单重核
 
+本单为历史预算预留。75 条文档按六次成交估算，未扣除双顺序同轮败方，不能作为正常清理数。当前按 [FR00-59](fr00-59-isolated-repair-acceptance.md) 重核，继续禁止启动。
+
 本单仅供审阅，**禁止启动**。目标隔离 PG `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，AppID `wx2414399d423dfb65`。OPPO B 挂起，A3-03 保持 HOLD，12/31 是维修修复检查点。未批准云写、部署、业务调用或外发。[FR00-51](fr00-51-repair-approval-sheet.md) 的九集合与 [FR00-53](fr00-53-trusted-host-and-budget-preflight.md) 的 384 次模型是版本接线前的历史方案，不能作为本轮授权。
 
 ## 只读观察与缺口
