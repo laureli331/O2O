@@ -19,6 +19,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts';
     export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
     export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
+    export * from './apps/cloud-functions/src/entrypoints/verified-invocation-identity.ts';
     export * from './packages/shared/src/application/request-write-service.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
@@ -43,7 +44,7 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairVersionPorts, readCloudBasePublicRepairDetail,
   createCloudBaseRequestWritePorts, createLocalRequestWriteEntrypoint, persistNewRequestCommand,
   createCloudBaseRequestSelectionSubmit, createLocalCloudBaseSelectionRecords, createLocalSelectionEffects,
-  readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt } = loaded.exports;
+  readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt, readVerifiedInvocationIdentity } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const environmentId = 'offline-fr00-25-only';
@@ -63,7 +64,7 @@ function latch() {
   return { waiting, release };
 }
 
-function fixture(context, demandKind) {
+function fixture(context, demandKind, settings = {}) {
   assert.equal(sdk.version, '3.18.7');
   const originalRequest = requester.request;
   context.after(() => { requester.request = originalRequest; });
@@ -207,7 +208,7 @@ function fixture(context, demandKind) {
     readAccountQualificationForWrite: (tx, accountId) => accountAccess.readQualification(tx, accountId, true),
     ...accountAccess.writeControl,
   };
-  const repairPorts = { collections: repair.collections, resolvePublicationFacts: repair.resolvePublicationFacts };
+  const repairPorts = { collections: repair.collections, resolvePublicationFacts: settings.resolvePublicationFacts ?? repair.resolvePublicationFacts };
   const writeEntrypoint = createCloudBaseLocalRequestWriteEntrypoint(database, writeCollections, time, sha, writeHost, repairPorts);
   const guards = require('../tools/fr00-59-isolation-guards.cjs');
   const isolatedStorage = guards.isolatedWritePorts(createCloudBaseRequestWritePorts(database, writeCollections, time, sha, repairPorts));
@@ -525,6 +526,101 @@ test('FR00-59 bounds modeled SDK paths against actual candidate traces', async (
   const selected = await count(() => f.isolatedSelection(winner), model.select);
   assert.equal(selected.kind, 'selected');
   assert.equal((await count(() => f.service.query(winner), model.selectQuery)).kind, 'replayed');
+});
+
+test('FR00-60 rejects invalid source and cross-environment requests on a reused local instance', async (t) => {
+  const f = fixture(t, 'repair');
+  const offset = f.calls.length;
+  const hostile = new Proxy({}, { getOwnPropertyDescriptor() { throw Error('synthetic'); } });
+  for (const context of [null, {}, { ...invocation, source: 'management' }, { ...invocation, environmentId: 'other-env' },
+    { ...invocation, appId: 'other-app' }, { ...invocation, openId: ' bad ' }, Object.create(invocation), hostile]) {
+    assert.deepEqual(await f.entrypoints.submit(command, context), { status: 'rejected', code: 'unverified-invocation' });
+    assert.deepEqual(await f.entrypoints.query(command, context), { status: 'rejected', code: 'unverified-invocation' });
+  }
+  assert.equal(f.calls.length, offset);
+  assert.equal((await f.entrypoints.query(command, invocation)).status, 'unknown');
+  assert.deepEqual(await f.entrypoints.query(command, { ...invocation, openId: 'visitor' }),
+    { status: 'rejected', requestId: command.requestId, code: 'forbidden' });
+  assert.deepEqual(await f.entrypoints.query(command, null), { status: 'rejected', code: 'unverified-invocation' });
+  assert.equal((await f.entrypoints.query(command, invocation)).status, 'unknown');
+  assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+});
+
+test('FR00-60 characterizes mutable getter risk and a proposed single-read snapshot', () => {
+  const mutableFacts = () => {
+    let reads = 0;
+    return { facts: { ...invocation, get openId() { return ++reads === 1 ? 'synthetic-first' : 'synthetic-second'; } },
+      reads: () => reads };
+  };
+  const current = mutableFacts();
+  assert.equal(readVerifiedInvocationIdentity(current.facts, appId, environmentId).openId, 'synthetic-second');
+  assert.equal(current.reads(), 2);
+  // Proposed fix only, not the production validator. Snapshot before validating.
+  const proposed = mutableFacts();
+  const { source, appId: incomingAppId, environmentId: incomingEnvironmentId, openId } = proposed.facts;
+  const snapshot = { source, appId: incomingAppId, environmentId: incomingEnvironmentId, openId };
+  assert.equal(readVerifiedInvocationIdentity(snapshot, appId, environmentId).openId, 'synthetic-first');
+  assert.equal(proposed.reads(), 1);
+});
+
+test('FR00-60 rejects unreviewed or mismatched exact content and subject before business inserts', async (t) => {
+  let review = 'approved';
+  const resolvePublicationFacts = async (tx, accountId, plan) => {
+    const p = plan.command.payload;
+    if (review === 'missing') return undefined;
+    if (review !== 'approved' || accountId !== owner || p.title !== '社区服务' || p.description !== '请帮忙处理'
+      || p.community !== '幸福社区' || p.repairCategory !== '家电' || p.landmark !== '东门'
+      || p.startDateTime !== '2026-12-21T16:00' || p.endDateTime !== '2026-12-22T12:00'
+      || JSON.stringify(p.imageAssetIds) !== JSON.stringify(['asset-a'])) return null;
+    return repair.resolvePublicationFacts(tx, accountId, plan);
+  };
+  const f = fixture(t, 'repair', { resolvePublicationFacts });
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const pub = { protocolVersion: 1, requestId: 'review', operationKey: 'review', objectId: 'review-60', operation: 'repair.publish',
+    payload: { title: '社区服务', description: '请帮忙处理', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      landmark: '东门', imageAssetIds: ['asset-a'], startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const assertRejectedTrace = (offset) => {
+    assert.deepEqual(f.calls.slice(offset).map(({ action }) => action), [
+      'database.startTransaction', 'database.getDocument', 'database.getDocument', 'database.getDocument',
+      'database.getDocument', 'database.modifyDocument', 'database.getDocument', 'database.abortTransaction',
+    ]);
+  };
+  for (const change of [{ title: '其他标题' }, { description: '其他说明' }, { landmark: '西门' }, { community: '其他社区' },
+    { repairCategory: '其他分类' }, { imageAssetIds: ['other-asset'] }]) {
+    const offset = f.calls.length;
+    assert.equal((await f.writeEntrypoint({ ...pub, payload: { ...pub.payload, ...change } }, invocation)).status, 'rejected');
+    assertRejectedTrace(offset);
+    assert.equal(f.calls.slice(offset).some(({ action }) => action === 'database.insertDocument'), false);
+  }
+  review = 'pending';
+  let offset = f.calls.length;
+  assert.equal((await f.writeEntrypoint(pub, invocation)).status, 'rejected');
+  assertRejectedTrace(offset);
+  review = 'missing';
+  offset = f.calls.length;
+  assert.equal((await f.writeEntrypoint(pub, invocation)).status, 'rejected');
+  assertRejectedTrace(offset);
+  review = 'approved';
+  f.qualify('applicant');
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  offset = f.calls.length;
+  assert.equal((await f.writeEntrypoint(pub, { ...invocation, openId: 'provider' })).status, 'rejected');
+  assertRejectedTrace(offset);
+  assert.equal((await f.writeEntrypoint(pub, invocation)).status, 'succeeded');
+});
+
+test('FR00-60 private access requires the current participant and active matching grant', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const selected = await f.isolatedSelection(winner);
+  assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), 'verified-contact:applicant');
+  f.setContext({ APPID: appId, OPENID: 'visitor' });
+  assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), null);
+  f.setContext({ APPID: appId, OPENID: 'provider' });
+  assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), 'verified-contact:owner');
+  const [grant] = f.all(grants).filter((row) => row.viewerId === 'applicant');
+  f.seed(grants, grant._id, { ...grant, state: 'revoked' });
+  assert.equal(await f.service.readPrivate(selected.transactionId, 'trade-contact'), null);
 });
 
 test('FR00-59 synthetic confirmed cancellation opens a new round without reviving old permissions', async (t) => {
