@@ -500,6 +500,10 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 工单后续（用户转述）承认关联查询因缺授权凭证未实际发出；目标关联仍未核实。官方资料已纠正 `auth.users.id` 是 UUID/JWT sub，不是 OpenID；分页快照差分不做 B 归属，B UUID 未知，不能以昵称/OpenID替代。只有已知且获授权 UUID 才考虑官方单人只读查询；FR00-41 阶段一仍待审批前门。不关闭自动注册、不运行 SQL/云调用、不改 SDK。详见 FR00-36 工单后续记录。
 
+#### FR00-44 关联与留存范围
+
+用户转述客服确认目标小程序关联。历史目录快照不能识别 B，本轮没有可精查的 B UUID。候选仅 B 最多 1 次、A 0 次，可能新增 0–1 条 `auth.users` 记录或更新登录状态。无法唯一归属时须先批准留存，仍须核实短时入口隔离、确切部署对象与预算。本条仅确认拟议范围，不授权部署或调用，A3-03 保持 HOLD。详见 [支持记录](fr00-36-cloudbase-support-response.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
