@@ -20,7 +20,7 @@ const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirnam
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
-const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand, readVerifiedInvocationIdentity } = loaded.exports;
+const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand, readVerifiedInvocationIdentity, parseRepairRequestPublicationCommand } = loaded.exports;
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
@@ -150,6 +150,17 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const publicErrand = committed.get(`candidate_demands/${commands[1].objectId}`);
   assert.equal(publicRepair.kind, 'repair');
   assert.deepEqual(publicRepair.applicationIds, []);
+  // FR00-54 characterizes the incomplete candidate, pending an approved content mapping.
+  const parsedRepair = parseRepairRequestPublicationCommand(commands[0]);
+  assert.equal(parsedRepair.ok, true);
+  for (const field of ['title', 'description', 'community', 'repairCategory']) {
+    assert.ok(Object.hasOwn(commands[0].payload, field));
+    assert.equal(parsedRepair.value.command.payload[field], commands[0].payload[field]);
+    assert.equal(Object.hasOwn(publicRepair, field), false, field);
+    assert.equal(Object.hasOwn(committed.get(`candidate_demand_private/${commands[0].objectId}`), field), false, field);
+  }
+  assert.equal(Object.hasOwn(publicRepair, 'imageAssetIds'), false);
+  assert.deepEqual(committed.get(`candidate_demand_private/${commands[0].objectId}`).imageAssetIds, []);
   assert.equal(publicErrand.kind, 'errand');
   assert.equal(typeof publicErrand.serviceFeeFen, 'number');
   assert.doesNotMatch(JSON.stringify([result, errand, publicRepair, publicErrand]), /pickupCode|deliveryAddress|recipientPhone|privateDetailAddress/);
