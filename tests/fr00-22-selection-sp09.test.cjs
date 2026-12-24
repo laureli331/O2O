@@ -232,6 +232,7 @@ test('FR00-57 recovers original repair writes and rejects invalid linked version
   const offset = f.calls.length;
   const replay = await f.writeQuery({ ...publish, requestId: 'new-request' }, invocation);
   assert.deepEqual(replay, { kind: 'replayed', result: { kind: 'publication', resultId: publish.objectId } });
+  assert.equal(f.calls.length - offset, 4);
   assert.deepEqual(await f.writeQuery({ ...publish, payload: { ...publish.payload, privateDetailAddress: '其他地址' } }, invocation), { kind: 'payload-mismatch' });
   assert.deepEqual(await f.writeQuery(publish, { ...invocation, openId: 'provider' }), { kind: 'unknown' });
   assert.deepEqual(await f.writeQuery(publish, { ...invocation, environmentId: 'wrong' }), { kind: 'forbidden' });
@@ -239,7 +240,9 @@ test('FR00-57 recovers original repair writes and rejects invalid linked version
   const demand = f.read(demands, publish.objectId);
   const revision = f.read(repair.collections.revisions, demand.activeRevisionId);
   const round = f.read(repair.collections.rounds, demand.currentRoundId);
+  const detailOffset = f.calls.length;
   const detail = await f.detail(publish.objectId);
+  assert.equal(f.calls.length - detailOffset, 5);
   assert.equal(detail.title, publish.payload.title);
   assert.equal(detail.categoryId, 'category-1');
   assert.doesNotMatch(JSON.stringify(detail), /合成私密地址|ownerAccountId|applicationIds/);
@@ -317,6 +320,61 @@ test('FR00-57 publication rejects untrusted references and rolls back every cand
     assert.deepEqual(f.businessState(), baseline);
     assert.deepEqual(await f.writeQuery(publish, invocation), { kind: 'unknown' });
   }
+});
+
+test('FR00-58 measures repair selection by distinct active roster size', async (t) => {
+  const model = require('../tools/fr00-58-repair-budget.cjs');
+  // Each size is measured against a fresh selection state.
+  for (const size of [1, 2, 3]) {
+    await t.test(`roster ${size}`, async (sub) => {
+    const g = fixture(sub, 'repair');
+    const [command] = await persistLocalJourney(g, 'repair');
+    const d = g.read(demands, command.objectId);
+    const a = g.read(applications, command.payload.applicationId);
+    const roster = [a._id, ...['second', 'third'].slice(0, size - 1)];
+    for (const id of roster.slice(1)) g.seed(applications, id, { ...a, _id: id, applicantAccountId: id });
+    g.seed(demands, d._id, { ...d, applicationIds: roster });
+    const offset = g.calls.length;
+    assert.equal((await g.service.submit(command)).kind, 'selected');
+    assert.equal(g.calls.length - offset, model.selectionCalls(size));
+    const queryOffset = g.calls.length;
+    assert.equal((await g.service.query(command)).kind, 'replayed');
+    assert.equal(g.calls.length - queryOffset, 5);
+    });
+  }
+});
+
+test('FR00-58 separates rejected, rolled-back and unknown selection requests', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const before = f.businessState();
+  const trace = async (action) => {
+    const offset = f.calls.length;
+    await action();
+    return f.calls.slice(offset).reduce((counts, { action }) => ({ ...counts, [action]: (counts[action] ?? 0) + 1 }), {});
+  };
+  const wrongSource = await trace(async () => assert.equal((await f.entrypoints.submit(winner,
+    { ...invocation, source: 'unverified' })).status, 'rejected'));
+  assert.deepEqual(wrongSource, {});
+  const wrongOwner = await trace(async () => assert.equal((await f.entrypoints.submit(winner,
+    { ...invocation, openId: 'visitor' })).code, 'forbidden'));
+  assert.deepEqual(wrongOwner, { 'database.startTransaction': 1, 'database.getDocument': 2, 'database.commitTransaction': 1 });
+  f.failUpdate(repair.collections.rounds, 0);
+  const rolledBack = await trace(async () => assert.equal((await f.entrypoints.submit(winner, invocation)).code, 'write-conflict'));
+  assert.deepEqual(rolledBack, { 'database.startTransaction': 1, 'database.getDocument': 17,
+    'database.modifyDocument': 3, 'database.abortTransaction': 1 });
+  assert.equal(rolledBack['database.abortTransaction'], 1);
+  assert.equal(rolledBack['database.commitTransaction'], undefined);
+  assert.equal(rolledBack['database.modifyDocument'], 3);
+  assert.deepEqual(f.businessState(), before);
+  f.failUpdate(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const unknown = await trace(async () => assert.equal((await f.entrypoints.submit(winner, invocation)).status, 'unknown'));
+  assert.equal(Object.values(unknown).reduce((sum, n) => sum + n, 0), 33);
+  assert.equal(unknown['database.commitTransaction'], 1);
+  assert.equal(unknown['database.abortTransaction'], undefined);
+  const recovery = await trace(async () => assert.equal((await f.entrypoints.query(winner, invocation)).status, 'succeeded'));
+  assert.deepEqual(recovery, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
 });
 
 test('FR00-22 verifies both TX02 submit orders against withdrawal and simulated rebind', async (context) => {
