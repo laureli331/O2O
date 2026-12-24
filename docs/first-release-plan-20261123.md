@@ -512,6 +512,16 @@ E:\O2O-sp08-a3-03-tls-prep 中三项离线测试共 18/18 通过（prepare-run-p
 
 目标套餐页显示消耗 2.87 万点 / 4 万点，按舍入值估计剩余约 1.13 万点；按量付费未勾选。此项仅证明套餐设置，不能保证其他资源现金 ¥0。用户管理显示 3 行、仅 1 行昵称非空，无法识别 B。入口隔离仍未证实，两门未同时通过，未部署、调用或清理。A3-03 保持 HOLD，2026-12-31 维修检查点不变。详见 [FR00-41 两阶段建议](fr00-41-two-stage-source-gates.md)。
 
+#### FR00-48 维修链路本地综合回归
+
+复用真实本地写入、选人及独立查回入口和 CloudBase SDK 请求形状桩，使用合成账号与事务快照。维修发布后由两位不同合成申请人申请，核对需求和申请关联。选人覆盖两种提交顺序，仅形成一笔成交和一条回执。专用维修综合用例模拟提交成功但响应丢失，返回 unknown 后用原操作键和载荷查回成功，异载荷拒绝、未成交方查回未知，查回不写数据。
+
+Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同时包含跑腿和其他候选回归，上述维修结论来自 `fr00-22-selection-sp09` 的 repair 分支及 FR00-48 专用用例。SDK 桩不能证明真实 PG 并发隔离、云端权限或真机端到端成功。OPPO 验证继续挂起，A3-03 保持 HOLD，2026-12-31 维修检查点不变。本轮无云调用、写入、部署或外发。
+
+```powershell
+& 'E:\\O2O\\.codex-validation-node20.19.3\\node-v20.19.3-win-x64\\node.exe' --test tests/fr00-26-request-writes.test.cjs tests/fr00-22-selection-sp09.test.cjs tests/fr00-25-release-candidate.test.cjs tests/sp08-selection-acceptance-probe.test.cjs tests/sp08-selection-acceptance-cloud-entry.test.cjs
+```
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

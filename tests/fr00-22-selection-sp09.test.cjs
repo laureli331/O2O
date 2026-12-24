@@ -652,6 +652,43 @@ test('FR00-25 exercises both publication-to-selection journeys in both commit or
   }
 });
 
+test('FR00-48 repair journey selects once and recovers the original after a lost commit response', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner, loser] = await persistLocalJourney(f, 'repair');
+  assert.equal(f.read(demands, winner.objectId).kind, 'repair');
+  assert.equal(f.read(demands, winner.objectId).applicationIds.length, 2);
+  const staged = latch();
+  const resume = latch();
+  f.pauseBeforeFacts(async () => {
+    f.pauseBeforeFacts(undefined);
+    staged.release();
+    await resume.waiting;
+  });
+  const pending = f.entrypoints.submit(loser, invocation);
+  await Promise.race([staged.waiting, pending.then(() => assert.fail('selection did not pause'))]);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const offset = f.calls.length;
+  let uncertain;
+  try { uncertain = await f.entrypoints.submit(winner, invocation); } finally { resume.release(); }
+  assert.deepEqual(uncertain, { status: 'unknown', requestId: winner.requestId });
+  const lost = await pending;
+  assert.equal(lost.status, 'failed');
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal(f.all('sp08_selection_receipts').length, 1);
+  assert.equal(f.calls.slice(offset).filter(({ action }) => action === 'database.commitTransaction').length, 1);
+  const beforeQuery = f.businessState();
+  const queryOffset = f.calls.length;
+  const recovered = await f.entrypoints.query(winner, invocation);
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(f.read('sp08_selection_trades', recovered.transactionId).applicationId, winner.payload.applicationId);
+  assert.deepEqual(await f.entrypoints.query({ ...winner, payload: loser.payload }, invocation),
+    { status: 'rejected', requestId: winner.requestId, code: 'payload-mismatch' });
+  assert.deepEqual(await f.entrypoints.query(loser, invocation), { status: 'unknown', requestId: loser.requestId });
+  assert.equal(f.calls.slice(queryOffset).some(({ action }) =>
+    ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  assert.deepEqual(f.businessState(), beforeQuery);
+});
+
 test('FR00-25 distinguishes rollback and unknown commit and recovers only the authorized original', async (context) => {
   for (const kind of ['repair', 'errand']) {
     await context.test(kind, async (t) => {
