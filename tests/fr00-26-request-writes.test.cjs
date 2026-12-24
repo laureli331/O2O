@@ -124,6 +124,19 @@ test('shared persistence creates selection fields, replays normalized key, rejec
     if (altered.payload.title) altered.payload.title += '变更'; else altered.payload.explanation = 'changed';
     await assert.rejects(run(altered), /IDEMPOTENCY_CONFLICT/);
     assert.deepEqual(state, before);
+    if (command.operation === 'repair.publish') {
+      const another = { ...command, objectId: 'd-other', payload: { ...command.payload, privateDetailAddress: '合成地址甲' } };
+      const created = await run(another);
+      assert.equal(created.kind, 'handled');
+      assert.equal(created.result.resultId, 'd-other');
+      const saved = new Map(state);
+      for (const change of [{ repairCategory: '另一分类' }, { privateDetailAddress: '合成地址乙' }]) {
+        await assert.rejects(run({ ...another, payload: { ...another.payload, ...change } }), /IDEMPOTENCY_CONFLICT/);
+      }
+      assert.deepEqual((await run({ ...another, requestId: 'new-request' })).result, created.result);
+      assert.deepEqual(state, saved);
+      assert.equal(state.get('demandPrivate/d-other').detailAddress, '合成地址甲');
+    }
   }
 });
 

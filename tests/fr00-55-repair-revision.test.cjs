@@ -30,7 +30,7 @@ function fixture() {
     if (!parsed.ok || !identity.verified || identity.accountId !== 'publisher') throw Error('forbidden');
     const plan = parsed.value;
     const { objectId, operation, operationKey } = plan.command;
-    const claim = createIdempotencyDocumentId({ trustedScope: identity.accountId, operation, operationKey }, hash);
+    const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([identity.accountId, objectId]), operation, operationKey }, hash);
     if (!claim.ok) throw Error('invalid-key');
     const digest = hash(JSON.stringify([objectId, plan.publicText, plan.command.payload.repairCategory,
       plan.imageAssetIds, plan.privateDetailAddress ?? null, plan.serviceTime]));
@@ -109,7 +109,7 @@ test('FR00-55 rejects untrusted references and rolls back each failed write', ()
     assert.throws(() => f.publish({ ...command, payload: { ...command.payload, ...payload } }), /unverified-reference/);
     assert.equal(f.snapshot().size, 0);
   }
-  const claim = createIdempotencyDocumentId({ trustedScope: 'publisher', operation: 'repair.publish', operationKey: 'k1' }, hash);
+  const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify(['publisher', 'd1']), operation: 'repair.publish', operationKey: 'k1' }, hash);
   for (const key of ['demand/d1', 'revision/rev-' + hash(JSON.stringify(['d1', 1])),
     'private/rev-' + hash(JSON.stringify(['d1', 1])), 'round/d1', 'receipt/' + claim.documentId]) {
     const f = fixture();
