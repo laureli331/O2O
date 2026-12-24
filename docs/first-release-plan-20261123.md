@@ -522,6 +522,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 & 'E:\\O2O\\.codex-validation-node20.19.3\\node-v20.19.3-win-x64\\node.exe' --test tests/fr00-26-request-writes.test.cjs tests/fr00-22-selection-sp09.test.cjs tests/fr00-25-release-candidate.test.cjs tests/sp08-selection-acceptance-probe.test.cjs tests/sp08-selection-acceptance-cloud-entry.test.cjs
 ```
 
+#### FR00-49 维修链路 12/31 检查清单
+
+已整理仓库映射、正式环境只读管理面观察与隔离环境历史证据。正式环境当前清单未见 TX02 集合或入口，实时 ACL 和可信运行链路未核实。目标 PG 唯一性、事务竞争、权限、真机发布至原键查回仍待验。OPPO 验证挂起，A3-03 保持 HOLD，12/31 仍为维修修复检查点。详见 [FR00-49 检查清单](fr00-49-repair-checkpoint.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
