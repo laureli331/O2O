@@ -180,13 +180,17 @@ function fixture(context, demandKind, settings = {}) {
     recovery: { runReadOnly: runAtomic },
   };
   const service = createLocalSp09RequestSelection(database, { ...options, getWXContext: () => currentContext });
-  const entrypoints = createLocalRequestSelectionEntrypoints(database, {
+  const entrypointOptions = {
     ...options, expectedEnvironmentId: environmentId,
     readVerifiedInvocation(runtime) {
       if (runtime === 'unavailable') throw new Error('synthetic verifier error');
       return runtime;
     },
-  });
+  };
+  const entrypoints = settings.selectionBinder
+    ? { submit: settings.selectionBinder('submit', database, entrypointOptions),
+      query: settings.selectionBinder('query', database, entrypointOptions) }
+    : createLocalRequestSelectionEntrypoints(database, entrypointOptions);
   const cleanup = { accountId: owner, operationId: 'test-withdrawal', kind: 'withdraw-identity-consent',
     identityVersion: 1, credentialDigest: 'synthetic' };
   const withdrawal = createCloudBaseIdentityWithdrawal(database, tables, {
@@ -209,7 +213,8 @@ function fixture(context, demandKind, settings = {}) {
     ...accountAccess.writeControl,
   };
   const repairPorts = { collections: repair.collections, resolvePublicationFacts: settings.resolvePublicationFacts ?? repair.resolvePublicationFacts };
-  const writeEntrypoint = createCloudBaseLocalRequestWriteEntrypoint(database, writeCollections, time, sha, writeHost, repairPorts);
+  const writeEntrypoint = (settings.writeBinder ?? createCloudBaseLocalRequestWriteEntrypoint)(
+    database, writeCollections, time, sha, writeHost, repairPorts);
   const guards = require('../tools/fr00-59-isolation-guards.cjs');
   const isolatedStorage = guards.isolatedWritePorts(createCloudBaseRequestWritePorts(database, writeCollections, time, sha, repairPorts));
   let isolatedWriteError;
@@ -228,7 +233,7 @@ function fixture(context, demandKind, settings = {}) {
     readPublisherQualification: (tx, id) => accountAccess.readQualification(tx, id, true),
   }, async (tx, id) => (await readCloudBaseTransactionDocument(tx, demands, id, { _id: true, applicationIds: true }))?.applicationIds));
   const isolatedSelection = isolatedSelectionAs('publisher');
-  const writeQuery = createCloudBaseLocalRequestWriteQuery({ expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
+  const writeQuery = (settings.queryBinder ?? createCloudBaseLocalRequestWriteQuery)({ expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
     readVerifiedInvocation: (runtime) => runtime, runReadOnly: runAtomic,
     findBindingsForRead: (view, principal) => accountAccess.readBinding(view, principal, true),
     idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
@@ -605,6 +610,117 @@ test('FR00-61 keeps consecutive callers separate for writes, original-key querie
   assert.equal(await f.service.readPrivate(result.transactionId, 'trade-contact'), 'verified-contact:applicant');
   f.setContext({ APPID: appId, OPENID: 'visitor' });
   assert.equal(await f.service.readPrivate(result.transactionId, 'trade-contact'), null);
+});
+
+test('FR00-62 bundled write and independent query enforce repair evidence and account scope', async (t) => {
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    mkdtempSync(join(tmpdir(), 'o2o-fr00-62-')));
+  const writeBinder = require(join(output, 'fr00Tx02Write29', 'index.js')).bindLocalRuntime;
+  const queryBinder = require(join(output, 'fr00Tx02WriteQuery62', 'index.js')).bindLocalRuntime;
+  const selectionBinders = {
+    submit: require(join(output, 'fr00Tx02Submit25', 'index.js')).bindLocalRuntime,
+    query: require(join(output, 'fr00Tx02Query25', 'index.js')).bindLocalRuntime,
+  };
+  let configured;
+  let missingRepair;
+  let reviewState = 'approved';
+  const publishedAppId = 'wx2414399d423dfb65';
+  const publishedEnv = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+  const context = { source: 'wechat-mini-program', appId: publishedAppId, environmentId: publishedEnv, openId: 'publisher' };
+  const f = fixture(t, 'repair', {
+    writeBinder(...args) {
+      configured = writeBinder(...args);
+      missingRepair = writeBinder(...args.slice(0, 5));
+      assert.throws(() => writeBinder(...args.slice(0, 5), { collections: repair.collections, resolvePublicationFacts: undefined }),
+        /REQUEST_WRITE_INVALID_REPAIR_CONFIGURATION/);
+      return (...input) => (useRepair ? configured : missingRepair)(...input);
+    },
+    queryBinder,
+    selectionBinder: (mode, database, options) => selectionBinders[mode](database, options),
+    async resolvePublicationFacts(tx, accountId, plan) {
+      if (accountId !== owner || plan.publicText.title !== '社区服务' || plan.publicText.description !== '请帮忙处理'
+        || plan.imageAssetIds.join(',') !== 'asset-a' || reviewState === 'missing') return null;
+      const facts = await repair.resolvePublicationFacts(tx, accountId, plan);
+      return facts && { ...facts, reviewState };
+    },
+  });
+  let useRepair = false;
+  for (const [openId, accountId] of [['publisher', owner], ['visitor', 'other']]) {
+    f.seed(tables.bindings, sp09BindingDocumentId({ appId: publishedAppId, openId }),
+      { appId: publishedAppId, openId, active: true, accountId });
+  }
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const publish = { protocolVersion: 1, requestId: 'bundle-publish', operationKey: 'bundle-publish',
+    objectId: 'bundle-repair', operation: 'repair.publish', payload: {
+      title: '社区服务', description: '请帮忙处理', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      imageAssetIds: ['asset-a'], privateDetailAddress: '合成地址',
+      startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00',
+    } };
+  const initial = f.businessState();
+  assert.equal((await f.writeEntrypoint(publish, context)).status, 'rejected');
+  assert.deepEqual(f.businessState(), initial);
+  useRepair = true;
+  for (const [payload, caller] of [
+    [{ title: '未审核' }, context], [{ description: '未审核说明' }, context], [{ imageAssetIds: ['unverified'] }, context],
+    [{}, { ...context, openId: 'visitor' }],
+  ]) {
+    assert.equal((await f.writeEntrypoint({ ...publish, payload: { ...publish.payload, ...payload } }, caller)).status, 'rejected');
+    assert.deepEqual(f.businessState(), initial);
+  }
+  for (const state of ['missing', 'pending']) {
+    reviewState = state;
+    assert.equal((await f.writeEntrypoint(publish, context)).status, 'rejected');
+    assert.deepEqual(f.businessState(), initial);
+  }
+  reviewState = 'approved';
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await f.writeEntrypoint(publish, context), { status: 'unknown' });
+  const offset = f.calls.length;
+  const recovered = await f.writeQuery({ ...publish, requestId: 'different-request' }, context);
+  assert.equal(f.calls.length - offset, 4);
+  assert.deepEqual(f.calls.slice(offset).map(({ action }) => action),
+    ['database.startTransaction', 'database.getDocument', 'database.getDocument', 'database.commitTransaction']);
+  assert.deepEqual(recovered,
+    { kind: 'replayed', result: { kind: 'publication', resultId: publish.objectId } });
+  assert.deepEqual(await f.writeQuery(publish, { ...context, openId: 'visitor' }), { kind: 'unknown' });
+  assert.deepEqual(await f.writeQuery({ ...publish, payload: { ...publish.payload, privateDetailAddress: '其他地址' } }, context),
+    { kind: 'payload-mismatch' });
+  assert.deepEqual(await f.writeQuery(publish, { ...context, environmentId: 'wrong' }), { kind: 'forbidden' });
+  assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  assert.ok(f.read(demands, publish.objectId).activeRevisionId);
+  const applicant = { ...context, openId: 'provider' };
+  f.seed(tables.bindings, sp09BindingDocumentId({ appId: publishedAppId, openId: applicant.openId }),
+    { appId: publishedAppId, openId: applicant.openId, active: true, accountId: 'applicant' });
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const apply = { protocolVersion: 1, requestId: 'bundle-apply', operationKey: 'bundle-apply',
+    objectId: publish.objectId, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await f.writeEntrypoint(apply, applicant), { status: 'unknown' });
+  const applyOffset = f.calls.length;
+  const application = await f.writeQuery(apply, applicant);
+  assert.equal(application.kind, 'replayed');
+  assert.equal(application.result.kind, 'application');
+  assert.equal(f.read(applications, application.result.resultId).applicantAccountId, 'applicant');
+  assert.deepEqual(await f.writeQuery(apply, context), { kind: 'unknown' });
+  assert.equal(f.calls.slice(applyOffset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  const select = { protocolVersion: 1, requestId: 'bundle-select', operationKey: 'bundle-select', objectId: publish.objectId,
+    operation: 'request.select', expectedVersion: 1,
+    payload: { applicationId: application.result.resultId, acceptedTimeVersion: 1 } };
+  const selected = await f.entrypoints.submit(select, context);
+  assert.equal(selected.status, 'succeeded');
+  const selectionOffset = f.calls.length;
+  assert.equal((await f.entrypoints.query(select, context)).status, 'succeeded');
+  assert.equal((await f.entrypoints.query(select, applicant)).status, 'rejected');
+  assert.equal(f.calls.slice(selectionOffset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  const errand = { protocolVersion: 1, requestId: 'bundle-errand', operationKey: 'bundle-errand', objectId: 'bundle-errand',
+    operation: 'errand.publish', payload: { title: '社区服务', description: '请帮忙处理', community: '幸福社区',
+      taskType: '取送物品', serviceFeeYuan: '12.30', attachmentAssetIds: [], pickupAddress: '合成取件处',
+      deliveryAddress: '合成送达处', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  assert.equal((await f.writeEntrypoint(errand, context)).status, 'succeeded');
+  assert.equal((await f.writeQuery(errand, context)).kind, 'replayed');
+  assert.equal(f.read(demands, errand.objectId).kind, 'errand');
 });
 
 test('FR00-60 rejects unreviewed or mismatched exact content and subject before business inserts', async (t) => {

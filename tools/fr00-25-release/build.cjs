@@ -6,6 +6,7 @@ const { join, resolve } = require('node:path');
 const { buildSync } = require('esbuild');
 const { dependencies } = require('../../apps/cloud-functions/package.json');
 const budget = require('./budget.cjs');
+const { calculateCandidateBudget } = require('../fr00-62-candidate-budget.cjs');
 
 const outputRoot = resolve(__dirname, '../../.local/fr00-25-release');
 const targets = [
@@ -13,6 +14,7 @@ const targets = [
   ['fr00Tx02Query25', "export const bindLocalRuntime = bindSelectionCandidate.bind(undefined, 'query');"],
   ['fr00Tx02Notice25', 'export const bindLocalRuntime = bindNoticeCandidate;'],
   ['fr00Tx02Write29', 'export const bindLocalRuntime = bindWriteCandidate;'],
+  ['fr00Tx02WriteQuery62', 'export const bindLocalRuntime = bindWriteQueryCandidate;'],
 ];
 
 function buildCandidatePackages(parentDirectory = outputRoot) {
@@ -23,7 +25,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     mkdirSync(targetDirectory);
     const content = buildSync({
       stdin: { resolveDir: __dirname, contents: `
-        import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate } from './candidate.ts';
+        import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate, bindWriteQueryCandidate } from './candidate.ts';
         export { main } from './candidate.ts';
         ${binding}
       ` },
@@ -38,7 +40,8 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     return { name, files: { 'index.js': digest(content), 'package.json': digest(packageJson) } };
   });
   writeFileSync(join(directory, 'candidate-manifest.json'), JSON.stringify({
-    deployable: false, cloudOperationsAuthorized: false, main: 'denies-without-a-verified-runtime-binding', packages, budget,
+    deployable: false, cloudOperationsAuthorized: false, main: 'denies-without-a-verified-runtime-binding', packages,
+    budget, budgetScope: 'historical-FR00-25-only', candidateBudget: calculateCandidateBudget(),
   }, null, 2) + '\n', { flag: 'wx' });
   return directory;
 }

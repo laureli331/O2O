@@ -9,14 +9,17 @@ const test = require('node:test');
 const { buildCandidatePackages } = require('../tools/fr00-25-release/build.cjs');
 const budget = require('../tools/fr00-25-release/budget.cjs');
 
-test('FR00-25/29 builds four isolated candidates that fail closed by default', async () => {
+test('FR00-25/29/62 builds five isolated candidates that fail closed by default', async () => {
   const root = mkdtempSync(join(tmpdir(), 'o2o-fr00-25-package-test-'));
   const output = buildCandidatePackages(root);
   const manifest = JSON.parse(readFileSync(join(output, 'candidate-manifest.json'), 'utf8'));
   assert.equal(manifest.deployable, false);
   assert.equal(manifest.cloudOperationsAuthorized, false);
   assert.deepEqual(manifest.budget, budget);
-  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29']);
+  assert.equal(manifest.budgetScope, 'historical-FR00-25-only');
+  assert.deepEqual(manifest.candidateBudget, { routes: 4, packages: 5, denials: 7, warm: 3,
+    invocations: 88, sdk: 742, expectedOperations: 1040, reserveOperations: 1046 });
+  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29', 'fr00Tx02WriteQuery62']);
   const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
   const options = {
     readVerifiedInvocation: (value) => value,
@@ -37,6 +40,23 @@ test('FR00-25/29 builds four isolated candidates that fail closed by default', a
     assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
       { status: 'rejected', code: 'runtime-verification-unavailable' });
     const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name === 'fr00Tx02WriteQuery62') {
+      let attempts = 0;
+      const query = bundle.bindLocalRuntime({
+        readVerifiedInvocation: (value) => value,
+        runReadOnly() { attempts += 1; throw new Error('synthetic private diagnostic'); },
+        findBindingsForRead() { assert.fail('unexpected binding read'); },
+        idempotencyCollection: 'i', sha256Utf8Hex: (text) => createHash('sha256').update(text).digest('hex'),
+      });
+      const valid = { environmentId, appId: 'wx2414399d423dfb65', openId: 'synthetic', source: 'wechat-mini-program' };
+      const command = { protocolVersion: 1, requestId: 'q', operationKey: 'q', objectId: 'q', operation: 'repair.apply',
+        expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+      assert.deepEqual(await query(command, { ...valid, environmentId: 'wrong' }), { kind: 'forbidden' });
+      assert.equal(attempts, 0);
+      assert.deepEqual(await query(command, valid), { kind: 'unknown' });
+      assert.equal(attempts, 1);
+      continue;
+    }
     if (target.name === 'fr00Tx02Write29') {
       let attempts = 0;
       const writeDb = { startTransaction() { attempts += 1; throw new Error('must not access database'); } };
