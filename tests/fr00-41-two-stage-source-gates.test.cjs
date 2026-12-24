@@ -27,8 +27,25 @@ test('FR00-45 conditional authorization remains stopped at both evidence gates',
   assert.match(update, /现有记录不删除/);
   assert.match(update, /入口门尚未通过/);
   assert.match(update, /handler 内校验不能阻止前置登录/);
-  assert.match(update, /费用门尚未通过/);
+  assert.match(update, /费用门当时尚未通过/);
   assert.match(update, /现金 ¥0/);
   assert.match(update, /无新增清理对象/);
   assert.match(update, /A3-03 保持 HOLD/);
+});
+
+test('FR00-46 separates package settings from full cost and B isolation evidence', () => {
+  const root = join(__dirname, '..');
+  const plan = readFileSync(join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const doc = readFileSync(join(root, 'docs/fr00-41-two-stage-source-gates.md'), 'utf8');
+  const update = doc.split('## FR00-46 最新只读观察')[1].split('## 边界')[0];
+  assert.match(plan, /#### FR00-46 套餐与账号只读复核/);
+  assert.match(update, /2.87 万点 \/ 4 万点/);
+  assert.match(update, /按量付费.*复选框未勾选/);
+  assert.match(update, /2027-01-15/);
+  assert.match(update, /QPS 超限使用量不是付费开关/);
+  assert.match(update, /不能据此保证其他计费资源或本轮现金 ¥0/);
+  assert.match(update, /查询项只有用户 ID/);
+  assert.match(update, /B 专属平台前置隔离仍未证实/);
+  assert.match(update, /未部署、调用或产生清理对象/);
+  assert.match(update, /维持既有条件授权、A3-03 HOLD 和 2026-12-31 维修检查点/);
 });
