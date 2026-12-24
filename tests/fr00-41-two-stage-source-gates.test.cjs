@@ -16,3 +16,19 @@ test('FR00-41 keeps a one-call B proposal gated on route isolation and auth side
   assert.match(doc, /阶段二：可信逐请求身份与负例（独立后续审批）/);
   assert.match(doc, /不解除 A3-03 HOLD/);
 });
+
+test('FR00-45 conditional authorization remains stopped at both evidence gates', () => {
+  const root = join(__dirname, '..');
+  const plan = readFileSync(join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const doc = readFileSync(join(root, 'docs/fr00-41-two-stage-source-gates.md'), 'utf8');
+  const update = doc.split('## FR00-45 条件授权与当前停止点')[1].split('## 边界')[0];
+  assert.match(plan, /#### FR00-45 条件授权与停止点/);
+  assert.match(update, /B 原生调用最多 1 次，A 不调用/);
+  assert.match(update, /现有记录不删除/);
+  assert.match(update, /入口门尚未通过/);
+  assert.match(update, /handler 内校验不能阻止前置登录/);
+  assert.match(update, /费用门尚未通过/);
+  assert.match(update, /现金 ¥0/);
+  assert.match(update, /无新增清理对象/);
+  assert.match(update, /A3-03 保持 HOLD/);
+});
