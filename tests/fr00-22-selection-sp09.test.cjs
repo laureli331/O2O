@@ -546,21 +546,65 @@ test('FR00-60 rejects invalid source and cross-environment requests on a reused 
   assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
 });
 
-test('FR00-60 characterizes mutable getter risk and a proposed single-read snapshot', () => {
-  const mutableFacts = () => {
-    let reads = 0;
-    return { facts: { ...invocation, get openId() { return ++reads === 1 ? 'synthetic-first' : 'synthetic-second'; } },
-      reads: () => reads };
-  };
-  const current = mutableFacts();
-  assert.equal(readVerifiedInvocationIdentity(current.facts, appId, environmentId).openId, 'synthetic-second');
-  assert.equal(current.reads(), 2);
-  // Proposed fix only, not the production validator. Snapshot before validating.
-  const proposed = mutableFacts();
-  const { source, appId: incomingAppId, environmentId: incomingEnvironmentId, openId } = proposed.facts;
-  const snapshot = { source, appId: incomingAppId, environmentId: incomingEnvironmentId, openId };
-  assert.equal(readVerifiedInvocationIdentity(snapshot, appId, environmentId).openId, 'synthetic-first');
-  assert.equal(proposed.reads(), 1);
+test('FR00-61 snapshots each own identity field once and rejects invalid or throwing facts', () => {
+  const keys = ['source', 'appId', 'environmentId', 'openId'];
+  const reads = Object.fromEntries(keys.map((key) => [key, 0]));
+  const changing = {};
+  for (const key of keys) Object.defineProperty(changing, key, {
+    get() { return ++reads[key] === 1 ? invocation[key] : 'changed'; },
+  });
+  const identity = readVerifiedInvocationIdentity(changing, appId, environmentId);
+  assert.deepEqual(identity, { appId, openId: invocation.openId });
+  assert.equal(Object.isFrozen(identity), true);
+  assert.deepEqual(reads, { source: 1, appId: 1, environmentId: 1, openId: 1 });
+  for (const key of keys) {
+    const inherited = { ...invocation };
+    delete inherited[key];
+    Object.setPrototypeOf(inherited, { [key]: invocation[key] });
+    assert.equal(readVerifiedInvocationIdentity(inherited, appId, environmentId), null, key);
+    const throwing = { ...invocation };
+    Object.defineProperty(throwing, key, { get() { throw Error('synthetic'); } });
+    assert.equal(readVerifiedInvocationIdentity(throwing, appId, environmentId), null, key);
+    for (const value of [undefined, null, 1, '', ' invalid ']) {
+      assert.equal(readVerifiedInvocationIdentity({ ...invocation, [key]: value }, appId, environmentId), null, key);
+    }
+  }
+  const changingOwnership = Object.create({ openId: invocation.openId });
+  Object.assign(changingOwnership, invocation);
+  Object.defineProperty(changingOwnership, 'source', { get() {
+    delete changingOwnership.openId;
+    return invocation.source;
+  } });
+  assert.equal(readVerifiedInvocationIdentity(changingOwnership, appId, environmentId), null);
+});
+
+test('FR00-61 keeps consecutive callers separate for writes, original-key queries and private reads', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair', { privateAddress: '合成地址' });
+  const publish = { protocolVersion: 1, requestId: 'publish', objectId: selection.objectId, operation: 'repair.publish', operationKey: 'publish',
+    payload: { title: '社区服务', description: '请帮忙处理', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      imageAssetIds: [], privateDetailAddress: '合成地址', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const visitor = { ...invocation, openId: 'visitor' };
+  assert.equal((await f.writeQuery(publish, invocation)).kind, 'replayed');
+  assert.deepEqual(await f.writeQuery(publish, visitor), { kind: 'unknown' });
+  assert.equal((await f.writeQuery(publish, invocation)).kind, 'replayed');
+  const before = f.businessState();
+  assert.equal((await f.writeEntrypoint(publish, visitor)).status, 'rejected');
+  assert.deepEqual(f.businessState(), before);
+  const offset = f.calls.length;
+  assert.deepEqual(await f.writeEntrypoint(publish, { ...invocation, environmentId: 'other' }),
+    { status: 'rejected', code: 'unverified-invocation' });
+  assert.deepEqual(await f.entrypoints.submit(selection, null), { status: 'rejected', code: 'unverified-invocation' });
+  assert.equal(f.calls.length, offset);
+  const result = await f.entrypoints.submit(selection, invocation);
+  assert.equal(result.status, 'succeeded');
+  assert.equal((await f.entrypoints.query(selection, visitor)).status, 'rejected');
+  assert.equal((await f.entrypoints.query(selection, invocation)).status, 'succeeded');
+  // The legacy private reader has a separate context port and grant checks.
+  f.setContext({ APPID: appId, OPENID: 'publisher' });
+  assert.equal(await f.service.readPrivate(result.transactionId, 'trade-contact'), 'verified-contact:applicant');
+  f.setContext({ APPID: appId, OPENID: 'visitor' });
+  assert.equal(await f.service.readPrivate(result.transactionId, 'trade-contact'), null);
 });
 
 test('FR00-60 rejects unreviewed or mismatched exact content and subject before business inserts', async (t) => {

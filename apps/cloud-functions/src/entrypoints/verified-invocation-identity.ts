@@ -6,10 +6,16 @@ export interface VerifiedInvocationIdentity {
 /** Snapshot only explicitly present, host-verified WeChat invocation facts. */
 export function readVerifiedInvocationIdentity(facts: unknown, expectedAppId: string, expectedEnvironmentId: string): VerifiedInvocationIdentity | null {
   try {
-    if (!isRecord(facts) || !['source', 'appId', 'environmentId', 'openId'].every((key) => Object.hasOwn(facts, key))
-      || facts.source !== 'wechat-mini-program' || facts.appId !== expectedAppId
-      || facts.environmentId !== expectedEnvironmentId || !validId(facts.openId)) return null;
-    return Object.freeze({ appId: expectedAppId, openId: facts.openId });
+    if (!isRecord(facts)) return null;
+    const values: unknown[] = [];
+    for (const key of ['source', 'appId', 'environmentId', 'openId']) {
+      if (!Object.hasOwn(facts, key)) return null;
+      values.push(facts[key]);
+    }
+    const [source, appId, environmentId, openId] = values;
+    if (source !== 'wechat-mini-program' || appId !== expectedAppId
+      || environmentId !== expectedEnvironmentId || !validId(openId)) return null;
+    return Object.freeze({ appId: expectedAppId, openId });
   } catch {
     return null;
   }
