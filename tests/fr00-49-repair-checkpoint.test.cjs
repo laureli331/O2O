@@ -36,4 +36,9 @@ test('FR00-49 keeps live PG, permission and device acceptance pending', () => {
   assert.match(doc, /未知终态停止写入/);
   assert.match(doc, /真机发布→申请→选择→查回/);
   assert.match(doc, /OPPO 验证挂起，A3-03 保持 HOLD/);
+  assert.match(doc, /正式管理面只读观察/);
+  assert.match(doc, /无云写入、业务云函数调用、部署或外发/);
+  assert.match(doc, /条件授权仅限挂起的 OPPO B 来源探针，不覆盖维修真机/);
+  assert.match(doc, /维修真实 PG 和真机验收须独立审批/);
+  assert.equal(doc.includes('\\\\'), false, 'PowerShell paths use single separators');
 });

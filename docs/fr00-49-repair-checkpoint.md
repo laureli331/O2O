@@ -1,6 +1,6 @@
 # FR00-49 维修链路 2026-12-31 检查清单
 
-12/31 是真机修复检查点，非上线日期。OPPO 验证挂起，A3-03 保持 HOLD，FR01 未放行。本轮只核对仓库和离线测试，无云写入、调用、部署或外发。
+12/31 是真机修复检查点，非上线日期。OPPO 验证挂起，A3-03 保持 HOLD，FR01 未放行。本轮核对仓库、离线测试及正式管理面只读观察，无云写入、业务云函数调用、部署或外发。
 
 ## 映射与权限证据
 
@@ -24,12 +24,12 @@
 - 本地已有 FR00-26 的写入组合、FR00-28 的名单衔接及 FR00-48 的维修发布、两人申请、竞争选人和原键查回回归。SDK 请求桩只证明本地编排。
 - 待目标 PG 实证需求轮次唯一约束、同需求并发追加、两次选人竞争仅一笔成交、跨集合提交/回滚和回执终态。失败不得留下部分成交、授权、通知或回执。未知终态停止写入，用原键和原载荷由原授权主体只读查回，异载荷拒绝。
 - 待核实真实入口、AppID/EnvID、可信逐请求来源、A/B 有效绑定与资格及第三账号拒绝。按授权范围验证真机发布→申请→选择→查回，核对对象、轮次、版本、脱敏请求 ID 与时间。未登录/第三账号直读写私密和幂等集合应拒绝。
-- 按 [FR00-41](fr00-41-two-stage-source-gates.md) 的条件授权保留入口隔离和费用门。未知状态停止，不自动重试或清理。清理仅限独立批准的本轮对象，既有记录不删。真实验收及解除 HOLD 均未完成。
+- [FR00-41](fr00-41-two-stage-source-gates.md) 的条件授权仅限挂起的 OPPO B 来源探针，不覆盖维修真机。维修真实 PG 和真机验收须独立审批。未知状态停止，不自动重试或清理。清理仅限独立批准的本轮对象，既有记录不删。解除 HOLD 未完成。
 
 ## 本地复验
 
 Node 20.19.3 下列七个测试文件共 99 项通过、0 失败。命令在仓库根目录执行。
 
 ```powershell
-& '.\\.codex-validation-node20.19.3\\node-v20.19.3-win-x64\\node.exe' --test tests/fr00-49-repair-checkpoint.test.cjs tests/fr00-26-request-writes.test.cjs tests/fr00-22-selection-sp09.test.cjs tests/fr00-25-release-candidate.test.cjs tests/sp08-selection-acceptance-probe.test.cjs tests/sp08-selection-acceptance-cloud-entry.test.cjs tests/first-release-plan.test.cjs
+& '.\.codex-validation-node20.19.3\node-v20.19.3-win-x64\node.exe' --test tests/fr00-49-repair-checkpoint.test.cjs tests/fr00-26-request-writes.test.cjs tests/fr00-22-selection-sp09.test.cjs tests/fr00-25-release-candidate.test.cjs tests/sp08-selection-acceptance-probe.test.cjs tests/sp08-selection-acceptance-cloud-entry.test.cjs tests/first-release-plan.test.cjs
 ```
