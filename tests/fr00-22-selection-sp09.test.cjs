@@ -656,6 +656,33 @@ test('FR00-25 exercises both publication-to-selection journeys in both commit or
   }
 });
 
+test('FR00-52 traces local repair SDK requests by phase', async (t) => {
+  const f = fixture(t, 'repair');
+  const summarize = (calls) => calls.reduce((counts, { action }) => {
+    counts[action] = (counts[action] ?? 0) + 1;
+    return counts;
+  }, {});
+  assert.deepEqual(await f.entrypoints.submit(command, { ...invocation, environmentId: 'wrong-env' }),
+    { status: 'rejected', code: 'unverified-invocation' });
+  assert.deepEqual(await f.writeEntrypoint({}, { ...invocation, source: 'unverified' }),
+    { status: 'rejected', code: 'unverified-invocation' });
+  assert.equal(f.calls.length, 0);
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const writeCounts = summarize(f.calls);
+  const selectionOffset = f.calls.length;
+  const selected = await f.entrypoints.submit(winner, invocation);
+  assert.equal(selected.status, 'succeeded');
+  const selectionCounts = summarize(f.calls.slice(selectionOffset));
+  const queryOffset = f.calls.length;
+  assert.deepEqual(await f.entrypoints.query(winner, invocation), selected);
+  const queryCounts = summarize(f.calls.slice(queryOffset));
+  assert.deepEqual(writeCounts, { 'database.startTransaction': 3, 'database.getDocument': 17,
+    'database.modifyDocument': 5, 'database.insertDocument': 9, 'database.commitTransaction': 3 });
+  assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 14,
+    'database.modifyDocument': 3, 'database.insertDocument': 7, 'database.commitTransaction': 1 });
+  assert.deepEqual(queryCounts, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
+});
+
 test('FR00-48 repair journey selects once and recovers the original after a lost commit response', async (t) => {
   const f = fixture(t, 'repair');
   const [winner, loser] = await persistLocalJourney(f, 'repair');
