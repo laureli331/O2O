@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { join } = require('node:path');
 const test = require('node:test');
 const { buildSync } = require('esbuild');
+const repair = require('./helpers/repair-version-synthetic.cjs');
 
 const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirname, '..'), contents: `
   export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
@@ -79,6 +80,11 @@ test('shared persistence creates selection fields, replays normalized key, rejec
     const tx = {};
     let savedApplication;
     const ports = {
+      repairVersions: { resolvePublicationFacts: repair.resolvePublicationFacts,
+        createRevision: async (_tx, id, row) => { state.set(`revision/${id}`, row); },
+        createRound: async (_tx, id, row) => { state.set(`round/${id}`, row); },
+        readRevision: async (_tx, id) => state.get(`revision/${id}`) ?? null,
+        readRound: async (_tx, id) => state.get(`round/${id}`) ?? null },
       sha256Utf8Hex: digest, nowMilliseconds: () => 1000, nowEpochMilliseconds: () => Date.parse('2026-12-21T00:00:00Z'),
       toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`),
       readIdempotency: async (_tx, id) => state.get(`idem/${id}`) ?? null,
@@ -94,7 +100,14 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       const kind = command.operation.startsWith('repair') ? 'repair' : 'errand';
       state.set(`demand/${command.objectId}`, { _id: command.objectId, kind, status: 'open', ownerAccountId: 'owner', round: 1,
         version: 1, timeVersion: 1, serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'),
-        serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'), serviceFeeFen: 1230 });
+        serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'), serviceFeeFen: 1230,
+        ...(kind === 'repair' ? { activeRevisionId: 'rev1', currentRoundId: 'round1' } : {}) });
+      if (kind === 'repair') {
+        state.set('revision/rev1', { _id: 'rev1', demandId: command.objectId, revision: 1, version: 1, timeVersion: 1, priceVersion: 1,
+          communityId: 'community-1', categoryId: 'category-1', title: '合成标题', description: '合成说明', imageIds: [], reviewState: 'approved',
+          startAt: Date.parse('2026-12-22T00:00:00Z'), dueAt: Date.parse('2026-12-23T00:00:00Z') });
+        state.set('round/round1', { _id: 'round1', demandId: command.objectId, revisionId: 'rev1', roundNo: 1, version: 1, state: 'open' });
+      }
     }
     const run = (input) => runNewQualifiedRequestCommand(input, { expectedWechatAppId: 'wx1234567890abcdef',
       readVerifiedWechatIdentity: async () => ({ appId: 'wx1234567890abcdef', openId: 'openid' }), runAtomic: async (work) => work(tx),
@@ -135,7 +148,16 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       }
       assert.deepEqual((await run({ ...another, requestId: 'new-request' })).result, created.result);
       assert.deepEqual(state, saved);
-      assert.equal(state.get('demandPrivate/d-other').detailAddress, '合成地址甲');
+      const revisionId = state.get('demand/d-other').activeRevisionId;
+      assert.equal(state.get(`demandPrivate/${revisionId}`).detailAddress, '合成地址甲');
+      const versions = ports.repairVersions;
+      delete ports.repairVersions;
+      await assert.rejects(run({ ...another, objectId: 'missing-host' }), /REPAIR_VERSION_REQUIRED/);
+      ports.repairVersions = { ...versions, resolvePublicationFacts: async () => ({ communityId: 'community-1',
+        categoryId: 'category-1', approvedImageIds: [], reviewState: 'pending' }) };
+      await assert.rejects(run({ ...another, objectId: 'unreviewed' }), /UNVERIFIED_REFERENCES/);
+      assert.deepEqual(state, saved);
+      ports.repairVersions = versions;
     }
   }
 });
@@ -162,7 +184,7 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const entry = createCloudBaseLocalRequestWriteEntrypoint(db, { demands: 'candidate_demands', demandPrivate: 'candidate_demand_private',
     applications: 'candidate_applications', applicationPrivate: 'candidate_application_private', idempotency: 'candidate_idempotency' },
     { nowMilliseconds: () => 1, nowEpochMilliseconds: () => 1, toEpochMilliseconds: (d) => Date.parse(`${d}:00+08:00`) },
-    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), host);
+    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), host, repair);
   const result = await entry(commands[0], {});
   assert.equal(result.status, 'succeeded', JSON.stringify(result));
   assert.equal(committed.has(`candidate_demands/${commands[0].objectId}`), true);
@@ -172,17 +194,20 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const publicErrand = committed.get(`candidate_demands/${commands[1].objectId}`);
   assert.equal(publicRepair.kind, 'repair');
   assert.deepEqual(publicRepair.applicationIds, []);
-  // FR00-54 characterizes the incomplete candidate, pending an approved content mapping.
+  // Public content is stored in the linked revision, not in the demand or private record.
   const parsedRepair = parseRepairRequestPublicationCommand(commands[0]);
   assert.equal(parsedRepair.ok, true);
   for (const field of ['title', 'description', 'community', 'repairCategory']) {
     assert.ok(Object.hasOwn(commands[0].payload, field));
     assert.equal(parsedRepair.value.command.payload[field], commands[0].payload[field]);
     assert.equal(Object.hasOwn(publicRepair, field), false, field);
-    assert.equal(Object.hasOwn(committed.get(`candidate_demand_private/${commands[0].objectId}`), field), false, field);
+    assert.equal(Object.hasOwn(committed.get(`candidate_demand_private/${publicRepair.activeRevisionId}`), field), false, field);
   }
   assert.equal(Object.hasOwn(publicRepair, 'imageAssetIds'), false);
-  assert.deepEqual(committed.get(`candidate_demand_private/${commands[0].objectId}`).imageAssetIds, []);
+  const revision = committed.get(`${repair.collections.revisions}/${publicRepair.activeRevisionId}`);
+  assert.equal(revision.title, commands[0].payload.title);
+  assert.equal(revision.categoryId, 'category-1');
+  assert.equal(committed.get(`candidate_demand_private/${publicRepair.activeRevisionId}`).revisionId, revision._id);
   assert.equal(publicErrand.kind, 'errand');
   assert.equal(typeof publicErrand.serviceFeeFen, 'number');
   assert.doesNotMatch(JSON.stringify([result, errand, publicRepair, publicErrand]), /pickupCode|deliveryAddress|recipientPhone|privateDetailAddress/);
@@ -195,7 +220,7 @@ test('CloudBase local composition commits candidate writes and rolls back an unc
   const applicantEntry = createCloudBaseLocalRequestWriteEntrypoint(db, { demands: 'candidate_demands', demandPrivate: 'candidate_demand_private',
     applications: 'candidate_applications', applicationPrivate: 'candidate_application_private', idempotency: 'candidate_idempotency' },
     { nowMilliseconds: () => 2, nowEpochMilliseconds: () => 2, toEpochMilliseconds: (d) => Date.parse(`${d}:00+08:00`) },
-    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), applicant);
+    (s) => require('node:crypto').createHash('sha256').update(s).digest('hex'), applicant, repair);
   for (const [publish, apply] of [[commands[0], commands[2]], [commands[1], commands[3]]]) {
     const application = { ...apply, requestId: `${apply.requestId}-applicant` };
     const submitted = await applicantEntry(application, {});

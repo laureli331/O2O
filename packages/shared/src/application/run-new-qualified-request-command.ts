@@ -65,7 +65,7 @@ export async function runNewQualifiedRequestCommand<TTransaction, T>(
   });
 }
 
-function parseNewWorkRequestCommand(input: unknown): NewWorkRequestCommand | {
+export function parseNewWorkRequestCommand(input: unknown): NewWorkRequestCommand | {
   readonly kind: 'invalid-command'; readonly reason: string;
 } {
   if (typeof input !== 'object' || input === null || Array.isArray(input)

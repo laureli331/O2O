@@ -14,6 +14,7 @@ import {
   type SelectionTransaction,
 } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
+import type { RepairVersionCollections } from './repair-version-cloudbase';
 
 /** Local assembly. A future entrypoint must verify the WeChat-only invocation boundary before supplying context. */
 export function createLocalSp09RequestSelection(
@@ -22,6 +23,7 @@ export function createLocalSp09RequestSelection(
     readonly expectedWechatAppId: string;
     readonly getWXContext: () => unknown;
     readonly nowMilliseconds: () => number;
+    readonly repairCollections?: RepairVersionCollections;
     readonly recovery: Pick<CloudBaseSelectionQueryPorts, 'runReadOnly'>;
     readonly readPrivateValue: (view: CloudBaseDocumentReadPort, grant: SelectionPrivateRead) => Promise<string | null>;
   },
@@ -31,6 +33,7 @@ export function createLocalSp09RequestSelection(
   const { readBinding, readQualification, writeControl } = createCloudBaseSp09AccountAccess<SelectionTransaction>(sp09IdentityCollections);
   const { readDemandForQuery, ...selectionRecords } = createLocalCloudBaseSelectionRecords(
     (tx, accountId) => readQualification(tx, accountId, true),
+    options.repairCollections,
   );
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
   const effects = createLocalSelectionEffects();

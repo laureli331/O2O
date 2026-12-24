@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { join } = require('node:path');
 const test = require('node:test');
 const { EJSON } = require('bson');
+const repair = require('./helpers/repair-version-synthetic.cjs');
 const { buildSync } = require('esbuild');
 const sdk = require('@cloudbase/node-sdk');
 const requester = require('@cloudbase/node-sdk/dist/utils/tcbapirequester');
@@ -17,6 +18,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner.ts';
     export * from './apps/cloud-functions/src/adapters/request-writes-cloudbase.ts';
+    export * from './apps/cloud-functions/src/adapters/repair-version-cloudbase.ts';
     export * from './packages/shared/src/application/claim-account-write-control.ts';
     export * from './packages/shared/src/application/run-account-identity-cleanup.ts';
     export * from './packages/shared/src/contracts/errand-service-fee.ts';
@@ -32,7 +34,8 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   sp09BindingDocumentId, createCloudBaseSp09AccountAccess, createCloudBasePrivateAddressBookTransactionRunner,
   claimAccountWriteControl, runAccountIdentityCleanup, localTx02SelectionCollections, localTx02EffectsCollections,
   parseErrandServiceFee, createLocalRequestSelectionEntrypoints, parseErrandRequestPublicationCommand,
-  parseRepairRequestPublicationCommand, parseRequestApplicationCommand, createCloudBaseLocalRequestWriteEntrypoint } = loaded.exports;
+  parseRepairRequestPublicationCommand, parseRequestApplicationCommand, createCloudBaseLocalRequestWriteEntrypoint,
+  createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairVersionPorts, readCloudBasePublicRepairDetail } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const environmentId = 'offline-fr00-25-only';
@@ -43,7 +46,8 @@ const command = { protocolVersion: 1, requestId: 'test-request', objectId: 'dema
 const bindingId = (openId) => sp09BindingDocumentId({ appId, openId });
 const { demands, applications } = localTx02SelectionCollections;
 const { grants, outbox, notices } = localTx02EffectsCollections;
-const targets = [demands, applications, 'sp08_selection_trades', grants, outbox, notices, 'sp08_selection_receipts'];
+const targets = [demands, applications, 'sp08_selection_trades', grants, outbox, notices, 'sp08_selection_receipts',
+  repair.collections.revisions, repair.collections.rounds];
 
 function latch() {
   let release;
@@ -73,8 +77,16 @@ function fixture(context, demandKind) {
   qualify('applicant');
   seed(demands, command.objectId, { ownerAccountId: owner, kind: demandKind, round: 1, version: 1, status: 'open',
     timeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, serviceFeeFen: 1230,
+    ...(demandKind === 'repair' ? { activeRevisionId: 'revision-1', currentRoundId: 'round-1' } : {}),
     privateAddress: 'private-address', pickupCode: 'private-code', applicationIds: [command.payload.applicationId] });
+  if (demandKind === 'repair') {
+    seed(repair.collections.revisions, 'revision-1', { demandId: command.objectId, revision: 1, version: 1,
+      timeVersion: 1, priceVersion: 1, title: '合成标题', description: '合成说明', communityId: 'community-1', categoryId: 'category-1',
+      imageIds: [], reviewState: 'approved', startAt: 200, dueAt: 300 });
+    seed(repair.collections.rounds, 'round-1', { demandId: command.objectId, revisionId: 'revision-1', roundNo: 1, version: 1, state: 'open' });
+  }
   seed(applications, command.payload.applicationId, { objectId: command.objectId, round: 1, status: 'active',
+    ...(demandKind === 'repair' ? { roundId: 'round-1', acceptedDemandRevisionId: 'revision-1' } : {}),
     applicantAccountId: 'applicant', acceptedDemandVersion: 1, acceptedTimeVersion: 1, acceptedServiceFeeFen: 1230 });
 
   let nextSession = 0;
@@ -146,6 +158,7 @@ function fixture(context, demandKind) {
   const privateReads = [];
   const options = {
     expectedWechatAppId: appId, nowMilliseconds: () => nowMilliseconds,
+    repairCollections: repair.collections,
     async readPrivateValue(_view, grant) {
       privateReads.push(grant);
       return grant.scope === 'trade-contact' ? `verified-contact:${grant.subjectId}` : 'private-address';
@@ -178,10 +191,17 @@ function fixture(context, demandKind) {
     findWechatAccountBindingsForWrite: (tx, key) => accountAccess.readBinding(tx, key, true),
     readAccountQualificationForWrite: (tx, accountId) => accountAccess.readQualification(tx, accountId, true),
     ...accountAccess.writeControl,
-  });
+  }, { collections: repair.collections, resolvePublicationFacts: repair.resolvePublicationFacts });
+  const writeQuery = createCloudBaseLocalRequestWriteQuery({ expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
+    readVerifiedInvocation: (runtime) => runtime, runReadOnly: runAtomic,
+    findBindingsForRead: (view, principal) => accountAccess.readBinding(view, principal, true),
+    idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
+    sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') });
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
     setClock: (value) => { nowMilliseconds = value; },
-    writeFixtures: (work) => runAtomic(work), writeEntrypoint,
+    writeFixtures: (work) => runAtomic(work), writeEntrypoint, writeQuery,
+    detail: (id) => runAtomic((tx) => readCloudBasePublicRepairDetail(tx, demands, id,
+      createCloudBaseRepairVersionPorts(repair.collections, repair.resolvePublicationFacts))),
     removeFixture: (name, id) => records.delete(key(name, id)),
     pauseBeforeFacts: (pause) => { beforeFacts = pause; },
     setContext: (value) => { currentContext = value; },
@@ -200,6 +220,104 @@ function fixture(context, demandKind) {
 }
 
 const receiptWasRead = (calls) => calls.some(({ action, name }) => action === 'database.getDocument' && name === 'sp08_selection_receipts');
+
+test('FR00-57 recovers original repair writes and rejects invalid linked versions', async (t) => {
+  const f = fixture(t, 'repair');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const publish = { protocolVersion: 1, requestId: 'publish-57', objectId: 'repair-57', operation: 'repair.publish', operationKey: 'publish-57',
+    payload: { title: '维修服务', description: '检查设备', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      landmark: '东门', imageAssetIds: [], privateDetailAddress: '合成私密地址', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await f.writeEntrypoint(publish, invocation), { status: 'unknown' });
+  const offset = f.calls.length;
+  const replay = await f.writeQuery({ ...publish, requestId: 'new-request' }, invocation);
+  assert.deepEqual(replay, { kind: 'replayed', result: { kind: 'publication', resultId: publish.objectId } });
+  assert.deepEqual(await f.writeQuery({ ...publish, payload: { ...publish.payload, privateDetailAddress: '其他地址' } }, invocation), { kind: 'payload-mismatch' });
+  assert.deepEqual(await f.writeQuery(publish, { ...invocation, openId: 'provider' }), { kind: 'unknown' });
+  assert.deepEqual(await f.writeQuery(publish, { ...invocation, environmentId: 'wrong' }), { kind: 'forbidden' });
+  assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  const demand = f.read(demands, publish.objectId);
+  const revision = f.read(repair.collections.revisions, demand.activeRevisionId);
+  const round = f.read(repair.collections.rounds, demand.currentRoundId);
+  const detail = await f.detail(publish.objectId);
+  assert.equal(detail.title, publish.payload.title);
+  assert.equal(detail.categoryId, 'category-1');
+  assert.doesNotMatch(JSON.stringify(detail), /合成私密地址|ownerAccountId|applicationIds/);
+  for (const change of [{ reviewState: 'pending' }, { landmark: { private: 'secret' } }, { timeVersion: 0 }, { demandId: 'other' }]) {
+    f.seed(repair.collections.revisions, revision._id, { ...revision, ...change });
+    assert.equal(await f.detail(publish.objectId), null);
+  }
+  f.seed(repair.collections.revisions, revision._id, revision);
+  f.seed(repair.collections.rounds, round._id, { ...round, version: 'invalid' });
+  assert.equal(await f.detail(publish.objectId), null);
+  f.seed(repair.collections.rounds, round._id, round);
+  const apply = { protocolVersion: 1, requestId: 'apply-57', objectId: publish.objectId, operation: 'repair.apply',
+    operationKey: 'apply-57', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  f.qualify('applicant');
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const applicant = { ...invocation, openId: 'provider' };
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await f.writeEntrypoint(apply, applicant), { status: 'unknown' });
+  const recovered = await f.writeQuery(apply, applicant);
+  assert.equal(recovered.kind, 'replayed');
+  const application = f.read(applications, recovered.result.resultId);
+  assert.equal(application.roundId, round._id);
+  assert.equal(application.acceptedDemandRevisionId, revision._id);
+});
+
+test('FR00-57 rolls back the selected round and rejects mismatched application snapshots', async (t) => {
+  const f = fixture(t, 'repair');
+  const [winner] = await persistLocalJourney(f, 'repair');
+  const demand = f.read(demands, winner.objectId);
+  const application = f.read(applications, winner.payload.applicationId);
+  const legacy = { ...demand };
+  delete legacy.activeRevisionId;
+  delete legacy.currentRoundId;
+  f.seed(demands, demand._id, legacy);
+  const legacyState = f.businessState();
+  assert.equal(await f.detail(demand._id), null);
+  assert.deepEqual(await f.service.submit(winner), { kind: 'stale-or-invalid' });
+  const apply = { protocolVersion: 1, requestId: 'legacy-apply', objectId: demand._id, operation: 'repair.apply',
+    operationKey: 'legacy-apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  assert.equal((await f.writeEntrypoint(apply, { ...invocation, openId: 'provider' })).status, 'rejected');
+  assert.deepEqual(f.businessState(), legacyState);
+  f.seed(demands, demand._id, demand);
+  f.seed(applications, application._id, { ...application, acceptedDemandRevisionId: 'wrong' });
+  assert.deepEqual(await f.service.submit(winner), { kind: 'stale-or-invalid' });
+  f.seed(applications, application._id, application);
+  const before = f.businessState();
+  f.failUpdate(repair.collections.rounds, 0);
+  await assert.rejects(f.service.submit(winner), /SELECTION_WRITE_CONFLICT/);
+  assert.deepEqual(f.businessState(), before);
+  f.failUpdate(undefined);
+  const result = await f.service.submit(winner);
+  const round = f.read(repair.collections.rounds, demand.currentRoundId);
+  const trade = f.read('sp08_selection_trades', result.transactionId);
+  assert.equal(round.state, 'selected');
+  assert.equal(round.selectedApplicationId, application._id);
+  assert.equal(trade.roundId, round._id);
+  assert.equal(trade.demandRevisionId, demand.activeRevisionId);
+});
+
+test('FR00-57 publication rejects untrusted references and rolls back every candidate insert', async (t) => {
+  const f = fixture(t, 'repair');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const publish = { protocolVersion: 1, requestId: 'publish', objectId: 'rollback-57', operation: 'repair.publish', operationKey: 'publish',
+    payload: { title: '维修服务', description: '检查设备', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      imageAssetIds: [], privateDetailAddress: '合成私密地址', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const baseline = f.businessState();
+  for (const payload of [{ community: '未知社区' }, { repairCategory: '未知分类' }, { imageAssetIds: ['unapproved'] }]) {
+    assert.equal((await f.writeEntrypoint({ ...publish, payload: { ...publish.payload, ...payload } }, invocation)).status, 'rejected');
+    assert.deepEqual(f.businessState(), baseline);
+  }
+  for (const name of [repair.collections.revisions, repair.collections.rounds, demands,
+    'sp08_fr00_26_demand_private_candidate', 'sp08_fr00_26_idempotency_candidate']) {
+    f.failInsert(name);
+    assert.equal((await f.writeEntrypoint(publish, invocation)).status, 'rejected', name);
+    assert.deepEqual(f.businessState(), baseline);
+    assert.deepEqual(await f.writeQuery(publish, invocation), { kind: 'unknown' });
+  }
+});
 
 test('FR00-22 verifies both TX02 submit orders against withdrawal and simulated rebind', async (context) => {
   for (const kind of ['repair', 'errand']) {
@@ -515,9 +633,13 @@ test('FR00-24 consumes only committed intents, uses current round recipients and
       f.seed('sp08_selection_trades', trade._id, historicalTrade);
       const historicalReceipt = f.all('sp08_selection_receipts').find(({ transactionId }) => transactionId === trade._id);
       assert.ok(historicalReceipt);
-      const newApp = { ...application, _id: 'new-round-application', round: 2, acceptedDemandVersion: 3 };
+      const newApp = { ...application, _id: 'new-round-application', round: 2, acceptedDemandVersion: 3,
+        ...(kind === 'repair' ? { roundId: 'round-2' } : {}) };
       f.seed(applications, newApp._id, newApp);
-      f.seed(demands, command.objectId, { ...demand, round: 2, version: 3, applicationIds: [newApp._id] });
+      if (kind === 'repair') f.seed(repair.collections.rounds, 'round-2', { _id: 'round-2', demandId: demand._id,
+        revisionId: demand.activeRevisionId, roundNo: 2, version: 1, state: 'open' });
+      f.seed(demands, command.objectId, { ...demand, round: 2, version: 3, applicationIds: [newApp._id],
+        ...(kind === 'repair' ? { currentRoundId: 'round-2' } : {}) });
       assert.equal((await f.service.submit({ ...command, requestId: 'next-round', operationKey: 'next-round', expectedVersion: 3,
         payload: { ...command.payload, applicationId: newApp._id } })).kind, 'selected');
       assert.equal(f.all(outbox).length, 5);
@@ -677,8 +799,9 @@ test('FR00-52 traces local repair SDK requests by phase', async (t) => {
   const groupCounts = grouped.map(summarize);
   assert.equal(groupCounts.length, 3);
   const model = require('../tools/fr00-53-request-model.cjs');
+  // FR00-53 is the historical summary model. FR00-57 adds revision/round writes and reads.
   assert.deepEqual(groupCounts.map((counts) => Object.values(counts).reduce((sum, n) => sum + n, 0)),
-    [model.sdkCalls.publish, model.sdkCalls.apply, model.sdkCalls.apply]);
+    [model.sdkCalls.publish + 2, model.sdkCalls.apply + 2, model.sdkCalls.apply + 2]);
   const selectionOffset = f.calls.length;
   const selected = await f.entrypoints.submit(winner, invocation);
   assert.equal(selected.status, 'succeeded');
@@ -686,12 +809,12 @@ test('FR00-52 traces local repair SDK requests by phase', async (t) => {
   const queryOffset = f.calls.length;
   assert.deepEqual(await f.entrypoints.query(winner, invocation), selected);
   const queryCounts = summarize(f.calls.slice(queryOffset));
-  assert.deepEqual(writeCounts, { 'database.startTransaction': 3, 'database.getDocument': 17,
-    'database.modifyDocument': 5, 'database.insertDocument': 9, 'database.commitTransaction': 3 });
-  assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 14,
-    'database.modifyDocument': 3, 'database.insertDocument': 7, 'database.commitTransaction': 1 });
+  assert.deepEqual(writeCounts, { 'database.startTransaction': 3, 'database.getDocument': 21,
+    'database.modifyDocument': 5, 'database.insertDocument': 11, 'database.commitTransaction': 3 });
+  assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 20,
+    'database.modifyDocument': 4, 'database.insertDocument': 7, 'database.commitTransaction': 1 });
   assert.deepEqual(queryCounts, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
-  assert.equal(Object.values(selectionCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.select);
+  assert.equal(Object.values(selectionCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.select + 7);
   assert.equal(Object.values(queryCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.query);
 });
 

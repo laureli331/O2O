@@ -48,6 +48,8 @@ export interface CurrentSelectionFacts {
   readonly applicationIsActive: boolean;
   readonly applicationActorId: string;
   readonly demandKind: string;
+  readonly repairRoundId?: string;
+  readonly repairDemandRevisionId?: string;
   readonly errandFeeYuan?: string;
   readonly acceptedErrandFeeYuan?: string;
 }

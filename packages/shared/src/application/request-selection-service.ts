@@ -37,6 +37,8 @@ interface SelectedTrade {
   readonly applicantAccountId: string;
   readonly commissionPolicyVersion: string;
   readonly commissionTerms: (typeof CURRENT_COMMISSION_POLICY.terms)['repair' | 'errand'];
+  readonly roundId?: string;
+  readonly demandRevisionId?: string;
 }
 
 export interface SelectionCommitContext {
@@ -124,6 +126,8 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
       objectId: command.objectId, round: demand.round, publisherAccountId: accountId,
       applicationId: facts.applicationId, applicantAccountId: facts.applicationActorId,
       commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version, commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
+      ...(demandKind === 'repair' && facts.repairRoundId && facts.repairDemandRevisionId
+        ? { roundId: facts.repairRoundId, demandRevisionId: facts.repairDemandRevisionId } : {}),
     };
     await claimAccountWriteControl(transaction, accountId, ports);
     if (await ports.selectDemandIfCurrent(transaction, demand) !== 1

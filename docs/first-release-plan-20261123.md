@@ -554,6 +554,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 核对现有写入、选择和查回路径，记录版本与轮次的逻辑映射、私密边界、索引及权限待证项。现有摘要读取不能替代版本详情接口，正式接线和预算须另行确认。保留原幂等键域，补充跨对象与异载荷回归。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。详见 [FR00-56 决策表](fr00-56-repair-wiring-decision.md)。
 
+#### FR00-57 维修版本候选接线
+
+用户确认 FR00-56 方案后，本地接通维修首版、轮次、私密关联与回执，申请和选人核对版本快照，公开详情过滤私密字段。113/113 定向测试、两套类型检查与工作区边界检查通过。真实 PG、审核目录、权限及真机仍待独立验证，OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。详见 [FR00-57 验收](fr00-57-repair-version-candidate.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

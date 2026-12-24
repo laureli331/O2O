@@ -5,6 +5,8 @@ import {
   type CloudBaseDocumentReadPort,
 } from './private-address-book-cloudbase-transaction-document-reader';
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
+import { readCurrentRepairVersion } from '../../../../packages/shared/src/application/repair-request-version';
+import { createCloudBaseRepairVersionReadPorts, type RepairVersionCollections } from './repair-version-cloudbase';
 
 export const localTx02SelectionCollections = {
   demands: 'sp08_tx02_local_demands',
@@ -13,16 +15,20 @@ export const localTx02SelectionCollections = {
 
 const ownershipFields = { _id: true, ownerAccountId: true } as const;
 const demandFields = { ...ownershipFields, kind: true, status: true, round: true, version: true,
-  timeVersion: true, serviceStartsAtEpochMs: true, serviceExpiresAtEpochMs: true, serviceFeeFen: true } as const;
+  timeVersion: true, serviceStartsAtEpochMs: true, serviceExpiresAtEpochMs: true, serviceFeeFen: true,
+  activeRevisionId: true, currentRoundId: true } as const;
 const applicationFields = { _id: true, objectId: true, round: true, applicantAccountId: true, status: true,
-  acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true } as const;
+  acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true,
+  roundId: true, acceptedDemandRevisionId: true } as const;
 
 type Demand = NonNullable<Awaited<ReturnType<SelectionSubmitPorts['readDemandForWrite']>>>;
 
 /** Candidate records for offline integration with SP15 and SP16. */
 export function createLocalCloudBaseSelectionRecords(
   readQualification: (transaction: SelectionTransaction, accountId: string) => Promise<unknown>,
+  repairCollections?: RepairVersionCollections,
 ) {
+  const versions = repairCollections ? createCloudBaseRepairVersionReadPorts<SelectionTransaction>(repairCollections) : null;
   const { demands, applications } = localTx02SelectionCollections;
   const readOwnedFields = async (view: CloudBaseDocumentReadPort, objectId: string) => {
     const row = await readCloudBaseTransactionDocument(view, demands, objectId, ownershipFields);
@@ -43,7 +49,8 @@ export function createLocalCloudBaseSelectionRecords(
     if (row?._id !== id || row.objectId !== demand.objectId || row.round !== demand.round || row.status !== 'active'
       || !identifier(row.applicantAccountId) || !positiveInteger(row.acceptedDemandVersion) || !positiveInteger(row.acceptedTimeVersion)) return null;
     return { applicationId: id, applicantAccountId: row.applicantAccountId, acceptedDemandVersion: row.acceptedDemandVersion,
-      acceptedTimeVersion: row.acceptedTimeVersion, acceptedServiceFeeFen: row.acceptedServiceFeeFen };
+      acceptedTimeVersion: row.acceptedTimeVersion, acceptedServiceFeeFen: row.acceptedServiceFeeFen,
+      roundId: row.roundId, acceptedDemandRevisionId: row.acceptedDemandRevisionId };
   }
 
   return {
@@ -57,6 +64,13 @@ export function createLocalCloudBaseSelectionRecords(
       const application = await readApplication(transaction, demand, applicationId);
       if (!application || !evaluateAccountQualification(application.applicantAccountId,
         await readQualification(transaction, application.applicantAccountId)).qualified) return null;
+      let repairLinks: { repairRoundId: string; repairDemandRevisionId: string } | undefined;
+      if (current.kind === 'repair') {
+        const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
+        const version = versions && await readCurrentRepairVersion(transaction, row, versions);
+        if (!version || application.roundId !== version.round._id || application.acceptedDemandRevisionId !== version.revision._id) return null;
+        repairLinks = { repairRoundId: String(version.round._id), repairDemandRevisionId: String(version.revision._id) };
+      }
 
       const facts = {
         demandId: demand.objectId, applicationDemandId: demand.objectId, demandKind: current.kind,
@@ -65,6 +79,7 @@ export function createLocalCloudBaseSelectionRecords(
         applicationAcceptedDemandVersion: application.acceptedDemandVersion,
         applicationAcceptedTimeVersion: application.acceptedTimeVersion,
         serviceStartsAtEpochMs: current.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: current.serviceExpiresAtEpochMs,
+        ...repairLinks,
       };
       if (current.kind === 'repair') return facts;
       if (!isCnyFen(current.serviceFeeFen) || !isCnyFen(application.acceptedServiceFeeFen)) return null;
@@ -83,6 +98,16 @@ export function createLocalCloudBaseSelectionRecords(
         || current.acceptedTimeVersion !== facts.applicationAcceptedTimeVersion
         || (facts.demandKind === 'errand' && (!isCnyFen(current.acceptedServiceFeeFen)
           || formatCnyFen(current.acceptedServiceFeeFen) !== facts.acceptedErrandFeeYuan))) return 0;
+      if (facts.demandKind === 'repair') {
+        const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
+        // The demand status has already changed in this transaction. The round remains open until this update.
+        const version = versions && await readCurrentRepairVersion(transaction, row, versions);
+        if (!version || current.roundId !== version.round._id || current.acceptedDemandRevisionId !== version.revision._id
+          || !repairCollections) return 0;
+        const changed = updatedRows(await transaction.collection(repairCollections.rounds).doc(String(version.round._id))
+          .update({ state: 'selected', selectedApplicationId: facts.applicationId, version: Number(version.round.version) + 1 }));
+        if (changed !== 1) return 0;
+      }
       return updatedRows(await transaction.collection(applications).doc(facts.applicationId).update({ status: 'selected' }));
     },
   } satisfies Pick<SelectionSubmitPorts, 'readDemandForWrite' | 'readSelectionFacts' | 'selectDemandIfCurrent' | 'selectApplicationIfCurrent'> & {

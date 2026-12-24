@@ -8,6 +8,13 @@ const readJson = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'ut
 const plan = readJson('docs/first-release-plan-20261123.json');
 const original = readJson(plan.originalPlan);
 
+test('FR00-57 records the local repair version evidence and remaining gates', () => {
+  const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+  assert.match(read('docs/first-release-plan-20261123.md'), /FR00-57[\s\S]*?fr00-57-repair-version-candidate\.md/);
+  const evidence = read('docs/fr00-57-repair-version-candidate.md');
+  for (const term of ['HOLD', '12/31', '真实 PG', '原键', '逻辑请求', '未验证']) assert.ok(evidence.includes(term), term);
+});
+
 test('first release references existing cards in an executable dependency order', () => {
   const originalIds = new Set(original.tasks.map((task) => task.id));
   const visited = new Set();
