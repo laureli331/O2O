@@ -513,6 +513,8 @@ test('FR00-24 consumes only committed intents, uses current round recipients and
 
       const historicalTrade = { ...trade, commissionPolicyVersion: 'test-history', commissionTerms: { rateBasisPoints: 712, capFen: 1000 } };
       f.seed('sp08_selection_trades', trade._id, historicalTrade);
+      const historicalReceipt = f.all('sp08_selection_receipts').find(({ transactionId }) => transactionId === trade._id);
+      assert.ok(historicalReceipt);
       const newApp = { ...application, _id: 'new-round-application', round: 2, acceptedDemandVersion: 3 };
       f.seed(applications, newApp._id, newApp);
       f.seed(demands, command.objectId, { ...demand, round: 2, version: 3, applicationIds: [newApp._id] });
@@ -521,6 +523,8 @@ test('FR00-24 consumes only committed intents, uses current round recipients and
       assert.equal(f.all(outbox).length, 5);
       assert.equal(f.all(outbox).filter(({ round, state }) => round === 2 && state === 'pending').length, 2);
       assert.deepEqual(f.read('sp08_selection_trades', trade._id), historicalTrade);
+      assert.deepEqual(f.read('sp08_selection_receipts', historicalReceipt._id), historicalReceipt);
+      assert.equal(f.all('sp08_selection_receipts').length, 2);
       assert.equal((await f.service.query(command)).transactionId, trade._id);
     });
   }
