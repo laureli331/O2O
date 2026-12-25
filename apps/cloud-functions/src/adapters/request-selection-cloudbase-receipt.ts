@@ -16,6 +16,12 @@ export function createCloudBaseRequestSelectionReceiptInsert(collection: string)
     if (typeof claimId !== 'string' || claimId.trim().length === 0) throw new Error('SELECTION_INVALID_RECEIPT_KEY');
     const record: Record<string, unknown> = { _id: claimId };
     for (const field of FIELDS) record[field] = receipt[field];
+    if (receipt.applicationVersion !== undefined || receipt.applicationRevisionId !== undefined) {
+      if (!Number.isSafeInteger(receipt.applicationVersion) || (receipt.applicationVersion ?? 0) < 1
+        || typeof receipt.applicationRevisionId !== 'string' || !receipt.applicationRevisionId.trim()) throw new Error('SELECTION_INVALID_RECEIPT_VERSION');
+      record.applicationVersion = receipt.applicationVersion;
+      record.applicationRevisionId = receipt.applicationRevisionId;
+    }
     const result: unknown = await transaction.collection(collection).add(record);
     const confirmed = requireSingleDocumentAddReceipt(result, 'transaction');
     if (confirmed.documentId !== claimId) throw new Error('SELECTION_RECEIPT_UNCONFIRMED');
@@ -38,6 +44,14 @@ export async function readCloudBaseRequestSelectionReceipt(
   for (const field of FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(record, field)) throw new Error('SELECTION_INVALID_RECEIPT_READ_RESULT');
     projected[field] = record[field];
+  }
+  const hasVersion = Object.hasOwn(record, 'applicationVersion');
+  if (hasVersion !== Object.hasOwn(record, 'applicationRevisionId')) throw new Error('SELECTION_INVALID_RECEIPT_READ_RESULT');
+  if (hasVersion) {
+    if (typeof record.applicationVersion !== 'number' || !Number.isSafeInteger(record.applicationVersion) || record.applicationVersion < 1
+      || typeof record.applicationRevisionId !== 'string' || !record.applicationRevisionId.trim()) throw new Error('SELECTION_INVALID_RECEIPT_READ_RESULT');
+    projected.applicationVersion = record.applicationVersion;
+    projected.applicationRevisionId = record.applicationRevisionId;
   }
   return projected;
 }

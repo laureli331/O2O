@@ -54,12 +54,14 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
 
   for (const demandKind of ['repair', 'errand']) {
     await context.test(demandKind, async () => {
+      const selection = demandKind === 'repair' ? { ...command, payload: { ...command.payload,
+        applicationVersion: 1, applicationRevisionId: 'application-revision-1' } } : command;
       const facts = { demandKind, demandId: 'd', applicationDemandId: 'd', applicationId: 'a', applicationActorId: 'provider',
         demandVersion: 1, timeVersion: 1, applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1,
         serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, applicationIsActive: true };
       if (demandKind === 'errand') Object.assign(facts, { errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' });
       else Object.assign(facts, { repairRoundId: 'round-1', repairDemandRevisionId: 'demand-revision-1',
-        repairApplicationRevisionId: 'application-revision-1' });
+        repairApplicationRevisionId: 'application-revision-1', repairApplicationVersion: 1 });
       const calls = [];
       const transaction = {};
       let accountId = 'owner';
@@ -78,7 +80,7 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
             applicantAccountId: 'provider', commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version,
             commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
             ...(demandKind === 'repair' ? { roundId: 'round-1', demandRevisionId: 'demand-revision-1',
-              applicationRevisionId: 'application-revision-1' } : {}) });
+              applicationRevisionId: 'application-revision-1', applicationVersion: 1 } : {}) });
           return 'trade-1';
         },
         insertAuthorization: () => {},
@@ -104,18 +106,18 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
       };
       assert.equal((await submitRequestSelection(null, ports)).kind, 'invalid-command');
       assert.deepEqual(calls, []);
-      assert.deepEqual(await submitRequestSelection(command, ports),
+      assert.deepEqual(await submitRequestSelection(selection, ports),
         { kind: 'selected', requestId: 'original', round: 1, transactionId: 'trade-1' });
       assert.deepEqual(calls.splice(0), ['begin', ...orderedPorts, 'commit']);
 
       accountId = 'other';
-      assert.deepEqual(await submitRequestSelection(command, ports), { kind: 'forbidden' });
+      assert.deepEqual(await submitRequestSelection(selection, ports), { kind: 'forbidden' });
       assert.deepEqual(calls.splice(0), ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'commit']);
 
       accountId = 'owner';
       if (demandKind === 'repair') facts.applicationAcceptedTimeVersion = 2;
       else facts.acceptedErrandFeeYuan = '12.31';
-      assert.deepEqual(await submitRequestSelection(command, ports), { kind: 'stale-or-invalid' });
+      assert.deepEqual(await submitRequestSelection(selection, ports), { kind: 'stale-or-invalid' });
       assert.deepEqual(calls, ['begin', 'findBindingsForWrite', 'readDemandForWrite', 'readOriginalForWrite', 'readPublisherQualification', 'readSelectionFacts', 'commit']);
     });
   }
@@ -269,7 +271,8 @@ test('FR00-09 selection model recovers the committed round and leaves competing 
         const intent = (applicationId, overrides = {}) => ({ protocolVersion: 1,
           requestId: `request-${applicationId}`, objectId: 'd', operation: 'request.select',
           operationKey: `key-${applicationId}`, expectedVersion: 1,
-          payload: { applicationId, acceptedTimeVersion: 1 }, ...overrides });
+          payload: { applicationId, acceptedTimeVersion: 1, ...(kind === 'repair'
+            ? { applicationVersion: 1, applicationRevisionId: `revision-${applicationId}` } : {}) }, ...overrides });
 
         async function authorize(input, openId) {
           const parsed = parseRequestSelectionCommand(input);
@@ -317,6 +320,7 @@ test('FR00-09 selection model recovers the committed round and leaves competing 
             applicationAcceptedTimeVersion: 1, serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300,
             trustedNowEpochMs: 100, applicationId, applicationIsActive: applications.has(applicationId),
             applicationActorId: 'provider', demandKind: kind,
+            ...(kind === 'repair' ? { repairApplicationVersion: 1, repairApplicationRevisionId: `revision-${applicationId}` } : {}),
             errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3',
           });
           if (!matches) return 'stale-or-invalid';
@@ -519,10 +523,12 @@ test('application and selection require their own acceptance fields', () => {
 });
 
 test('selection matcher requires active current application, future service window within 720h and exact errand fee', () => {
-  const parsed = parseRequestSelectionCommand({ protocolVersion: 1, requestId: 's', objectId: 'd', operation: 'request.select', operationKey: 'k', expectedVersion: 5, payload: { applicationId: 'a', acceptedTimeVersion: 3 } });
+  const base = { protocolVersion: 1, requestId: 's', objectId: 'd', operation: 'request.select', operationKey: 'k', expectedVersion: 5, payload: { applicationId: 'a', acceptedTimeVersion: 3 } };
+  const parsed = parseRequestSelectionCommand({ ...base, payload: { ...base.payload, applicationVersion: 1, applicationRevisionId: 'rev' } });
+  const errandParsed = parseRequestSelectionCommand(base);
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
-  const facts = { demandId: 'd', applicationDemandId: 'd', demandVersion: 5, timeVersion: 3, applicationAcceptedDemandVersion: 5, applicationAcceptedTimeVersion: 3, serviceStartsAtEpochMs: 2_000_000, serviceExpiresAtEpochMs: 2_100_000, trustedNowEpochMs: 1_000_000, applicationId: 'a', applicationIsActive: true, applicationActorId: 'provider', demandKind: 'repair' };
+  const facts = { demandId: 'd', applicationDemandId: 'd', demandVersion: 5, timeVersion: 3, applicationAcceptedDemandVersion: 5, applicationAcceptedTimeVersion: 3, serviceStartsAtEpochMs: 2_000_000, serviceExpiresAtEpochMs: 2_100_000, trustedNowEpochMs: 1_000_000, applicationId: 'a', applicationIsActive: true, applicationActorId: 'provider', demandKind: 'repair', repairApplicationVersion: 1, repairApplicationRevisionId: 'rev' };
   assert.equal(matchesCurrentSelectionFacts(parsed.value, facts), true);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, applicationIsActive: false }), false);
   for (const applicationIsActive of ['false', 1, null, undefined]) {
@@ -538,15 +544,15 @@ test('selection matcher requires active current application, future service wind
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandId: 'another-demand' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 721 * 60 * 60 * 1000 + 1_000_000 }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, serviceExpiresAtEpochMs: 720 * 60 * 60 * 1000 + 1_000_000 }), true);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' }), true);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.31' }), false);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', acceptedErrandFeeYuan: '12.30' }), false);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30' }), false);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand' }), false);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: 'bad', acceptedErrandFeeYuan: '12.30' }), false);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: 'bad' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' }), true);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.31' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', acceptedErrandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: 'bad', acceptedErrandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', errandFeeYuan: '12.30', acceptedErrandFeeYuan: 'bad' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, facts), true);
-  assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'errand', demandVersion: 7, applicationAcceptedDemandVersion: 5, errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.30' }), false);
+  assert.equal(matchesCurrentSelectionFacts(errandParsed.value, { ...facts, demandKind: 'errand', demandVersion: 7, applicationAcceptedDemandVersion: 5, errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.30' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'other' }), false);
   assert.equal(matchesCurrentSelectionFacts(parsed.value, { ...facts, demandKind: 'invalid' }), false);
   assert.match(REQUEST_SELECTION_BOUNDARY.evidence, /physical indexes/);
@@ -595,6 +601,7 @@ test('publication, application and selection share the same demand terms locally
       const selectionFor = ({ demandVersion, timeVersion }) => {
         const parsed = parseRequestSelectionCommand(command('request.select', {
           applicationId: 'application-1', acceptedTimeVersion: timeVersion,
+          ...(kind === 'repair' ? { applicationVersion: 1, applicationRevisionId: 'application-revision-1' } : {}),
         }, demandVersion));
         assert.equal(parsed.ok, true);
         return parsed.value;
@@ -612,6 +619,7 @@ test('publication, application and selection share the same demand terms locally
         applicationIsActive: true,
         applicationActorId: 'provider',
         demandKind: kind,
+        ...(kind === 'repair' ? { repairApplicationVersion: 1, repairApplicationRevisionId: 'application-revision-1' } : {}),
         errandFeeYuan: published.payload.serviceFeeYuan,
         acceptedErrandFeeYuan: application.payload.acceptedServiceFeeYuan,
       });

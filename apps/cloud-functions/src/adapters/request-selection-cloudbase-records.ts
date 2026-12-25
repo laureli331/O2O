@@ -39,7 +39,8 @@ export function createLocalCloudBaseSelectionRecords(
 
   async function readDemand(transaction: SelectionTransaction, objectId: string) {
     const row = await readCloudBaseTransactionDocument(transaction, demands, objectId, demandFields);
-    if (row?._id !== objectId || !identifier(row.ownerAccountId) || !positiveInteger(row.round) || !positiveInteger(row.version)) return null;
+    if (row?._id !== objectId || (row.kind !== 'repair' && row.kind !== 'errand') || !identifier(row.ownerAccountId)
+      || !positiveInteger(row.round) || !positiveInteger(row.version)) return null;
     return { objectId, ownerAccountId: row.ownerAccountId, round: row.round, version: row.version,
       openForSelection: row.status === 'open', kind: row.kind, timeVersion: row.timeVersion,
       serviceStartsAtEpochMs: row.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: row.serviceExpiresAtEpochMs,
@@ -67,19 +68,19 @@ export function createLocalCloudBaseSelectionRecords(
       const application = await readApplication(transaction, demand, applicationId);
       if (!application || !evaluateAccountQualification(application.applicantAccountId,
         await readQualification(transaction, application.applicantAccountId)).qualified) return null;
-      let repairLinks: { repairRoundId: string; repairDemandRevisionId: string; repairApplicationRevisionId: string } | undefined;
+      let repairLinks: { repairRoundId: string; repairDemandRevisionId: string; repairApplicationRevisionId: string; repairApplicationVersion: number } | undefined;
       if (current.kind === 'repair') {
         const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
         const version = versions && await readCurrentRepairVersion(transaction, row, versions);
-        if (!version || row?.repairApplicationKeyVersion !== 1 || !repairCollections?.applicationRevisions || application.version !== 1 || typeof application.activeRevisionId !== 'string'
+        if (!version || row?.repairApplicationKeyVersion !== 1 || !repairCollections?.applicationRevisions || !positiveInteger(application.version) || typeof application.activeRevisionId !== 'string'
           || application.roundId !== version.round._id || application.acceptedDemandRevisionId !== version.revision._id) return null;
         const applicationRevision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, application.activeRevisionId);
-        // Existing selection commands do not identify an application revision. Reapplications require a versioned command.
         if (!matchesRepairApplicationRevision(application, applicationRevision, sha256Utf8Hex)
-          || applicationRevision.revision !== 1 || applicationRevision.action !== 'submit'
+          || applicationRevision.revision !== application.version
+          || (applicationRevision.action !== 'submit' && applicationRevision.action !== 'reapply')
           || applicationRevision.priceVersion !== version.revision.priceVersion) return null;
         repairLinks = { repairRoundId: String(version.round._id), repairDemandRevisionId: String(version.revision._id),
-          repairApplicationRevisionId: application.activeRevisionId };
+          repairApplicationRevisionId: application.activeRevisionId, repairApplicationVersion: application.version };
       }
 
       const facts = {
@@ -109,12 +110,17 @@ export function createLocalCloudBaseSelectionRecords(
         || (facts.demandKind === 'errand' && (!isCnyFen(current.acceptedServiceFeeFen)
           || formatCnyFen(current.acceptedServiceFeeFen) !== facts.acceptedErrandFeeYuan))) return 0;
       if (facts.demandKind === 'repair') {
-        if (!repairCollections?.applicationRevisions || current.version !== 1 || current.activeRevisionId !== facts.repairApplicationRevisionId) return 0;
+        if (!repairCollections?.applicationRevisions || !positiveInteger(current.version)
+          || current.version !== facts.repairApplicationVersion || typeof current.activeRevisionId !== 'string'
+          || current.activeRevisionId !== facts.repairApplicationRevisionId) return 0;
         const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
         // The demand status has already changed in this transaction. The round remains open until this update.
         const version = versions && await readCurrentRepairVersion(transaction, row, versions);
         if (!version || row?.repairApplicationKeyVersion !== 1 || current.roundId !== version.round._id || current.acceptedDemandRevisionId !== version.revision._id
           || !repairCollections) return 0;
+        const revision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, current.activeRevisionId);
+        if (!matchesRepairApplicationRevision(current, revision, sha256Utf8Hex) || revision.revision !== current.version
+          || (revision.action !== 'submit' && revision.action !== 'reapply') || revision.priceVersion !== version.revision.priceVersion) return 0;
         const changed = updatedRows(await transaction.collection(repairCollections.rounds).doc(String(version.round._id))
           .update({ state: 'selected', selectedApplicationId: facts.applicationId, version: Number(version.round.version) + 1 }));
         if (changed !== 1) return 0;

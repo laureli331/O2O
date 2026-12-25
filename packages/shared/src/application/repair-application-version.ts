@@ -33,7 +33,10 @@ export function matchesRepairApplicationRevision(main: Record<string, unknown>, 
     && revision._id === main.activeRevisionId && revision.applicationId === main._id
     && revision.demandRevisionId === main.acceptedDemandRevisionId
     && revision.timeVersion === main.acceptedTimeVersion && positive(revision.priceVersion)
-    && (revision.action === 'submit' || revision.action === 'withdraw' || revision.action === 'reapply');
+    && main.version === revision.revision
+    && ((revision.action === 'submit' && revision.revision === 1)
+      || (revision.action === 'withdraw' && revision.revision > 1)
+      || (revision.action === 'reapply' && revision.revision >= 3));
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }

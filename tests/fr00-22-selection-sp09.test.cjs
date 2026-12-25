@@ -31,6 +31,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/errand-request-publication.ts';
     export * from './packages/shared/src/contracts/repair-request-publication.ts';
     export * from './packages/shared/src/contracts/request-application-command.ts';
+    export * from './packages/shared/src/contracts/request-selection-command.ts';
     export * from './packages/shared/src/contracts/idempotency.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
@@ -48,15 +49,22 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt, readVerifiedInvocationIdentity,
   createRequestSelectionRoundDocumentId } = loaded.exports;
 
-const appId = 'wx0000000000000001';
-const environmentId = 'offline-fr00-25-only';
+const appId = 'wx2414399d423dfb65';
+const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
 const invocation = { source: 'wechat-mini-program', environmentId, appId, openId: 'publisher' };
 const owner = 'owner';
 const fixtureHash = (parts) => require('node:crypto').createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const fixtureApplicationId = (round, account) => 'repair_app_v1_' + fixtureHash(['o2o.repair.application.v1', round, account]);
 const fixtureApplicationRevisionId = (id, revision) => 'repair_app_rev_v1_' + fixtureHash(['o2o.repair.application-revision.v1', id, revision]);
+const selectionPayload = (kind, applicationId, acceptedTimeVersion = 1, applicationVersion = 1) => ({
+  applicationId, acceptedTimeVersion, ...(kind === 'repair'
+    ? { applicationVersion, applicationRevisionId: fixtureApplicationRevisionId(applicationId, applicationVersion) } : {}),
+});
 const command = { protocolVersion: 1, requestId: 'test-request', objectId: 'demand-1', operation: 'request.select',
-  operationKey: 'test-operation', expectedVersion: 1, payload: { applicationId: fixtureApplicationId('round-1', 'applicant'), acceptedTimeVersion: 1 } };
+  operationKey: 'test-operation', expectedVersion: 1, payload: { applicationId: fixtureApplicationId('round-1', 'applicant'), acceptedTimeVersion: 1,
+    applicationVersion: 1, applicationRevisionId: fixtureApplicationRevisionId(fixtureApplicationId('round-1', 'applicant'), 1) } };
+const legacyCommand = { ...command, payload: { applicationId: command.payload.applicationId, acceptedTimeVersion: 1 } };
+const repairCommand = command;
 const bindingId = (openId) => sp09BindingDocumentId({ appId, openId });
 const { demands, applications } = localTx02SelectionCollections;
 const { grants, outbox, notices } = localTx02EffectsCollections;
@@ -114,6 +122,7 @@ function fixture(context, demandKind, settings = {}) {
   let beforeDemandRead;
   let failUpdate;
   let failInsert;
+  let readOverride;
   let beforeCommit;
   let loseAbortResponse = false;
   let nowMilliseconds = 100;
@@ -145,9 +154,10 @@ function fixture(context, demandKind, settings = {}) {
     if (action === 'database.getDocument') {
       if (name === demands && !params.projection) await beforeDemandRead?.(transactionId);
       if (name === tables.qualifications && id !== owner) await beforeFacts?.(transactionId);
+      const observed = readOverride?.(name, id, existing) ?? existing;
       const projection = params.projection && EJSON.parse(params.projection);
-      const projected = existing && projection
-        ? Object.fromEntries(Object.entries(existing).filter(([field]) => projection[field] === 1)) : existing;
+      const projected = observed && projection
+        ? Object.fromEntries(Object.entries(observed).filter(([field]) => projection[field] === 1)) : observed;
       return { data: { list: projected ? [JSON.stringify(projected)] : [] }, requestId };
     }
     if (action === 'database.modifyDocument') {
@@ -250,6 +260,7 @@ function fixture(context, demandKind, settings = {}) {
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
     snapshotKeys: () => new Set(records.keys()),
     setClock: (value) => { nowMilliseconds = value; },
+    setReadOverride: (value) => { readOverride = value; },
     writeFixtures: (work) => runAtomic(work), writeEntrypoint, writeQuery, isolatedWrite, isolatedSelection, isolatedSelectionAs,
     isolatedWriteError: () => isolatedWriteError,
     detail: (id) => runAtomic((tx) => readCloudBasePublicRepairDetail(tx, demands, id,
@@ -389,7 +400,7 @@ test('FR00-58 measures repair selection by distinct active roster size', async (
     g.seed(demands, d._id, { ...d, applicationIds: roster });
     const offset = g.calls.length;
     assert.equal((await g.service.submit(command)).kind, 'selected');
-      assert.equal(g.calls.length - offset, model.selectionCalls(size) + 1);
+      assert.equal(g.calls.length - offset, model.selectionCalls(size) + 2);
     const queryOffset = g.calls.length;
     assert.equal((await g.service.query(command)).kind, 'replayed');
     assert.equal(g.calls.length - queryOffset, 5);
@@ -414,7 +425,7 @@ test('FR00-58 separates rejected, rolled-back and unknown selection requests', a
   assert.deepEqual(wrongOwner, { 'database.startTransaction': 1, 'database.getDocument': 2, 'database.commitTransaction': 1 });
   f.failUpdate(repair.collections.rounds, 0);
   const rolledBack = await trace(async () => assert.equal((await f.entrypoints.submit(winner, invocation)).code, 'write-conflict'));
-  assert.deepEqual(rolledBack, { 'database.startTransaction': 1, 'database.getDocument': 18,
+  assert.deepEqual(rolledBack, { 'database.startTransaction': 1, 'database.getDocument': 19,
     'database.modifyDocument': 3, 'database.abortTransaction': 1 });
   assert.equal(rolledBack['database.abortTransaction'], 1);
   assert.equal(rolledBack['database.commitTransaction'], undefined);
@@ -423,7 +434,7 @@ test('FR00-58 separates rejected, rolled-back and unknown selection requests', a
   f.failUpdate(undefined);
   f.onCommit(() => { f.onCommit(undefined); return true; });
   const unknown = await trace(async () => assert.equal((await f.entrypoints.submit(winner, invocation)).status, 'unknown'));
-  assert.equal(Object.values(unknown).reduce((sum, n) => sum + n, 0), 34);
+  assert.equal(Object.values(unknown).reduce((sum, n) => sum + n, 0), 35);
   assert.equal(unknown['database.commitTransaction'], 1);
   assert.equal(unknown['database.abortTransaction'], undefined);
   const recovery = await trace(async () => assert.equal((await f.entrypoints.query(winner, invocation)).status, 'succeeded'));
@@ -543,7 +554,7 @@ test('FR00-59 bounds modeled SDK paths against actual candidate traces', async (
   assert.equal((await count(() => f.writeQuery(pub, invocation), model.publishQuery)).kind, 'replayed');
   assert.equal((await count(() => f.writeQuery(app, { ...invocation, openId: 'provider' }), model.applyQuery)).kind, 'replayed');
   assert.ok(await count(() => f.detail(winner.objectId), model.detail));
-  const selected = await count(() => f.isolatedSelection(winner), model.select + 1);
+  const selected = await count(() => f.isolatedSelection(winner), model.select + 2);
   assert.equal(selected.kind, 'selected');
   assert.equal((await count(() => f.service.query(winner), model.selectQuery)).kind, 'replayed');
 });
@@ -728,7 +739,8 @@ test('FR00-62 bundled write and independent query enforce repair evidence and ac
   assert.deepEqual(f.businessState(), committed);
   const select = { protocolVersion: 1, requestId: 'bundle-select', operationKey: 'bundle-select', objectId: publish.objectId,
     operation: 'request.select', expectedVersion: 1,
-    payload: { applicationId: application.result.resultId, acceptedTimeVersion: 1 } };
+    payload: { applicationId: application.result.resultId, acceptedTimeVersion: 1, applicationVersion: 1,
+      applicationRevisionId: fixtureApplicationRevisionId(application.result.resultId, 1) } };
   const selected = await f.entrypoints.submit(select, context);
   assert.equal(selected.status, 'succeeded');
   const selectionOffset = f.calls.length;
@@ -790,8 +802,14 @@ test('FR00-64 rejects legacy demands, operation-key mains and mismatched version
   assert.deepEqual(f.businessState(), before);
 });
 
-test('FR00-64 preserves withdrawn history, reuses the main and never selects a new revision with an old command', async (t) => {
-  const f = fixture(t, 'repair');
+test('FR00-65 bundled candidate selects only the current reapplication revision and recovers by original key', async (t) => {
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(mkdtempSync(join(tmpdir(), 'o2o-fr00-65-')));
+  const load = (name) => require(join(output, name, 'index.js')).bindLocalRuntime;
+  const selectionBinders = { submit: load('fr00Tx02Submit25'), query: load('fr00Tx02Query25') };
+  const f = fixture(t, 'repair', { writeBinder: load('fr00Tx02Write29'), queryBinder: load('fr00Tx02WriteQuery62'),
+    selectionBinder: (mode, database, options) => selectionBinders[mode](database, options) });
   const [first, other] = await persistLocalJourney(f, 'repair');
   const id = first.payload.applicationId;
   const main = f.read(applications, id);
@@ -815,12 +833,12 @@ test('FR00-64 preserves withdrawn history, reuses the main and never selects a n
   const reapply = { ...original, requestId: 'reapply', operationKey: 'reapply' };
   f.setClock(main.rankAt + 1000);
   f.failInsert(repair.collections.applicationRevisions);
-  assert.equal((await f.isolatedWrite(reapply, applicant)).status, 'rejected');
+  assert.equal((await f.writeEntrypoint(reapply, applicant)).status, 'rejected');
   assert.deepEqual(f.businessState(), withdrawn);
   assert.deepEqual(await f.writeQuery(reapply, applicant), { kind: 'unknown' });
   f.failInsert(undefined);
   const offset = f.calls.length;
-  const result = await f.isolatedWrite(reapply, applicant);
+  const result = await f.writeEntrypoint(reapply, applicant);
   assert.equal(result.status, 'succeeded');
   assert.equal(result.result.resultId, id);
   const current = f.read(applications, id);
@@ -836,9 +854,67 @@ test('FR00-64 preserves withdrawn history, reuses the main and never selects a n
   assert.deepEqual(f.read(demands, first.objectId).applicationIds, [first.payload.applicationId, other.payload.applicationId]);
   assert.equal((await f.writeQuery(original, applicant)).kind, 'replayed');
   assert.equal((await f.writeQuery(reapply, applicant)).kind, 'replayed');
-  assert.deepEqual(await f.isolatedSelection(first), { kind: 'stale-or-invalid' });
-  assert.deepEqual(await f.isolatedSelection({ ...first, operationKey: 'fresh-selection' }), { kind: 'stale-or-invalid' });
-  assert.equal((await f.isolatedSelection(other)).kind, 'selected');
+  assert.equal((await f.entrypoints.submit(first, invocation)).code, 'stale-or-invalid');
+  const currentSelection = { ...first, operationKey: 'fresh-selection', payload: selectionPayload('repair', id, 1, 3) };
+  const before = f.businessState();
+  for (const payload of [
+    { applicationId: id, acceptedTimeVersion: 1 },
+    selectionPayload('repair', id, 1, 1),
+    { ...currentSelection.payload, applicationVersion: 2 },
+    { ...currentSelection.payload, applicationRevisionId: main.activeRevisionId },
+    { ...currentSelection.payload, applicationVersion: undefined },
+    { ...currentSelection.payload, applicationRevisionId: undefined },
+  ]) {
+    assert.equal((await f.entrypoints.submit({ ...currentSelection, payload }, invocation)).status, 'rejected');
+    assert.deepEqual(f.businessState(), before);
+  }
+  const revision = f.read(repair.collections.applicationRevisions, revision3Id);
+  for (const changed of [{ ...revision, action: 'submit' }, { ...revision, priceVersion: 9 },
+    { ...revision, applicationId: 'wrong' }, { ...revision, revision: 1 }]) {
+    f.seed(repair.collections.applicationRevisions, revision3Id, changed);
+    const corrupted = f.businessState();
+    assert.equal((await f.entrypoints.submit(currentSelection, invocation)).code, 'stale-or-invalid');
+    assert.deepEqual(f.businessState(), corrupted);
+  }
+  f.seed(repair.collections.applicationRevisions, revision3Id, revision);
+  let revisionReads = 0;
+  f.setReadOverride((name, key, row) => name === repair.collections.applicationRevisions && key === revision3Id
+    && ++revisionReads === 2 ? { ...row, action: 'withdraw' } : undefined);
+  assert.notEqual((await f.entrypoints.submit(currentSelection, invocation)).status, 'succeeded');
+  assert.equal(revisionReads, 2);
+  assert.deepEqual(f.businessState(), before);
+  f.setReadOverride(undefined);
+  f.failUpdate(repair.collections.rounds, 0);
+  assert.notEqual((await f.entrypoints.submit(currentSelection, invocation)).status, 'succeeded');
+  assert.deepEqual(f.businessState(), before);
+  f.failUpdate(undefined);
+  const paused = latch();
+  const resume = latch();
+  f.pauseBeforeFacts(async () => { f.pauseBeforeFacts(undefined); paused.release(); await resume.waiting; });
+  const pending = f.entrypoints.submit(currentSelection, invocation);
+  await Promise.race([paused.waiting, pending.then(() => assert.fail('selection did not pause'))]);
+  let selected;
+  try { selected = await f.entrypoints.submit(currentSelection, invocation); } finally { resume.release(); }
+  assert.equal(selected.status, 'succeeded');
+  assert.notEqual((await pending).status, 'succeeded');
+  assert.equal(f.read('sp08_selection_trades', selected.transactionId).applicationRevisionId, revision3Id);
+  assert.equal(f.read('sp08_selection_trades', selected.transactionId).applicationVersion, 3);
+  const receipt = f.all('sp08_selection_receipts').find((row) => row.transactionId === selected.transactionId);
+  assert.equal(receipt.applicationVersion, 3);
+  assert.equal(receipt.applicationRevisionId, revision3Id);
+  const queryOffset = f.calls.length;
+  assert.equal((await f.entrypoints.query(currentSelection, invocation)).transactionId, selected.transactionId);
+  for (const payload of [{ ...currentSelection.payload, applicationVersion: 4 },
+    { ...currentSelection.payload, applicationRevisionId: main.activeRevisionId }]) {
+    assert.equal((await f.entrypoints.query({ ...currentSelection, payload }, invocation)).code, 'payload-mismatch');
+  }
+  const { applicationRevisionId: omitted, ...incompleteReceipt } = receipt;
+  f.seed('sp08_selection_receipts', receipt._id, incompleteReceipt);
+  assert.equal((await f.entrypoints.query(currentSelection, invocation)).status, 'failed');
+  f.seed('sp08_selection_receipts', receipt._id, receipt);
+  assert.equal(f.calls.slice(queryOffset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  assert.equal((await f.entrypoints.submit({ ...currentSelection, operationKey: 'after-selected' }, invocation)).code, 'stale-or-invalid');
+  assert.equal((await f.entrypoints.submit(other, invocation)).code, 'stale-or-invalid');
 });
 
 test('FR00-64 concurrent distinct keys cannot create two mains for the same account and round', async (t) => {
@@ -867,6 +943,46 @@ test('FR00-64 concurrent distinct keys cannot create two mains for the same acco
   assert.equal(f.all(applications).filter((row) => row.objectId === publish.objectId).length, 1);
   assert.equal((await f.writeQuery(winner, applicant)).kind, 'replayed');
   assert.deepEqual(await f.writeQuery(apply, applicant), { kind: 'unknown' });
+});
+
+test('FR00-65 reads a legacy receipt with its original digest and rejects legacy repair submissions', async (t) => {
+  const f = fixture(t, 'repair');
+  const legacy = legacyCommand;
+  const hash = (value) => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const key = loaded.exports.createIdempotencyDocumentId({ trustedScope: JSON.stringify([owner, legacy.objectId]),
+    operation: legacy.operation, operationKey: legacy.operationKey }, hash);
+  assert.equal(key.ok, true);
+  const digest = hash(JSON.stringify(['o2o.request.select', 1, legacy.expectedVersion,
+    legacy.payload.applicationId, legacy.payload.acceptedTimeVersion]));
+  f.seed('sp08_selection_receipts', key.documentId, { accountId: owner, objectId: legacy.objectId,
+    requestId: 'historical-request', digest, round: 1, transactionId: 'historical-trade' });
+  const before = f.businessState();
+  const offset = f.calls.length;
+  assert.deepEqual(await f.entrypoints.query(legacy, invocation),
+    { status: 'succeeded', requestId: 'historical-request', round: 1, transactionId: 'historical-trade' });
+  assert.equal((await f.entrypoints.submit(legacy, invocation)).code, 'stale-or-invalid');
+  assert.equal((await f.entrypoints.query(command, invocation)).code, 'payload-mismatch');
+  assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  assert.deepEqual(f.businessState(), before);
+});
+
+test('FR00-65 snapshots version fields once and rejects incomplete, invalid or throwing payloads', () => {
+  const { parseRequestSelectionCommand } = loaded.exports;
+  const reads = {};
+  const payload = {};
+  for (const [field, value] of Object.entries(command.payload)) Object.defineProperty(payload, field, {
+    enumerable: true, get() { reads[field] = (reads[field] ?? 0) + 1; return reads[field] === 1 ? value : null; },
+  });
+  const parsed = parseRequestSelectionCommand({ ...command, payload });
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.value.payload, command.payload);
+  assert.deepEqual(Object.values(reads), [1, 1, 1, 1]);
+  for (const payload of [
+    { ...legacyCommand.payload, applicationVersion: 1 }, { ...legacyCommand.payload, applicationRevisionId: 'rev' },
+    { ...command.payload, applicationVersion: 0 }, { ...command.payload, applicationVersion: '1' },
+    { ...command.payload, applicationVersion: NaN }, { ...command.payload, applicationRevisionId: ' bad ' },
+    { ...command.payload, get applicationRevisionId() { throw Error('synthetic'); } },
+  ]) assert.equal(parseRequestSelectionCommand({ ...command, payload }).ok, false);
 });
 
 test('FR00-63 distinguishes candidate keys and logical uniqueness from deployed indexes', () => {
@@ -949,7 +1065,7 @@ test('FR00-59 synthetic confirmed cancellation opens a new round without revivin
   const selectionOffset = f.calls.length;
   const selected = await f.isolatedSelection(first);
   assert.equal(selected.kind, 'selected');
-  assert.equal(f.calls.length - selectionOffset, 35);
+  assert.equal(f.calls.length - selectionOffset, 36);
   assert.deepEqual(await f.isolatedSelection({ ...first, operationKey: 'same-round-again' }), { kind: 'stale-or-invalid' });
   assert.equal(f.all('sp08_selection_trades').length, 1);
   const demand = f.read(demands, first.objectId);
@@ -1008,11 +1124,12 @@ test('FR00-59 synthetic confirmed cancellation opens a new round without revivin
     payload: { ...first.payload, acceptedTimeVersion: 2 } };
   assert.deepEqual(await f.isolatedSelection(stale), { kind: 'stale-or-invalid' });
   const next = { ...stale, requestId: 'round2-select', operationKey: 'round2-select',
-    payload: { applicationId: submitted.result.resultId, acceptedTimeVersion: 2 } };
+    payload: { applicationId: submitted.result.resultId, acceptedTimeVersion: 2, applicationVersion: 1,
+      applicationRevisionId: fixtureApplicationRevisionId(submitted.result.resultId, 1) } };
   const selectOffset = f.calls.length;
   const selected2 = await f.isolatedSelection(next);
   assert.equal(selected2.kind, 'selected');
-  assert.equal(f.calls.length - selectOffset, 33);
+  assert.equal(f.calls.length - selectOffset, 34);
   assert.notEqual(selected2.transactionId, selected.transactionId);
   assert.equal(f.read('sp08_selection_trades', selected2.transactionId).roundId, roundId);
   assert.equal(f.read('sp08_selection_trades', trade._id).state, 'cancelled');
@@ -1051,6 +1168,7 @@ test('FR00-59 synthetic confirmed cancellation opens a new round without revivin
 
 test('FR00-22 verifies both TX02 submit orders against withdrawal and simulated rebind', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     for (const change of ['withdraw', 'rebind']) {
       await context.test(`${kind}: ${change} commits first`, async (t) => {
         const f = fixture(t, kind);
@@ -1148,6 +1266,7 @@ test('FR00-22 denies unverified contexts and aborts on malformed or unconfirmed 
 
 test('FR00-23 reads current demand and application records and rejects stale facts before any write', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       const demand = f.read(demands, command.objectId);
@@ -1215,6 +1334,7 @@ test('FR00-23 reads current demand and application records and rejects stale fac
 
 test('FR00-23 aborts both document updates and downstream writes if either receipt is unconfirmed', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       const baseline = f.businessState();
@@ -1235,8 +1355,9 @@ test('FR00-23 aborts both document updates and downstream writes if either recei
 
 test('FR00-23 keeps only the winning candidate across both selection orders', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     const second = { ...command, operationKey: 'second-operation', requestId: 'second-request',
-      payload: { ...command.payload, applicationId: kind === 'repair' ? fixtureApplicationId('round-1', 'another-applicant') : 'application-2' } };
+      payload: selectionPayload(kind, kind === 'repair' ? fixtureApplicationId('round-1', 'another-applicant') : 'application-2') };
     for (const [winner, loser] of [[command, second], [second, command]]) {
       await context.test(`${kind}: ${winner.payload.applicationId} first`, async (t) => {
         const f = fixture(t, kind);
@@ -1277,6 +1398,7 @@ test('FR00-23 keeps only the winning candidate across both selection orders', as
 
 test('FR00-24 grants current participants only directional fulfillment access', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       assert.equal(await f.service.readPrivate('uncommitted-trade', 'trade-contact'), null);
@@ -1312,6 +1434,7 @@ test('FR00-24 grants current participants only directional fulfillment access', 
 
 test('FR00-24 consumes only committed intents, uses current round recipients and deduplicates recovery', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       const application = f.read(applications, command.payload.applicationId);
@@ -1382,7 +1505,7 @@ test('FR00-24 consumes only committed intents, uses current round recipients and
       f.seed(demands, command.objectId, { ...demand, round: 2, version: 3, applicationIds: [newApp._id],
         ...(kind === 'repair' ? { currentRoundId: 'round-2' } : {}) });
       assert.equal((await f.service.submit({ ...command, requestId: 'next-round', operationKey: 'next-round', expectedVersion: 3,
-        payload: { ...command.payload, applicationId: newApp._id } })).kind, 'selected');
+        payload: selectionPayload(kind, newApp._id) })).kind, 'selected');
       assert.equal(f.all(outbox).length, 5);
       assert.equal(f.all(outbox).filter(({ round, state }) => round === 2 && state === 'pending').length, 2);
       assert.deepEqual(f.read('sp08_selection_trades', trade._id), historicalTrade);
@@ -1395,6 +1518,7 @@ test('FR00-24 consumes only committed intents, uses current round recipients and
 
 test('FR00-24 rolls back the entire selection on grant, outbox or receipt failure', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       const baseline = f.businessState();
@@ -1471,13 +1595,15 @@ async function persistLocalJourney(f, kind, options = {}) {
     assert.equal(submitted.status, 'succeeded', `${application.value.command.operation}: ${JSON.stringify(submitted)}`);
     const applicationId = submitted.result.resultId;
     assert.equal(typeof applicationId, 'string');
-    selections.push({ ...command, objectId, requestId: `choose-${id}`, operationKey: `choose-${id}`, payload: { applicationId, acceptedTimeVersion: 1 } });
+    selections.push({ ...command, objectId, requestId: `choose-${id}`, operationKey: `choose-${id}`, payload: { applicationId, acceptedTimeVersion: 1,
+      ...(kind === 'repair' ? { applicationVersion: 1, applicationRevisionId: fixtureApplicationRevisionId(applicationId, 1) } : {}) } });
   }
   return selections;
 }
 
 test('FR00-25 exercises both publication-to-selection journeys in both commit orders through the entrypoints', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     for (const winnerIndex of [0, 1]) {
       await context.test(`${kind}: candidate ${winnerIndex + 1} commits first`, async (t) => {
         const f = fixture(t, kind);
@@ -1553,10 +1679,10 @@ test('FR00-52 traces local repair SDK requests by phase', async (t) => {
   const queryCounts = summarize(f.calls.slice(queryOffset));
   assert.deepEqual(writeCounts, { 'database.startTransaction': 3, 'database.getDocument': 23,
     'database.modifyDocument': 5, 'database.insertDocument': 13, 'database.commitTransaction': 3 });
-  assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 21,
+  assert.deepEqual(selectionCounts, { 'database.startTransaction': 1, 'database.getDocument': 22,
     'database.modifyDocument': 4, 'database.insertDocument': 7, 'database.commitTransaction': 1 });
   assert.deepEqual(queryCounts, { 'database.startTransaction': 1, 'database.getDocument': 3, 'database.commitTransaction': 1 });
-  assert.equal(Object.values(selectionCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.select + 8);
+  assert.equal(Object.values(selectionCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.select + 9);
   assert.equal(Object.values(queryCounts).reduce((sum, n) => sum + n, 0), model.sdkCalls.query);
 });
 
@@ -1599,6 +1725,7 @@ test('FR00-48 repair journey selects once and recovers the original after a lost
 
 test('FR00-25 distinguishes rollback and unknown commit and recovers only the authorized original', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(kind, async (t) => {
       const f = fixture(t, kind);
       const [input, other] = await persistLocalJourney(f, kind);
@@ -1639,6 +1766,7 @@ test('FR00-25 distinguishes rollback and unknown commit and recovers only the au
 
 test('FR00-25 checks revocation before writing and leaves an unconfirmed rollback unknown', async (context) => {
   for (const kind of ['repair', 'errand']) {
+    const command = kind === 'repair' ? repairCommand : legacyCommand;
     await context.test(`${kind}: withdrawal wins`, async (t) => {
       const f = fixture(t, kind);
       const [input] = await persistLocalJourney(f, kind);

@@ -18,6 +18,7 @@ interface SelectionDemand {
   readonly round: number;
   readonly version: number;
   readonly openForSelection: boolean;
+  readonly kind?: unknown;
 }
 
 interface SelectionReceipt {
@@ -27,6 +28,8 @@ interface SelectionReceipt {
   readonly digest: string;
   readonly round: number;
   readonly transactionId: string;
+  readonly applicationVersion?: number;
+  readonly applicationRevisionId?: string;
 }
 
 interface SelectedTrade {
@@ -40,6 +43,7 @@ interface SelectedTrade {
   readonly roundId?: string;
   readonly demandRevisionId?: string;
   readonly applicationRevisionId?: string;
+  readonly applicationVersion?: number;
 }
 
 export interface SelectionCommitContext {
@@ -102,10 +106,11 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     const { accountId } = identity;
     const demand = await ports.readDemandForWrite(transaction, command.objectId);
     if (!demand || demand.ownerAccountId !== accountId || demand.objectId !== command.objectId) return { kind: 'forbidden' } as const;
+    if (demand.kind === 'repair' && command.payload.applicationVersion === undefined) return { kind: 'stale-or-invalid' } as const;
 
     const { claimId, digest } = selectionIdentity(accountId, command, ports.sha256Utf8Hex);
     const original = await ports.readOriginalForWrite(transaction, claimId);
-    if (original !== null) return readReceipt(original, accountId, command.objectId, digest);
+    if (original !== null) return readReceipt(original, accountId, command.objectId, digest, command.payload);
     const qualification = await ports.readPublisherQualification(transaction, accountId);
     if (!evaluateAccountQualification(accountId, qualification).qualified) return { kind: 'forbidden' } as const;
     if (demand.openForSelection !== true || !positiveInteger(demand.round)
@@ -130,7 +135,7 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
       commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version, commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
       ...(demandKind === 'repair' && facts.repairRoundId && facts.repairDemandRevisionId && facts.repairApplicationRevisionId
         ? { roundId: facts.repairRoundId, demandRevisionId: facts.repairDemandRevisionId,
-          applicationRevisionId: facts.repairApplicationRevisionId } : {}),
+          applicationRevisionId: facts.repairApplicationRevisionId, applicationVersion: facts.repairApplicationVersion } : {}),
     };
     await claimAccountWriteControl(transaction, accountId, ports);
     if (await ports.selectDemandIfCurrent(transaction, demand) !== 1
@@ -145,6 +150,8 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     await ports.insertNotificationIntent(transaction, transactionId, trade, commitContext);
     await ports.insertOriginal(transaction, claimId, {
       accountId, objectId: command.objectId, requestId: command.requestId, digest, round: demand.round, transactionId,
+      ...(demandKind === 'repair' ? { applicationVersion: command.payload.applicationVersion,
+        applicationRevisionId: command.payload.applicationRevisionId } : {}),
     });
     return { kind: 'selected', requestId: command.requestId, round: demand.round, transactionId } as const;
   });
@@ -166,19 +173,21 @@ export async function queryRequestSelection<T>(input: unknown, ports: RequestSel
     const access = await ports.readAuthorizedOriginal(view, accountId, command.objectId, claimId);
     if (access.kind === 'forbidden') return access;
     return access.original === null ? { kind: 'unknown', requestId: command.requestId } as const
-      : readReceipt(access.original, accountId, command.objectId, digest);
+      : readReceipt(access.original, accountId, command.objectId, digest, command.payload);
   });
 }
 
 function selectionIdentity(accountId: string, command: RequestSelectionCommand, sha256: IdempotencySha256Utf8Hex) {
   const { objectId, operation, operationKey, expectedVersion, payload } = command;
   const key = createIdempotencyDocumentId({ trustedScope: JSON.stringify([accountId, objectId]), operation, operationKey }, sha256);
-  const digest = sha256(JSON.stringify(['o2o.request.select', 1, expectedVersion, payload.applicationId, payload.acceptedTimeVersion]));
+  const digest = sha256(JSON.stringify(['o2o.request.select', 1, expectedVersion, payload.applicationId, payload.acceptedTimeVersion,
+    ...(payload.applicationVersion === undefined ? [] : [payload.applicationVersion, payload.applicationRevisionId])]));
   if (!key.ok || !/^[a-f0-9]{64}$/.test(digest)) throw new Error('SELECTION_INVALID_IDEMPOTENCY');
   return { claimId: key.documentId, digest };
 }
 
-function readReceipt(original: unknown, accountId: string, objectId: string, digest: string) {
+function readReceipt(original: unknown, accountId: string, objectId: string, digest: string,
+  payload: RequestSelectionCommand['payload']) {
   if (typeof original !== 'object' || original === null || Array.isArray(original)
     || !('accountId' in original) || original.accountId !== accountId
     || !('objectId' in original) || original.objectId !== objectId
@@ -189,6 +198,9 @@ function readReceipt(original: unknown, accountId: string, objectId: string, dig
     throw new Error('SELECTION_INVALID_ORIGINAL');
   }
   if (original.digest !== digest) return { kind: 'payload-mismatch' } as const;
+  if (payload.applicationVersion !== undefined && (!('applicationVersion' in original)
+    || original.applicationVersion !== payload.applicationVersion || !('applicationRevisionId' in original)
+    || original.applicationRevisionId !== payload.applicationRevisionId)) throw new Error('SELECTION_INVALID_ORIGINAL');
   return { kind: 'replayed', requestId: original.requestId, round: original.round, transactionId: original.transactionId } as const;
 }
 
