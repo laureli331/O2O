@@ -2508,6 +2508,13 @@ test('FR00-70 gateway registers notification routes without intercepting legacy 
   assert.equal(forwarded[2][0], otherEvent);
   assert.equal(await gateway.http('POST', '/api/v1/addressBook/update', 'legacy-body', invocation), fallbackResponse);
   assert.equal(forwarded[3][2], 'legacy-body');
+  for (const invalid of [{ ...otherQuery, protocolVersion: 2 }, { ...otherQuery, expectedVersion: 1 },
+    { ...otherQuery, payload: { ...otherQuery.payload, originalOperationKey: '' } }]) {
+    assert.equal((await post('/api/v1/operation/getResult', invalid)).statusCode, 400);
+    const rejected = await gateway.cloud({ module: 'operation', request: invalid }, invocation);
+    assert.equal(rejected.status, 'rejected');
+    assert.equal(rejected.requestId, rejected.error.requestId);
+  }
   assert.equal(f.calls.length, start);
   const listed = await post('/api/v1/notification/list', list);
   assert.equal(listed.statusCode, 200);

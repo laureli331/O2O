@@ -3,6 +3,7 @@ import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../c
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import type { CommandResult } from '../contracts/result';
 import type { NotificationNotice } from '../contracts/notification-route-result';
+import { parseOperationResultQuery } from '../contracts/operation-result-query';
 
 export type InboxNotice = NotificationNotice;
 export interface InboxPorts<T> extends AccountWriteControlStore<T> {
@@ -133,18 +134,9 @@ export async function getInboxOriginalResult<T>(input: unknown, resolveAccount: 
 }
 
 function parseOriginalQuery(input: unknown): { objectId: string; operationKey: string } | null {
-  try {
-    const fields = ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'];
-    if (!record(input) || Object.keys(input).some(k => !fields.includes(k)) || fields.some(k => !Object.hasOwn(input, k))) return null;
-    const { protocolVersion, requestId, objectId, operation, payload } = input;
-    if (protocolVersion !== 1 || !identifier(requestId) || !identifier(objectId) || operation !== 'getResult' || !record(payload)) return null;
-    const keys = ['module', 'originalOperation', 'originalOperationKey'];
-    if (Object.keys(payload).some(k => !keys.includes(k)) || keys.some(k => !Object.hasOwn(payload, k))) return null;
-    const { module, originalOperation, originalOperationKey } = payload;
-    if (module !== 'notification' || originalOperation !== 'read' || typeof originalOperationKey !== 'string'
-      || !originalOperationKey.trim()) return null;
-    return { objectId, operationKey: originalOperationKey };
-  } catch { return null; }
+  const query = parseOperationResultQuery(input);
+  return query && query.payload.module === 'notification' && query.payload.originalOperation === 'read'
+    ? { objectId: query.objectId, operationKey: query.payload.originalOperationKey } : null;
 }
 
 function parseList(input: unknown): { unread: boolean; cursor?: string } | { invalidCursor: true } | null {

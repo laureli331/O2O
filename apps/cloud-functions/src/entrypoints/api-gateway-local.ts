@@ -1,5 +1,6 @@
 import type { CommandResult } from '../../../../packages/shared/src/contracts/result';
 import { notificationRouteError, resolveNotificationHttpRoute } from '../../../../packages/shared/src/contracts/notification-route-result';
+import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import type { createLocalNotificationRouter } from './notification-router-local';
 
 type NotificationRouter = ReturnType<typeof createLocalNotificationRouter>;
@@ -24,6 +25,7 @@ export function createLocalApiGateway(router: NotificationRouter, fallback?: Gat
       if (!hasRequestId(request)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
       if (request.operation !== route.operation) return response(notificationRouteError(request.requestId, 'invalid-input', 'INVALID_OBJECT'));
       if (route.module === 'operation') {
+        if (!parseOperationResultQuery(request)) return response(notificationRouteError(request.requestId, 'invalid-input', 'INVALID_FIELD'));
         const target = resultTarget(request);
         if (target === 'invalid') return response(notificationRouteError(request.requestId, 'invalid-input', 'INVALID_FIELD'));
         if (target === 'other') return fallback ? fallback.http(method, path, body, context) : transport(404, 'NOT_FOUND');
@@ -46,11 +48,15 @@ export function createLocalApiGateway(router: NotificationRouter, fallback?: Gat
         let requestField;
         let target;
         try {
+          if (Object.keys(event).some(key => key !== 'module' && key !== 'request')) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
           requestField = Object.getOwnPropertyDescriptor(event, 'request');
           if (!requestField || !('value' in requestField) || !record(requestField.value)) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
           const id = Object.getOwnPropertyDescriptor(requestField.value, 'requestId');
           if (!id || !('value' in id) || typeof id.value !== 'string' || !id.value || id.value.trim() !== id.value) {
             return { transportError: 'INVALID_REQUEST_ENVELOPE' };
+          }
+          if (!dataQuery(requestField.value) || !parseOperationResultQuery(requestField.value)) {
+            return notificationRouteError(id.value, 'invalid-input', 'INVALID_FIELD');
           }
           target = resultTargetFromEventRequest(requestField.value);
         } catch { return { transportError: 'INVALID_REQUEST_ENVELOPE' }; }
@@ -106,6 +112,17 @@ function resultTargetFromEventRequest(request: Record<string, unknown>): 'notifi
     || !key || !('value' in key) || typeof key.value !== 'string' || !key.value.trim()) return 'invalid';
   if (module.value !== 'notification') return 'other';
   return operation.value === 'getResult' && original && 'value' in original && original.value === 'read' ? 'notification' : 'invalid';
+}
+function dataQuery(request: Record<string, unknown>): boolean {
+  const payload = Object.getOwnPropertyDescriptor(request, 'payload');
+  return Object.keys(request).every(key => {
+    const field = Object.getOwnPropertyDescriptor(request, key);
+    return !!field && 'value' in field;
+  }) && !!payload && 'value' in payload && record(payload.value)
+    && Object.keys(payload.value).every(key => {
+      const field = Object.getOwnPropertyDescriptor(payload.value, key);
+      return !!field && 'value' in field;
+    });
 }
 function hasRequestId(value: unknown): value is Record<string, unknown> & { requestId: string } {
   if (!record(value) || !Object.hasOwn(value, 'requestId')) return false;
