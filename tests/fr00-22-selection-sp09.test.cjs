@@ -276,12 +276,15 @@ function fixture(context, demandKind, settings = {}) {
     readPublisherQualification: (tx, id) => accountAccess.readQualification(tx, id, true),
   }, async (tx, id) => (await readCloudBaseTransactionDocument(tx, demands, id, { _id: true, applicationIds: true }))?.applicationIds));
   const isolatedSelection = isolatedSelectionAs('publisher');
-  const writeQuery = (settings.queryBinder ?? createCloudBaseLocalRequestWriteQuery)({ expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
+  const writeQueryOptions = { expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
     readVerifiedInvocation: (runtime) => runtime, runReadOnly: runAtomic,
     findBindingsForRead: (view, principal) => accountAccess.readBinding(view, principal, true),
     idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
-    sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') });
+    sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') };
+  const writeQuery = (settings.queryBinder ?? createCloudBaseLocalRequestWriteQuery)(writeQueryOptions);
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads, database,
+    gatewayConfig: { collections: writeCollections, time, sha256: sha, write: writeHost, repair: repairPorts,
+      selection: entrypointOptions, query: writeQueryOptions },
     control: accountAccess.writeControl,
     readBinding: (view, principal) => accountAccess.readBinding(view, principal, true),
     snapshotKeys: () => new Set(records.keys()),
@@ -2548,4 +2551,138 @@ test('FR00-70 gateway registers notification routes without intercepting legacy 
   assert.equal(forwarded.length, 4);
   const replay = await gateway.cloud({ module: 'notification', request: { ...read, requestId: 'retry' } }, invocation);
   assert.deepEqual(replay, JSON.parse(found.body).value.original);
+});
+
+test('FR00-71 bundled gateway runs the local repair journey and public withdrawal recovery', async (t) => {
+  const f = fixture(t, 'repair');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(join(require('node:os').tmpdir(), 'o2o-fr00-71-')));
+  const bundle = require(join(output, 'fr00RepairApiGateway71', 'index.js'));
+  const load = name => require(join(output, name, 'index.js')).bindLocalRuntime;
+  assert.deepEqual(bundle.main(), { status: 'rejected', code: 'runtime-verification-unavailable' });
+  const collections = { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: f.gatewayConfig.collections.idempotency };
+  const notifications = { collections, nowMilliseconds: f.gatewayConfig.time.nowMilliseconds,
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control };
+  const config = { ...f.gatewayConfig, readVerifiedInvocation: v => v };
+  assert.throws(() => bundle.bindLocalRuntime(f.database, notifications, { ...config,
+    repair: { ...config.repair, withdrawalOutbox: 'wrong' } }), /REPAIR_GATEWAY_INVALID_CONFIGURATION/);
+  assert.throws(() => bundle.bindLocalRuntime(f.database, { ...notifications,
+    collections: { ...collections, revisions: 'wrong' } }, config), /REPAIR_GATEWAY_INVALID_CONFIGURATION/);
+  const forwarded = [];
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, config, {
+    async http(...args) { forwarded.push(args); return { statusCode: 207, headers: { 'Content-Type': 'application/json' }, body: '{}' }; },
+    async cloud(...args) { forwarded.push(args); return { legacy: true }; },
+  });
+  const local = (path, command, caller = invocation) => gateway.http('POST', '/__local/fr00-71/repair/' + path, JSON.stringify(command), caller);
+  const cloud = (module, request, caller = invocation) => gateway.cloud({ module, request }, caller);
+  const observed = {};
+  const measure = async (name, run) => {
+    const start = f.calls.length;
+    const result = await run();
+    observed[name] = f.calls.length - start;
+    return result;
+  };
+  const publish = { protocolVersion: 1, requestId: 'publish-71', operationKey: 'publish-71', objectId: 'repair-71', operation: 'repair.publish',
+    payload: { title: '社区服务', description: '请帮忙处理', business: 'repair', community: '幸福社区', repairCategory: '家电',
+      imageAssetIds: [], privateDetailAddress: '合成地址', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const applicant = { ...invocation, openId: 'provider' };
+  f.qualify('applicant'); f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const apply = { protocolVersion: 1, requestId: 'apply-71', operationKey: 'apply-71', objectId: publish.objectId,
+    operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  const body = response => JSON.parse(response.body);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal(body(await measure('publish', () => local('publish', publish))).status, 'unknown');
+  const publishRecovery = await measure('publishQuery', () => cloud('repairCandidateQuery', { ...publish, requestId: 'publish-query' }));
+  assert.deepEqual(publishRecovery.value, { kind: 'publication', resultId: publish.objectId });
+  assert.equal(body(await local('publish', { ...publish, requestId: 'retry' }, applicant)).status, 'rejected');
+  assert.equal(body(await local('apply', apply, { ...applicant, environmentId: 'wrong' })).status, 'rejected');
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal(body(await measure('apply', () => local('apply', apply, applicant))).status, 'unknown');
+  const submitted = await measure('applyQuery', () => cloud('repairCandidateQuery', { ...apply, requestId: 'apply-query' }, applicant));
+  assert.equal(submitted.status, 'succeeded');
+  assert.equal((await cloud('repairCandidateQuery', apply, invocation)).status, 'unknown');
+  const applicationId = submitted.value.resultId;
+  const main = f.read(applications, applicationId);
+  const withdraw = { protocolVersion: 1, requestId: 'original-withdraw', operationKey: 'withdraw-71', objectId: applicationId,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  const postWithdraw = (command, caller) => gateway.http('POST', '/api/v1/application/withdraw', JSON.stringify({ ...command, operation: 'withdraw' }), caller);
+  assert.equal((await gateway.http('POST', '/api/v1/application/withdraw', JSON.stringify(withdraw), applicant)).statusCode, 400);
+  assert.equal((await postWithdraw(withdraw, invocation)).statusCode, 403);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(body(await measure('withdraw', () => postWithdraw(withdraw, applicant))), { status: 'unknown', requestId: 'original-withdraw' });
+  const lookup = { protocolVersion: 1, requestId: 'query-71', objectId: applicationId, operation: 'getResult',
+    payload: { module: 'application', originalOperation: 'withdraw', originalOperationKey: 'withdraw-71' } };
+  const offset = f.calls.length;
+  const recovered = await measure('withdrawQuery', () => cloud('operation', lookup, applicant));
+  assert.deepEqual(recovered, { status: 'succeeded', requestId: 'query-71', value: {
+    original: { status: 'succeeded', requestId: 'original-withdraw', value: { state: 'withdrawn', version: 2 } } } });
+  assert.deepEqual(f.calls.slice(offset).map(c => c.action), ['database.startTransaction', 'database.getDocument',
+    'database.getDocument', 'database.getDocument', 'database.getDocument', 'database.commitTransaction']);
+  assert.deepEqual(await cloud('operation', lookup, invocation), { status: 'unknown', requestId: 'query-71' });
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  const receipt = f.all(collections.idempotency).find(row => row.operation === 'application.withdraw');
+  assert.ok(receipt);
+  for (const changed of [{ ...receipt, requestId: undefined }, { ...receipt, roundId: 'wrong' }, { ...receipt, digest: 'wrong' }]) {
+    f.seed(collections.idempotency, receipt._id, changed);
+    assert.deepEqual(await cloud('operation', lookup, applicant), { status: 'unknown', requestId: 'query-71' });
+  }
+  f.seed(collections.idempotency, receipt._id, receipt);
+  const withdrawalEvent = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const workerOptions = { collections, nowMilliseconds: config.time.nowMilliseconds, readVerifiedInternalInvocation: v => v };
+  const consumeWithdrawal = load('fr00Tx02WithdrawNotice67')(f.database, workerOptions);
+  assert.equal((await consumeWithdrawal(withdrawalEvent._id, invocation)).status, 'rejected');
+  assert.equal((await consumeWithdrawal(withdrawalEvent._id, { source: 'internal-job', environmentId,
+    scope: 'tx02-withdrawal-notice-consume', eventId: withdrawalEvent._id, requestId: 'job' })).state, 'delivered');
+  const list = { protocolVersion: 1, requestId: 'list-71', objectId: 'me', operation: 'list', payload: {} };
+  const listed = await measure('list', () => cloud('notification', list));
+  assert.equal(listed.status, 'succeeded');
+  assert.equal(listed.value.items.length, 1);
+  const noticeId = listed.value.items[0].noticeId;
+  const read = { protocolVersion: 1, requestId: 'read-71', operationKey: 'read-key-71', objectId: noticeId,
+    operation: 'read', expectedVersion: 1, payload: {} };
+  assert.equal((await cloud('notification', read, applicant)).status, 'rejected');
+  assert.equal((await measure('read', () => cloud('notification', read))).status, 'succeeded');
+  const readLookup = { protocolVersion: 1, requestId: 'read-query-71', objectId: noticeId, operation: 'getResult',
+    payload: { module: 'notification', originalOperation: 'read', originalOperationKey: 'read-key-71' } };
+  assert.equal((await measure('readQuery', () => cloud('operation', readLookup))).value.original.requestId, 'read-71');
+  assert.equal(body(await postWithdraw({ ...withdraw, requestId: 'retry-withdraw' }, applicant)).requestId, 'original-withdraw');
+  assert.equal(body(await postWithdraw({ ...withdraw, payload: { roundId: 'wrong' } }, applicant)).status, 'rejected');
+  const reapply = { ...apply, requestId: 'reapply-71', operationKey: 'reapply-71' };
+  const again = await cloud('repairCandidate', reapply, applicant);
+  assert.equal(again.status, 'succeeded');
+  assert.equal(again.value.resultId, applicationId);
+  const select = { protocolVersion: 1, requestId: 'select-71', operationKey: 'select-71', objectId: publish.objectId,
+    operation: 'request.select', expectedVersion: 1, payload: selectionPayload('repair', applicationId, 1, 3) };
+  assert.equal((await cloud('repairCandidate', { ...select, payload: selectionPayload('repair', applicationId, 1, 1) })).status, 'rejected');
+  assert.equal((await cloud('repairCandidate', select, applicant)).status, 'rejected');
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const selected = await measure('select', () => cloud('repairCandidate', select));
+  assert.equal(selected.status, 'unknown');
+  const selectedRecovery = await measure('selectQuery', () => cloud('repairCandidateQuery', select));
+  assert.equal(selectedRecovery.status, 'succeeded');
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal((await cloud('repairCandidateQuery', select)).status, 'succeeded');
+  assert.equal((await cloud('repairCandidateQuery', { ...select, expectedVersion: 2 })).status, 'rejected');
+  const consumeSelection = load('fr00Tx02Notice25')(f.database, workerOptions);
+  const selectionEvents = f.all(outbox).filter(row => !row.eventType);
+  assert.ok(selectionEvents.length > 0);
+  for (const event of selectionEvents) assert.equal(await consumeSelection(event._id, { environmentId, scope: 'tx02-notice-consume' }), 'delivered');
+  const applicantInbox = await cloud('notification', list, applicant);
+  assert.equal(applicantInbox.status, 'succeeded');
+  assert.ok(applicantInbox.value.items.length > 0);
+  assert.deepEqual(await cloud('operation', lookup, applicant), recovered);
+  const before = f.businessState();
+  assert.equal(body(await local('apply', publish)).status, 'rejected');
+  assert.equal((await postWithdraw({ ...withdraw, requestId: '' }, applicant)).statusCode, 400);
+  assert.deepEqual(f.businessState(), before);
+  const legacy = { old: 'event' };
+  assert.deepEqual(await gateway.cloud(legacy, invocation), { legacy: true });
+  assert.equal(forwarded[0][0], legacy);
+  assert.doesNotMatch(JSON.stringify(recovered), /合成地址|openId|accountId|digest/);
+  assert.deepEqual(observed, { publish: 13, publishQuery: 4, apply: 17, applyQuery: 4, withdraw: 16,
+    withdrawQuery: 6, list: 12, read: 17, readQuery: 12, select: 33, selectQuery: 5 });
 });

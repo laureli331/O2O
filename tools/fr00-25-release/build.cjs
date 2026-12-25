@@ -27,6 +27,7 @@ const targets = [
   ['fr00InboxReadQuery68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'query');"],
   ['fr00NotificationRouter69', 'export const bindLocalRuntime = bindNotificationRouterCandidate;'],
   ['fr00ApiGateway70', 'export const bindLocalRuntime = bindApiGatewayCandidate;'],
+  ['fr00RepairApiGateway71', 'export const bindLocalRuntime = bindRepairApiGatewayCandidate;'],
 ];
 
 function buildCandidatePackages(parentDirectory = outputRoot) {
@@ -39,7 +40,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
       stdin: { resolveDir: __dirname, contents: `
         import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate, bindWriteQueryCandidate,
           bindWithdrawalNoticeCandidate, bindWithdrawalNoticeReadCandidate, bindInboxCandidate, bindNotificationRouterCandidate,
-          bindApiGatewayCandidate } from './candidate.ts';
+          bindApiGatewayCandidate, bindRepairApiGatewayCandidate } from './candidate.ts';
         export { main } from './candidate.ts';
         ${binding}
       ` },

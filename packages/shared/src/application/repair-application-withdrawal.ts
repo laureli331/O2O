@@ -4,6 +4,7 @@ import { claimAccountWriteControl, type AccountWriteControlStore } from './claim
 import { resolveAccountIdentity, type ResolveAccountIdentityPorts, type VerifiedWechatIdentity } from './resolve-account-identity';
 import { matchesRepairApplicationRevision, repairApplicationRevisionId, type RepairApplicationVersionPorts } from './repair-application-version';
 import { readCurrentRepairVersion, type RepairVersionPorts } from './repair-request-version';
+import { parseOperationResultQuery } from '../contracts/operation-result-query';
 
 export type RepairWithdrawalCommand = CommandEnvelope<{ readonly roundId: string }, 'application.withdraw'>;
 export function parseRepairWithdrawalCommand(input: unknown): RepairWithdrawalCommand | null {
@@ -43,7 +44,12 @@ export async function withdrawRepairApplication<T>(input: unknown, ports: Repair
     if (account.kind !== 'resolved') return { kind: 'forbidden' } as const;
     const { claimId, digest } = withdrawalIdentity(account.accountId, command, ports.sha256Utf8Hex);
     const prior = await ports.readReceipt(tx, claimId);
-    if (prior !== null) return withdrawalReceipt(prior, claimId, account.accountId, command, digest);
+    if (prior !== null) {
+      const replay = withdrawalReceipt(prior, claimId, account.accountId, command, digest);
+      if (replay.kind !== 'withdrawn') return replay;
+      return record(prior) && identifier(prior.requestId) ? { ...replay, originalRequestId: prior.requestId } as const
+        : { kind: 'unknown' } as const;
+    }
     const main = await ports.applications.readApplication(tx, command.objectId);
     if (!record(main) || main._id !== command.objectId || main.applicantAccountId !== account.accountId) return { kind: 'forbidden' } as const;
     if (main.status !== 'active' || main.roundId !== command.payload.roundId || main.version !== command.expectedVersion
@@ -72,7 +78,7 @@ export async function withdrawRepairApplication<T>(input: unknown, ports: Repair
       roundId: command.payload.roundId, objectId: main.objectId, recipientId: demand.ownerAccountId, createdAtMs: now,
       sourceVersion: version, requestId: command.requestId });
     await ports.createReceipt(tx, claimId, { accountId: account.accountId, objectId: command.objectId,
-      operation: command.operation, digest, state: 'withdrawn', version });
+      operation: command.operation, digest, state: 'withdrawn', version, requestId: command.requestId, roundId: command.payload.roundId });
     return { kind: 'withdrawn', state: 'withdrawn', version } as const;
   });
 }
@@ -91,6 +97,42 @@ export async function queryRepairApplicationWithdrawal<T>(input: unknown, ports:
     const { claimId, digest } = withdrawalIdentity(account.accountId, command, ports.sha256Utf8Hex);
     const prior = await ports.readReceipt(tx, claimId);
     return prior === null ? { kind: 'unknown' } as const : withdrawalReceipt(prior, claimId, account.accountId, command, digest);
+  });
+}
+
+/** Public 01.08 recovery. Legacy receipts without the original tracking ID remain unknown. */
+export async function queryRepairWithdrawalResult<T>(input: unknown, ports: IdentityPorts & {
+  readonly sha256Utf8Hex: IdempotencySha256Utf8Hex;
+  readonly runReadOnly: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
+  readonly findBindings: (tx: T, identity: VerifiedWechatIdentity) => Promise<unknown>;
+  readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
+  readonly readApplication: (tx: T, id: string) => Promise<unknown>;
+  readonly readRevision: (tx: T, id: string) => Promise<unknown>;
+}) {
+  const query = parseOperationResultQuery(input);
+  if (!query || query.payload.module !== 'application' || query.payload.originalOperation !== 'withdraw') return { kind: 'invalid-command' } as const;
+  return ports.runReadOnly(async tx => {
+    const account = await resolveAccountIdentity({ ...ports, findWechatAccountBindings: identity => ports.findBindings(tx, identity) });
+    if (account.kind !== 'resolved') return { kind: 'forbidden' } as const;
+    const key = createIdempotencyDocumentId({ trustedScope: JSON.stringify([account.accountId, query.objectId]),
+      operation: 'application.withdraw', operationKey: query.payload.originalOperationKey }, ports.sha256Utf8Hex);
+    if (!key.ok) return { kind: 'invalid-command' } as const;
+    const receipt = await ports.readReceipt(tx, key.documentId);
+    if (receipt === null) return { kind: 'unknown' } as const;
+    if (!record(receipt) || receipt._id !== key.documentId || receipt.accountId !== account.accountId
+      || receipt.objectId !== query.objectId || receipt.operation !== 'application.withdraw'
+      || receipt.state !== 'withdrawn' || !positive(receipt.version) || receipt.version < 2
+      || !identifier(receipt.requestId) || !identifier(receipt.roundId)) return { kind: 'unknown' } as const;
+    const main = await ports.readApplication(tx, query.objectId);
+    if (!record(main) || main._id !== query.objectId || main.applicantAccountId !== account.accountId
+      || main.roundId !== receipt.roundId) return { kind: 'unknown' } as const;
+    const revisionId = repairApplicationRevisionId(query.objectId, receipt.version, ports.sha256Utf8Hex);
+    const revision = await ports.readRevision(tx, revisionId);
+    const digest = ports.sha256Utf8Hex(JSON.stringify(['o2o.application.withdraw', 1, query.objectId, receipt.version - 1, receipt.roundId]));
+    if (receipt.digest !== digest || !record(revision) || revision._id !== revisionId || revision.applicationId !== query.objectId
+      || revision.revision !== receipt.version || revision.action !== 'withdraw') return { kind: 'unknown' } as const;
+    return { kind: 'found', original: { status: 'succeeded', requestId: receipt.requestId,
+      value: { state: 'withdrawn', version: receipt.version } } } as const;
   });
 }
 

@@ -346,3 +346,16 @@ test('FR00-20 keeps the accepted local evidence distinct from the cloud approval
   assert.match(section, /费用与可用性尚未复核/);
   assert.match(section, /A3-03 保持 HOLD，FR01 未放行，TX02 正式验收未执行/);
 });
+
+test('FR00-71 distinguishes local repair routes from unverified PRD mappings and cloud authorization', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-71[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-71\]\(fr00-71-repair-gateway\.md\)/);
+  assert.match(section, /PRD 完整映射待验证/);
+  assert.match(section, /A3-03 保持 HOLD/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-71-repair-gateway.md'), 'utf8');
+  assert.match(detail, /旧回执缺原请求号或轮次时返回 unknown/);
+  assert.match(detail, /撤回正式查回额外读取申请和历史版本/);
+  assert.match(detail, /真实网络请求、SDK 内部重试、费用、部署和清理上限未证/);
+});

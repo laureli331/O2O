@@ -2,6 +2,7 @@ import type { CommandResult } from '../../../../packages/shared/src/contracts/re
 import { notificationRouteError, resolveNotificationHttpRoute } from '../../../../packages/shared/src/contracts/notification-route-result';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import type { createLocalNotificationRouter } from './notification-router-local';
+import type { createLocalRepairRouter } from './repair-router-local';
 
 type NotificationRouter = ReturnType<typeof createLocalNotificationRouter>;
 export interface GatewayHttpResponse {
@@ -14,9 +15,10 @@ export interface GatewayFallback {
   readonly cloud: (event: unknown, context: unknown) => Promise<unknown>;
 }
 /** Register only the user notification routes. Other modules retain their own handlers. */
-export function createLocalApiGateway(router: NotificationRouter, fallback?: GatewayFallback) {
+export function createLocalApiGateway(router: NotificationRouter, fallback?: GatewayFallback, repair?: ReturnType<typeof createLocalRepairRouter>) {
   return {
     async http(method: string, path: string, body: string, context: unknown): Promise<GatewayHttpResponse> {
+      if (repair?.ownsHttp(path, body)) return repair.http(method, path, body, context);
       const route = resolveNotificationHttpRoute(path);
       if (!route) return fallback ? fallback.http(method, path, body, context) : transport(404, 'NOT_FOUND');
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
@@ -34,6 +36,7 @@ export function createLocalApiGateway(router: NotificationRouter, fallback?: Gat
       return result ? response(result) : transport(400, 'INVALID_REQUEST_ENVELOPE');
     },
     async cloud(event: unknown, context: unknown): Promise<unknown> {
+      if (repair?.ownsCloud(event)) return repair.cloud(event, context);
       // Preserve legacy envelopes for routes owned by other modules.
       if (!record(event)) return fallback ? fallback.cloud(event, context) : { transportError: 'ROUTE_NOT_FOUND' };
       let moduleField;

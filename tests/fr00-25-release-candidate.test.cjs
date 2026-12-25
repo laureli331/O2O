@@ -24,7 +24,7 @@ test('FR00-25/29/62/67 builds isolated candidates that fail closed by default', 
   assert.deepEqual(manifest.notificationRouteBudget, calculateNotificationRouteBudget());
   assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29', 'fr00Tx02WriteQuery62',
     'fr00Tx02WithdrawNotice67', 'fr00Tx02WithdrawNoticeQuery67', 'fr00Tx02WithdrawNoticeRead67',
-    'fr00InboxList68', 'fr00InboxRead68', 'fr00InboxReadQuery68', 'fr00NotificationRouter69', 'fr00ApiGateway70']);
+    'fr00InboxList68', 'fr00InboxRead68', 'fr00InboxReadQuery68', 'fr00NotificationRouter69', 'fr00ApiGateway70', 'fr00RepairApiGateway71']);
   const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
   const options = {
     readVerifiedInvocation: (value) => value,
@@ -45,6 +45,11 @@ test('FR00-25/29/62/67 builds isolated candidates that fail closed by default', 
     assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
       { status: 'rejected', code: 'runtime-verification-unavailable' });
     const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name === 'fr00RepairApiGateway71') {
+      assert.throws(() => bundle.bindLocalRuntime(database, { ...options, collections: { idempotency: 'i' } },
+        { collections: { idempotency: 'i' }, repair: { collections: {} }, query: {}, selection: {} }), /REPAIR_GATEWAY_INVALID_CONFIGURATION/);
+      continue;
+    }
     if (target.name === 'fr00ApiGateway70') {
       const gateway = bundle.bindLocalRuntime(database, { ...options, control: {}, cursorKey: 'synthetic-test-key-32-bytes-or-more',
         pageSize: 2, scanLimit: 10, collections: { demands: 'd', applications: 'a', applicationRevisions: 'ar',

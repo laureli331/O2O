@@ -2,7 +2,7 @@ import { createLocalRequestSelectionEntrypoints } from '../../apps/cloud-functio
 import { deliverLocalSelectionNotice } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-effects';
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN,
   createCloudBasePrivateAddressBookTransactionRunner } from '../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner';
-import { createCloudBaseLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteQuery } from '../../apps/cloud-functions/src/adapters/request-writes-cloudbase';
+import { createCloudBaseLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairWithdrawalResultQuery } from '../../apps/cloud-functions/src/adapters/request-writes-cloudbase';
 import { createCloudBaseWithdrawalNoticePorts, type WithdrawalNoticeCollections } from '../../apps/cloud-functions/src/adapters/repair-withdrawal-notice-cloudbase';
 import { readVerifiedInvocationIdentity } from '../../apps/cloud-functions/src/entrypoints/verified-invocation-identity';
 import { resolveAccountIdentity } from '../../packages/shared/src/application/resolve-account-identity';
@@ -13,6 +13,8 @@ import { createCloudBaseInboxPorts, type InboxConfiguration } from '../../apps/c
 import { listInbox, markInboxRead, getInboxOriginalResult } from '../../packages/shared/src/application/notification-inbox';
 import { createLocalNotificationRouter } from '../../apps/cloud-functions/src/entrypoints/notification-router-local';
 import { createLocalApiGateway, type GatewayFallback } from '../../apps/cloud-functions/src/entrypoints/api-gateway-local';
+import { createLocalRepairRouter } from '../../apps/cloud-functions/src/entrypoints/repair-router-local';
+import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from '../../apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase';
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
@@ -73,6 +75,49 @@ export function bindNotificationRouterCandidate(database: Database, options: Par
 export function bindApiGatewayCandidate(database: Database, options: Parameters<typeof bindNotificationRouterCandidate>[1],
   fallback?: GatewayFallback) {
   return createLocalApiGateway(bindNotificationRouterCandidate(database, options), fallback);
+}
+
+/** Explicit local composition. The platform host and production registration remain unconfigured. */
+export function bindRepairApiGatewayCandidate(database: Database, notifications: Parameters<typeof bindNotificationRouterCandidate>[1], config: {
+  readonly collections: Parameters<typeof bindWriteCandidate>[1];
+  readonly time: Parameters<typeof bindWriteCandidate>[2];
+  readonly sha256: Parameters<typeof bindWriteCandidate>[3];
+  readonly readVerifiedInvocation: (context: unknown) => unknown;
+  readonly write: WriteOptions; readonly repair: RepairOptions; readonly selection: RuntimeOptions; readonly query: WriteQueryOptions;
+}, fallback?: GatewayFallback) {
+  const revisions = config.repair.collections.applicationRevisions;
+  const selectionCollections = config.selection.repairCollections;
+  const mapping = notifications.collections;
+  if (!revisions || !selectionCollections || typeof config.readVerifiedInvocation !== 'function' || config.query.idempotencyCollection !== config.collections.idempotency
+    || mapping.demands !== config.collections.demands || mapping.applications !== config.collections.applications
+    || mapping.idempotency !== config.collections.idempotency || mapping.revisions !== config.repair.collections.revisions
+    || mapping.rounds !== config.repair.collections.rounds || mapping.applicationRevisions !== config.repair.collections.applicationRevisions
+    || config.repair.withdrawalOutbox !== mapping.outbox
+    || selectionCollections.revisions !== mapping.revisions || selectionCollections.rounds !== mapping.rounds
+    || selectionCollections.applicationRevisions !== mapping.applicationRevisions) throw new Error('REPAIR_GATEWAY_INVALID_CONFIGURATION');
+  const readVerifiedInvocation = config.readVerifiedInvocation;
+  const accounts = createCloudBaseSp09AccountAccess<SelectionTransaction>(sp09IdentityCollections);
+  const findBindings = (tx: SelectionTransaction, identity: { appId: string; openId: string }) => accounts.readBinding(tx, identity, true);
+  const write = bindWriteCandidate(database, config.collections, config.time, config.sha256,
+    { ...config.write, ...accounts.writeControl, readVerifiedInvocation, findWechatAccountBindingsForWrite: findBindings,
+      readAccountQualificationForWrite: (tx, id) => accounts.readQualification(tx, id, true) }, config.repair);
+  const runReadOnly = createCloudBasePrivateAddressBookTransactionRunner(database);
+  const query = { ...config.query, readVerifiedInvocation, findBindingsForRead: findBindings, sha256Utf8Hex: config.sha256, runReadOnly };
+  const readWriteResult = createCloudBaseLocalRequestWriteQuery<SelectionTransaction>({ ...query, expectedWechatAppId, expectedEnvironmentId });
+  const writeQuery = async (input: unknown, context: unknown) => {
+    try { return await readWriteResult(input, context); } catch { return { kind: 'unknown' } as const; }
+  };
+  const selection = { ...config.selection, readVerifiedInvocation, nowMilliseconds: config.time.nowMilliseconds,
+    recovery: { runReadOnly } };
+  const select = bindSelectionCandidate('submit', database, selection);
+  const selectionQuery = bindSelectionCandidate('query', database, selection);
+  const withdrawalResult = createCloudBaseRepairWithdrawalResultQuery({ ...query, expectedWechatAppId, expectedEnvironmentId,
+    collections: { idempotency: config.collections.idempotency, applications: config.collections.applications, applicationRevisions: revisions },
+    sha256Utf8Hex: config.sha256 });
+  const repair = createLocalRepairRouter({ write, writeQuery, select, selectionQuery, withdrawalResult });
+  return createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
+    control: accounts.writeControl, readVerifiedInvocation,
+    findBindingsForRead: query.findBindingsForRead }), fallback, repair);
 }
 
 type WithdrawalNoticeOptions = {

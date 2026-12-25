@@ -8,7 +8,35 @@ import type { RunNewQualifiedRequestCommandPorts } from '../../../../packages/sh
 import { createCloudBaseRepairVersionPorts, createCloudBaseRepairApplicationVersionPorts, type RepairVersionCollections } from './repair-version-cloudbase';
 import type { RepairVersionPorts } from '../../../../packages/shared/src/application/repair-request-version';
 import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocation-identity';
-import { queryRepairApplicationWithdrawal, withdrawRepairApplication } from '../../../../packages/shared/src/application/repair-application-withdrawal';
+import { queryRepairApplicationWithdrawal, queryRepairWithdrawalResult, withdrawRepairApplication } from '../../../../packages/shared/src/application/repair-application-withdrawal';
+
+export function createCloudBaseRepairWithdrawalResultQuery<T extends CloudBaseDocumentReadPort>(options: {
+  readonly expectedWechatAppId: string; readonly expectedEnvironmentId: string;
+  readonly readVerifiedInvocation: (context: unknown) => unknown;
+  readonly runReadOnly: <R>(work: (view: T) => Promise<R>) => Promise<R>;
+  readonly findBindingsForRead: (view: T, identity: { appId: string; openId: string }) => Promise<unknown>;
+  readonly collections: { readonly idempotency: string; readonly applications: string; readonly applicationRevisions: string };
+  readonly sha256Utf8Hex: (input: string) => string;
+}) {
+  const names = Object.values(options.collections);
+  if (!/^wx[0-9a-f]{16}$/.test(options.expectedWechatAppId) || !options.expectedEnvironmentId?.trim()
+    || names.some(name => typeof name !== 'string' || !name || name.trim() !== name) || new Set(names).size !== 3) {
+    throw new Error('WITHDRAW_INVALID_QUERY_CONFIGURATION');
+  }
+  return async (input: unknown, context: unknown) => {
+    let identity;
+    try { identity = readVerifiedInvocationIdentity(options.readVerifiedInvocation(context), options.expectedWechatAppId, options.expectedEnvironmentId); }
+    catch { return { kind: 'forbidden' } as const; }
+    if (!identity) return { kind: 'forbidden' } as const;
+    const verified = identity;
+    return queryRepairWithdrawalResult(input, { expectedWechatAppId: options.expectedWechatAppId,
+      readVerifiedWechatIdentity: async () => verified, runReadOnly: options.runReadOnly,
+      findBindings: options.findBindingsForRead, sha256Utf8Hex: options.sha256Utf8Hex,
+      readReceipt: (tx, id) => readCloudBaseTransactionDocument(tx, options.collections.idempotency, id),
+      readApplication: (tx, id) => readCloudBaseTransactionDocument(tx, options.collections.applications, id),
+      readRevision: (tx, id) => readCloudBaseTransactionDocument(tx, options.collections.applicationRevisions, id) });
+  };
+}
 
 /** Read-only original-key recovery. No write runner or implicit replay is used. */
 export function createCloudBaseLocalRequestWriteQuery<T extends CloudBaseDocumentReadPort>(options: {
@@ -86,6 +114,7 @@ export function createCloudBaseLocalRequestWriteEntrypoint<T extends CloudBaseF0
         readReceipt: storage.readIdempotency, createReceipt: storage.createIdempotency,
         readDemand: storage.readDemand, versions: storage.repairVersions, applications: storage.repairApplications,
         notifyPublisher: notify });
+      if (result.kind === 'unknown') return { status: 'unknown' } as const;
       return result.kind === 'withdrawn' ? { status: 'succeeded', result } as const : { status: 'rejected', code: result.kind } as const;
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) return { status: 'unknown' } as const;
