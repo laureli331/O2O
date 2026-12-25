@@ -161,6 +161,9 @@ function fixture(context, demandKind, settings = {}) {
       return { data: { list: projected ? [JSON.stringify(projected)] : [] }, requestId };
     }
     if (action === 'database.modifyDocument') {
+      if (name === applications && JSON.stringify(records.get(rowKey)) !== JSON.stringify(session.snapshot.get(rowKey))) {
+        return { code: 'DATABASE_TRANSACTION_CONFLICT', requestId };
+      }
       if (name === demands && JSON.stringify(records.get(rowKey)?.applicationIds) !== JSON.stringify(session.snapshot.get(rowKey)?.applicationIds)) {
         return { code: 'DATABASE_TRANSACTION_CONFLICT', requestId };
       }
@@ -231,7 +234,8 @@ function fixture(context, demandKind, settings = {}) {
     readAccountQualificationForWrite: (tx, accountId) => accountAccess.readQualification(tx, accountId, true),
     ...accountAccess.writeControl,
   };
-  const repairPorts = { collections: repair.collections, resolvePublicationFacts: settings.resolvePublicationFacts ?? repair.resolvePublicationFacts };
+  const repairPorts = { collections: repair.collections, withdrawalOutbox: settings.disableWithdrawal ? undefined : outbox,
+    resolvePublicationFacts: settings.resolvePublicationFacts ?? repair.resolvePublicationFacts };
   const writeEntrypoint = (settings.writeBinder ?? createCloudBaseLocalRequestWriteEntrypoint)(
     database, writeCollections, time, sha, writeHost, repairPorts);
   const guards = require('../tools/fr00-59-isolation-guards.cjs');
@@ -820,12 +824,11 @@ test('FR00-65 bundled candidate selects only the current reapplication revision 
   const original = { protocolVersion: 1, requestId: 'original', operationKey: 'apply-repair-application-1',
     objectId: first.objectId, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
   const applicant = { ...invocation, openId: 'provider' };
-  // Synthetic withdrawal transaction only; no production withdrawal endpoint exists here.
-  await f.writeFixtures(async (tx) => {
-    const row = { ...revision1, _id: revision2Id, revision: 2, action: 'withdraw' };
-    assert.equal(requireSingleDocumentAddReceipt(await tx.collection(repair.collections.applicationRevisions).add(row), 'transaction').documentId, revision2Id);
-    assert.equal((await tx.collection(applications).doc(id).update({ status: 'withdrawn', version: 2, activeRevisionId: revision2Id })).updated, 1);
-  });
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.deepEqual(await f.writeEntrypoint(withdrawal, applicant),
+    { status: 'succeeded', result: { kind: 'withdrawn', state: 'withdrawn', version: 2 } });
+  assert.equal(f.read(repair.collections.applicationRevisions, revision2Id).action, 'withdraw');
   const withdrawn = f.businessState();
   assert.equal((await f.writeEntrypoint(original, applicant)).status, 'succeeded');
   assert.deepEqual(f.businessState(), withdrawn);
@@ -840,6 +843,7 @@ test('FR00-65 bundled candidate selects only the current reapplication revision 
   const offset = f.calls.length;
   const result = await f.writeEntrypoint(reapply, applicant);
   assert.equal(result.status, 'succeeded');
+  assert.equal(f.calls.length - offset, 17);
   assert.equal(result.result.resultId, id);
   const current = f.read(applications, id);
   const revision3Id = fixtureApplicationRevisionId(id, 3);
@@ -854,6 +858,10 @@ test('FR00-65 bundled candidate selects only the current reapplication revision 
   assert.deepEqual(f.read(demands, first.objectId).applicationIds, [first.payload.applicationId, other.payload.applicationId]);
   assert.equal((await f.writeQuery(original, applicant)).kind, 'replayed');
   assert.equal((await f.writeQuery(reapply, applicant)).kind, 'replayed');
+  const withdrawalQueryOffset = f.calls.length;
+  assert.deepEqual(await f.writeQuery(withdrawal, applicant), { kind: 'withdrawn', state: 'withdrawn', version: 2 });
+  assert.deepEqual(await f.writeQuery({ ...withdrawal, payload: { roundId: 'wrong' } }, applicant), { kind: 'payload-mismatch' });
+  assert.equal(f.calls.slice(withdrawalQueryOffset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
   assert.equal((await f.entrypoints.submit(first, invocation)).code, 'stale-or-invalid');
   const currentSelection = { ...first, operationKey: 'fresh-selection', payload: selectionPayload('repair', id, 1, 3) };
   const before = f.businessState();
@@ -983,6 +991,134 @@ test('FR00-65 snapshots version fields once and rejects incomplete, invalid or t
     { ...command.payload, applicationVersion: NaN }, { ...command.payload, applicationRevisionId: ' bad ' },
     { ...command.payload, get applicationRevisionId() { throw Error('synthetic'); } },
   ]) assert.equal(parseRequestSelectionCommand({ ...command, payload }).ok, false);
+});
+
+test('FR00-66 withdraws only the owner current application, preserves history and recovers the original without writes', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair');
+  const id = selection.payload.applicationId;
+  const main = f.read(applications, id);
+  const originalRevision = f.read(repair.collections.applicationRevisions, main.activeRevisionId);
+  const applicant = { ...invocation, openId: 'provider' };
+  const withdraw = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: id,
+    operation: 'application.withdraw', expectedVersion: main.version, payload: { roundId: main.roundId } };
+  const before = f.businessState();
+  const control = structuredClone(f.read(tables.controls, 'applicant'));
+  for (const [command, caller] of [
+    [withdraw, invocation], [withdraw, { ...invocation, openId: 'visitor' }],
+    [{ ...withdraw, expectedVersion: 9 }, applicant], [{ ...withdraw, payload: { roundId: 'wrong-round' } }, applicant],
+    [{ ...withdraw, payload: { roundId: main.roundId, accountId: 'applicant' } }, applicant],
+    [{ ...withdraw, payload: {} }, applicant], [{ ...withdraw, expectedVersion: undefined }, applicant],
+  ]) {
+    assert.equal((await f.writeEntrypoint(command, caller)).status, 'rejected');
+    assert.deepEqual(f.businessState(), before);
+  }
+  for (const [collection, changed] of [
+    [applications, { ...main, demandId: 'wrong' }], [applications, { ...main, round: 2 }],
+    [applications, { ...main, activeRevisionId: 'wrong' }],
+  ]) {
+    f.seed(collection, id, changed);
+    const corrupted = f.businessState();
+    assert.equal((await f.writeEntrypoint(withdraw, applicant)).status, 'rejected');
+    assert.deepEqual(f.businessState(), corrupted);
+    f.seed(collection, id, main);
+  }
+  for (const collection of [repair.collections.applicationRevisions, outbox, 'sp08_fr00_26_idempotency_candidate']) {
+    f.failInsert(collection);
+    assert.equal((await f.writeEntrypoint(withdraw, applicant)).status, 'rejected');
+    assert.deepEqual(f.businessState(), before);
+    assert.deepEqual(f.read(tables.controls, 'applicant'), control);
+    assert.deepEqual(await f.writeQuery(withdraw, applicant), { kind: 'unknown' });
+  }
+  f.failInsert(undefined);
+  // Withdrawal requires ownership, not current eligibility to accept new work.
+  f.seed(tables.qualifications, 'applicant', { accountId: 'applicant', identityVersion: 2, phoneVerification: 'unverified' });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const writeOffset = f.calls.length;
+  assert.deepEqual(await f.writeEntrypoint(withdraw, applicant), { status: 'unknown' });
+  assert.deepEqual(f.calls.slice(writeOffset).filter(({ action }) => action === 'database.getDocument').map(({ name }) => name),
+    [tables.bindings, 'sp08_fr00_26_idempotency_candidate', applications, demands, repair.collections.revisions,
+      repair.collections.rounds, repair.collections.applicationRevisions, tables.controls, tables.controls]);
+  const counts = f.calls.slice(writeOffset).reduce((sum, { action }) => ({ ...sum, [action]: (sum[action] ?? 0) + 1 }), {});
+  assert.deepEqual(counts, { 'database.startTransaction': 1, 'database.getDocument': 9,
+    'database.modifyDocument': 2, 'database.insertDocument': 3, 'database.commitTransaction': 1 });
+  const offset = f.calls.length;
+  assert.deepEqual(await f.writeQuery({ ...withdraw, requestId: 'lookup' }, applicant),
+    { kind: 'withdrawn', state: 'withdrawn', version: 2 });
+  assert.deepEqual(await f.writeQuery(withdraw, invocation), { kind: 'unknown' });
+  assert.deepEqual(await f.writeQuery({ ...withdraw, payload: { roundId: 'wrong' } }, applicant), { kind: 'payload-mismatch' });
+  assert.equal(f.calls.length - offset, 12);
+  assert.equal(f.calls.slice(offset).some(({ action }) => ['database.modifyDocument', 'database.insertDocument'].includes(action)), false);
+  const receipts = f.all('sp08_fr00_26_idempotency_candidate');
+  const receipt = receipts.find((row) => row.operation === 'application.withdraw');
+  assert.ok(receipt);
+  f.seed('sp08_fr00_26_idempotency_candidate', receipt._id, { ...receipt, version: 99 });
+  assert.deepEqual(await f.writeQuery(withdraw, applicant), { kind: 'forbidden' });
+  f.seed('sp08_fr00_26_idempotency_candidate', receipt._id, receipt);
+  const current = f.read(applications, id);
+  assert.equal(current.status, 'withdrawn');
+  assert.equal(current.version, 2);
+  assert.deepEqual(f.read(repair.collections.applicationRevisions, main.activeRevisionId), originalRevision);
+  const noticesForWithdraw = f.all(outbox).filter((row) => row.eventType === 'application-withdrawn');
+  assert.equal(noticesForWithdraw.length, 1);
+  assert.equal(noticesForWithdraw[0].recipientId, owner);
+  assert.equal(noticesForWithdraw[0].state, 'pending');
+  await assert.rejects(f.service.deliverNotice(noticesForWithdraw[0]._id), /SELECTION_INVALID_NOTICE_DELIVERY/);
+  assert.equal(f.all(notices).length, 0);
+  assert.equal((await f.writeEntrypoint(withdraw, applicant)).result.version, 2);
+  assert.deepEqual(await f.writeQuery({ ...withdraw, expectedVersion: 2 }, applicant), { kind: 'payload-mismatch' });
+});
+
+test('FR00-66 rejects withdrawal without explicit outbox mapping or verified invocation', async (t) => {
+  const f = fixture(t, 'repair', { disableWithdrawal: true });
+  const [selection] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, selection.payload.applicationId);
+  const withdraw = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  const before = f.businessState();
+  const offset = f.calls.length;
+  assert.deepEqual(await f.writeEntrypoint(withdraw, { ...invocation, openId: 'provider' }),
+    { status: 'rejected', code: 'withdrawal-unavailable' });
+  assert.deepEqual(await f.writeEntrypoint(withdraw, { ...invocation, source: 'management' }),
+    { status: 'rejected', code: 'unverified-invocation' });
+  assert.equal(f.calls.length, offset);
+  assert.deepEqual(f.businessState(), before);
+});
+
+test('FR00-66 overlaps withdrawal and selection in both orders and rolls back the losing transaction', async (t) => {
+  for (const first of ['withdraw', 'select']) await t.test(first, async (sub) => {
+    const f = fixture(sub, 'repair');
+    const [selection] = await persistLocalJourney(f, 'repair');
+    const main = f.read(applications, selection.payload.applicationId);
+    const withdraw = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+      operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+    const applicant = { ...invocation, openId: 'provider' };
+    const paused = latch();
+    const resume = latch();
+    const traceOffset = f.calls.length;
+    if (first === 'withdraw') f.pauseBeforeFacts(async () => { f.pauseBeforeFacts(undefined); paused.release(); await resume.waiting; });
+    else f.pauseBeforeDemandRead(async () => { f.pauseBeforeDemandRead(undefined); paused.release(); await resume.waiting; });
+    const pending = first === 'withdraw' ? f.entrypoints.submit(selection, invocation) : f.writeEntrypoint(withdraw, applicant);
+    await Promise.race([paused.waiting, pending.then(() => assert.fail('loser did not overlap'))]);
+    let winner;
+    try { winner = first === 'withdraw' ? await f.writeEntrypoint(withdraw, applicant) : await f.entrypoints.submit(selection, invocation); }
+    finally { resume.release(); }
+    assert.equal(winner.status, 'succeeded');
+    assert.notEqual((await pending).status, 'succeeded');
+    const trace = f.calls.slice(traceOffset).reduce((counts, { action }) =>
+      ({ ...counts, [action]: (counts[action] ?? 0) + 1 }), {});
+    assert.deepEqual(trace, first === 'withdraw'
+      ? { 'database.startTransaction': 2, 'database.getDocument': 28, 'database.modifyDocument': 6,
+        'database.insertDocument': 3, 'database.commitTransaction': 1, 'database.abortTransaction': 1 }
+      : { 'database.startTransaction': 2, 'database.getDocument': 31, 'database.modifyDocument': 6,
+        'database.insertDocument': 8, 'database.commitTransaction': 1, 'database.abortTransaction': 1 });
+    assert.equal(f.read(applications, main._id).status, first === 'withdraw' ? 'withdrawn' : 'selected');
+    assert.equal(f.all('sp08_selection_trades').length, first === 'select' ? 1 : 0);
+    assert.equal(f.all(outbox).filter((row) => row.eventType === 'application-withdrawn').length, first === 'withdraw' ? 1 : 0);
+    assert.deepEqual(await f.writeQuery(withdraw, applicant), first === 'withdraw'
+      ? { kind: 'withdrawn', state: 'withdrawn', version: 2 } : { kind: 'unknown' });
+    assert.equal((await f.entrypoints.query(selection, invocation)).status, first === 'select' ? 'succeeded' : 'unknown');
+  });
 });
 
 test('FR00-63 distinguishes candidate keys and logical uniqueness from deployed indexes', () => {

@@ -92,6 +92,7 @@ export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: 
   if (!identifier(id) || !Number.isSafeInteger(deliveredAtMs) || deliveredAtMs < 0) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const intent = await read(tx, outbox, id);
   if (!intent) return 'not-found';
+  if ('eventType' in intent) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const { eventKey, tradeId, objectId, round, sourceVersion, recipientId, result, channel, state } = intent;
   if (intent._id !== id || !identifier(eventKey) || !identifier(tradeId) || !identifier(objectId) || !identifier(recipientId)
     || typeof round !== 'number' || !Number.isSafeInteger(round) || round < 1 || channel !== 'in-app'

@@ -1,5 +1,5 @@
 import type { RequestWritePublicDemand, RequestWriteTransactionPorts } from '../../../../packages/shared/src/application/request-write-service';
-import { createCloudBasePrivateAddressBookTransactionRunner, type CloudBaseF09Transaction, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
+import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, createCloudBasePrivateAddressBookTransactionRunner, type CloudBaseF09Transaction, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument, type CloudBaseTransactionDocumentPort, type CloudBaseDocumentReadPort } from './private-address-book-cloudbase-transaction-document-reader';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 import { createLocalRequestWriteEntrypoint } from '../entrypoints/request-writes-local';
@@ -8,6 +8,7 @@ import type { RunNewQualifiedRequestCommandPorts } from '../../../../packages/sh
 import { createCloudBaseRepairVersionPorts, createCloudBaseRepairApplicationVersionPorts, type RepairVersionCollections } from './repair-version-cloudbase';
 import type { RepairVersionPorts } from '../../../../packages/shared/src/application/repair-request-version';
 import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocation-identity';
+import { queryRepairApplicationWithdrawal, withdrawRepairApplication } from '../../../../packages/shared/src/application/repair-application-withdrawal';
 
 /** Read-only original-key recovery. No write runner or implicit replay is used. */
 export function createCloudBaseLocalRequestWriteQuery<T extends CloudBaseDocumentReadPort>(options: {
@@ -25,6 +26,12 @@ export function createCloudBaseLocalRequestWriteQuery<T extends CloudBaseDocumen
     catch { return { kind: 'forbidden' } as const; }
     if (!identity) return { kind: 'forbidden' } as const;
     const verified = identity;
+    if (isWithdrawalCommand(input)) {
+      return queryRepairApplicationWithdrawal(input, { expectedWechatAppId: options.expectedWechatAppId,
+        readVerifiedWechatIdentity: async () => verified, runReadOnly: options.runReadOnly,
+        findBindings: options.findBindingsForRead, sha256Utf8Hex: options.sha256Utf8Hex,
+        readReceipt: (view, id) => readCloudBaseTransactionDocument(view, options.idempotencyCollection, id) });
+    }
     return queryNewRequestCommand(input, { expectedWechatAppId: options.expectedWechatAppId,
       readVerifiedWechatIdentity: async () => verified, runReadOnly: options.runReadOnly, findBindingsForRead: options.findBindingsForRead,
       readIdempotency: (view, id) => readCloudBaseTransactionDocument(view, options.idempotencyCollection, id), sha256Utf8Hex: options.sha256Utf8Hex });
@@ -52,14 +59,57 @@ export function createCloudBaseLocalRequestWriteEntrypoint<T extends CloudBaseF0
   time: { readonly nowMilliseconds: () => number; readonly nowEpochMilliseconds: () => number; readonly toEpochMilliseconds: (input: string) => number },
   sha256Utf8Hex: (input: string) => string,
   host: LocalRequestWriteHostPorts<T>,
-  repair?: { readonly collections: RepairVersionCollections; readonly resolvePublicationFacts: RepairVersionPorts<T>['resolvePublicationFacts'] },
+  repair?: { readonly collections: RepairVersionCollections; readonly resolvePublicationFacts: RepairVersionPorts<T>['resolvePublicationFacts']; readonly withdrawalOutbox?: string },
 ) {
+  if (repair?.withdrawalOutbox && [...Object.values(collections), ...Object.values(repair.collections)].includes(repair.withdrawalOutbox)) {
+    throw new Error('WITHDRAW_INVALID_OUTBOX');
+  }
   const storage = createCloudBaseRequestWritePorts(database, collections, time, sha256Utf8Hex, repair);
   const { expectedEnvironmentId, readVerifiedInvocation, ...authorization } = host;
-  return createLocalRequestWriteEntrypoint({ ...authorization, expectedEnvironmentId, readVerifiedInvocation,
+  const write = createLocalRequestWriteEntrypoint({ ...authorization, expectedEnvironmentId, readVerifiedInvocation,
     runAtomic: storage.runAtomic,
     persist: (transaction, accountId, parsed) => persistNewRequestCommand(transaction, accountId, parsed, storage),
   });
+  const notify = repair?.withdrawalOutbox ? createWithdrawalNotifier<T>(repair.withdrawalOutbox, sha256Utf8Hex) : null;
+  return async (input: unknown, context: unknown) => {
+    if (!isWithdrawalCommand(input)) return write(input, context);
+    let identity;
+    try { identity = readVerifiedInvocationIdentity(readVerifiedInvocation(context), host.expectedWechatAppId, expectedEnvironmentId); }
+    catch { return { status: 'rejected', code: 'unverified-invocation' } as const; }
+    if (!identity) return { status: 'rejected', code: 'unverified-invocation' } as const;
+    if (!storage.repairApplications || !storage.repairVersions || !notify) return { status: 'rejected', code: 'withdrawal-unavailable' } as const;
+    const verified = identity;
+    try {
+      const result = await withdrawRepairApplication(input, { ...authorization,
+        readVerifiedWechatIdentity: async () => verified, runAtomic: storage.runAtomic, sha256Utf8Hex,
+        nowMilliseconds: time.nowMilliseconds, findBindings: host.findWechatAccountBindingsForWrite,
+        readReceipt: storage.readIdempotency, createReceipt: storage.createIdempotency,
+        readDemand: storage.readDemand, versions: storage.repairVersions, applications: storage.repairApplications,
+        notifyPublisher: notify });
+      return result.kind === 'withdrawn' ? { status: 'succeeded', result } as const : { status: 'rejected', code: result.kind } as const;
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) return { status: 'unknown' } as const;
+      return { status: 'rejected', code: 'write-failed' } as const;
+    }
+  };
+}
+
+function isWithdrawalCommand(input: unknown): boolean {
+  try { return typeof input === 'object' && input !== null && Object.hasOwn(input, 'operation')
+    && 'operation' in input && input.operation === 'application.withdraw'; }
+  catch { return false; }
+}
+
+function createWithdrawalNotifier<T extends CloudBaseTransactionDocumentPort>(collection: string, sha256: (value: string) => string) {
+  if (!collection || collection.trim() !== collection) throw new Error('WITHDRAW_INVALID_OUTBOX');
+  return async (tx: T, row: { applicationId: string; applicationRevisionId: string; roundId: string; objectId: string; recipientId: string; createdAtMs: number }) => {
+    const hash = sha256(JSON.stringify(['o2o.application.withdrawn.notice', 1, row.applicationRevisionId, row.recipientId]));
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('WITHDRAW_INVALID_OUTBOX_KEY');
+    const id = 'application_withdraw_notice_v1_' + hash;
+    const receipt = requireSingleDocumentAddReceipt(await tx.collection(collection).add({ _id: id, ...row,
+      eventType: 'application-withdrawn', channel: 'in-app', state: 'pending' }), 'transaction');
+    if (receipt.documentId !== id) throw new Error('WITHDRAW_UNCONFIRMED_OUTBOX');
+  };
 }
 
 /** Candidate-only storage adapter. Collection mapping/permissions require independent deployment evidence. */
