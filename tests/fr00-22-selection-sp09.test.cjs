@@ -2138,6 +2138,7 @@ test('FR00-68 bundled inbox lists mixed notices and marks only the owner with or
   const command = { protocolVersion: 1, requestId: 'read', operationKey: 'read', objectId: withdrawal.noticeId,
     operation: 'read', expectedVersion: 1, payload: {} };
   assert.deepEqual(await mark({ ...command, operation: 'notification.read' }, invocation), { kind: 'invalid-command' });
+  assert.deepEqual(await mark({ ...command, requestId: ' read ' }, invocation), { kind: 'invalid-command' });
   assert.deepEqual(await mark({ ...command, payload: { recipientId: owner } }, invocation), { kind: 'invalid-command' });
   assert.deepEqual(await mark(command, { ...invocation, openId: 'provider' }), { kind: 'notice-not-visible' });
   assert.deepEqual(await query(command, invocation), { kind: 'unknown' });

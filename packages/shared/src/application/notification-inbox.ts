@@ -120,7 +120,7 @@ function parseList(input: unknown): { unread: boolean; cursor?: string } | { inv
 function parseRead(input: unknown) {
   try {
     const parsed = parseCommandEnvelope(input);
-    if (!parsed.ok || parsed.value.operation !== 'read' || !positive(parsed.value.expectedVersion)
+    if (!parsed.ok || parsed.value.operation !== 'read' || !identifier(parsed.value.requestId) || !positive(parsed.value.expectedVersion)
       || !identifier(parsed.value.objectId) || !record(parsed.value.payload) || Object.keys(parsed.value.payload).length !== 0) return null;
     return { ...parsed.value, expectedVersion: parsed.value.expectedVersion };
   } catch { return null; }
