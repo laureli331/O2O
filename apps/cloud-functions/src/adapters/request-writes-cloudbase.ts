@@ -102,11 +102,11 @@ function isWithdrawalCommand(input: unknown): boolean {
 
 function createWithdrawalNotifier<T extends CloudBaseTransactionDocumentPort>(collection: string, sha256: (value: string) => string) {
   if (!collection || collection.trim() !== collection) throw new Error('WITHDRAW_INVALID_OUTBOX');
-  return async (tx: T, row: { applicationId: string; applicationRevisionId: string; roundId: string; objectId: string; recipientId: string; createdAtMs: number }) => {
+  return async (tx: T, row: { applicationId: string; applicationRevisionId: string; roundId: string; objectId: string; recipientId: string; createdAtMs: number; sourceVersion: number; requestId: string }) => {
     const hash = sha256(JSON.stringify(['o2o.application.withdrawn.notice', 1, row.applicationRevisionId, row.recipientId]));
     if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('WITHDRAW_INVALID_OUTBOX_KEY');
     const id = 'application_withdraw_notice_v1_' + hash;
-    const receipt = requireSingleDocumentAddReceipt(await tx.collection(collection).add({ _id: id, ...row,
+    const receipt = requireSingleDocumentAddReceipt(await tx.collection(collection).add({ _id: id, eventKey: id, ...row,
       eventType: 'application-withdrawn', channel: 'in-app', state: 'pending' }), 'transaction');
     if (receipt.documentId !== id) throw new Error('WITHDRAW_UNCONFIRMED_OUTBOX');
   };

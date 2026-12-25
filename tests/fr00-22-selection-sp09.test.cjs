@@ -141,6 +141,14 @@ function fixture(context, demandKind, settings = {}) {
     if (action === 'database.abortTransaction' || action === 'database.commitTransaction') {
       if (action === 'database.commitTransaction') {
         const loseResponse = await beforeCommit?.(session);
+        for (const [id, row] of session.writes) {
+          if ((row?._id?.startsWith('application_withdraw_message_v1_')
+            || row?._id?.startsWith('application_withdraw_notice_v1_'))
+            && JSON.stringify(records.get(id)) !== JSON.stringify(session.snapshot.get(id))) {
+            sessions.delete(transactionId);
+            throw new Error('synthetic concurrent notice conflict');
+          }
+        }
         for (const [id, row] of session.writes) records.set(id, row);
         sessions.delete(transactionId);
         if (loseResponse) throw new Error('synthetic commit response lost');
@@ -261,7 +269,8 @@ function fixture(context, demandKind, settings = {}) {
     findBindingsForRead: (view, principal) => accountAccess.readBinding(view, principal, true),
     idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
     sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') });
-  return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads,
+  return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads, database,
+    readBinding: (view, principal) => accountAccess.readBinding(view, principal, true),
     snapshotKeys: () => new Set(records.keys()),
     setClock: (value) => { nowMilliseconds = value; },
     setReadOverride: (value) => { readOverride = value; },
@@ -1925,4 +1934,138 @@ test('FR00-25 checks revocation before writing and leaves an unconfirmed rollbac
       assert.deepEqual(await f.entrypoints.query(input, invocation), { status: 'unknown', requestId: input.requestId });
     });
   }
+});
+test('FR00-67 bundled withdrawal notices verify historical events, ownership and read-only recovery', async (t) => {
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-67-')));
+  const load = (name) => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, selection.payload.applicationId);
+  const applicant = { ...invocation, openId: 'provider' };
+  const withdraw = { protocolVersion: 1, requestId: 'withdraw-notice', operationKey: 'withdraw-notice',
+    objectId: main._id, operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdraw, applicant)).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  assert.ok(event);
+  const collections = { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices };
+  const options = { collections, nowMilliseconds: () => Date.parse('2026-12-21T10:01:00+08:00'),
+    readVerifiedInternalInvocation: value => { if (value === 'throw') throw Error('private'); return value; },
+    readVerifiedInvocation: value => value, findBindingsForRead: f.readBinding };
+  const consume = load('fr00Tx02WithdrawNotice67')(f.database, options);
+  const query = load('fr00Tx02WithdrawNoticeQuery67')(f.database, options);
+  const read = load('fr00Tx02WithdrawNoticeRead67')(f.database, options);
+  const internal = { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume',
+    eventId: event._id, requestId: 'internal-1' };
+  const lookup = { ...internal, scope: 'tx02-withdrawal-notice-query' };
+  const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const noticeId = 'application_withdraw_message_v1_' + hash(JSON.stringify(['o2o.application.withdrawn.message', 1, event._id]));
+  let offset = f.calls.length;
+  for (const ctx of [null, 'throw', { ...internal, source: 'wechat-mini-program' },
+    { ...internal, environmentId: 'other' }, { ...internal, scope: lookup.scope },
+    { ...internal, eventId: 'wrong' }]) {
+    assert.deepEqual(await consume(event._id, ctx), { status: 'rejected', code: 'unverified-invocation' });
+  }
+  assert.deepEqual(await read(noticeId, invocation), { status: 'rejected', code: 'forbidden' });
+  assert.deepEqual(await query(event._id, lookup), { status: 'succeeded', state: 'pending' });
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  const reapply = { protocolVersion: 1, requestId: 'reapply-notice', operationKey: 'reapply-notice',
+    objectId: withdraw.objectId === main._id ? selection.objectId : 'invalid', operation: 'repair.apply',
+    expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  f.setClock(Date.parse('2026-12-21T10:00:30+08:00'));
+  assert.equal((await f.writeEntrypoint(reapply, applicant)).status, 'succeeded');
+  assert.equal(f.read(applications, main._id).status, 'active');
+  for (const changed of [{ recipientId: 'other' }, { sourceVersion: 99 }, { roundId: 'wrong' },
+    { applicationRevisionId: 'wrong' }, { eventType: 'selection' }]) {
+    f.seed(outbox, event._id, { ...event, ...changed });
+    assert.equal((await consume(event._id, internal)).status, 'failed');
+    assert.equal(f.all(notices).length, 0);
+  }
+  f.seed(outbox, event._id, event);
+  const before = f.businessState();
+  f.failInsert(notices);
+  assert.equal((await consume(event._id, internal)).status, 'failed');
+  assert.deepEqual(f.businessState(), before);
+  f.failInsert(undefined);
+  f.failUpdate(outbox, 'throw');
+  assert.equal((await consume(event._id, internal)).status, 'failed');
+  assert.deepEqual(f.businessState(), before);
+  f.failUpdate(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  offset = f.calls.length;
+  assert.deepEqual(await consume(event._id, internal), { status: 'unknown' });
+  assert.equal(f.calls.length - offset, 12);
+  offset = f.calls.length;
+  assert.deepEqual(await query(event._id, lookup), { status: 'succeeded', state: 'delivered' });
+  assert.equal(f.calls.length - offset, 9);
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.deepEqual(await consume(event._id, internal), { status: 'succeeded', state: 'replayed' });
+  offset = f.calls.length;
+  const result = await read(noticeId, invocation);
+  assert.deepEqual(result, { status: 'succeeded', notice: { noticeId, version: 1, template: 'application-withdrawn',
+    summary: '有申请已撤回', generatedAtMs: options.nowMilliseconds(), readAtMs: null } });
+  assert.equal(f.calls.length - offset, 11);
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.deepEqual(await read(noticeId, applicant), { status: 'rejected', code: 'forbidden' });
+  assert.deepEqual(await f.writeQuery(withdraw, applicant), { kind: 'withdrawn', state: 'withdrawn', version: 2 });
+  assert.equal(f.all(notices).filter(row => row.eventId === event._id).length, 1);
+  const stored = f.read(notices, noticeId);
+  f.seed(notices, noticeId, { ...stored, recipientId: 'other' });
+  assert.equal((await read(noticeId, { ...invocation, openId: 'visitor' })).status, 'failed');
+  f.seed(notices, noticeId, stored);
+});
+
+test('FR00-67 concurrent consumers commit at most one withdrawal notice', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, selection.payload.applicationId);
+  const command = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(command, { ...invocation, openId: 'provider' })).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-67-race-')));
+  const bind = require(require('node:path').join(output, 'fr00Tx02WithdrawNotice67', 'index.js')).bindLocalRuntime;
+  const consume = bind(f.database, { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices },
+    nowMilliseconds: () => Date.parse('2026-12-21T10:01:00+08:00'), readVerifiedInternalInvocation: v => v });
+  const ctx = { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume', eventId: event._id, requestId: 'job' };
+  const paused = latch(), resume = latch();
+  f.onCommit(async () => { f.onCommit(undefined); paused.release(); await resume.waiting; });
+  const pending = consume(event._id, ctx);
+  await paused.waiting;
+  try { assert.deepEqual(await consume(event._id, ctx), { status: 'succeeded', state: 'delivered' }); }
+  finally { resume.release(); }
+  assert.equal((await pending).status, 'unknown');
+  assert.equal(f.all(notices).filter(row => row.eventId === event._id).length, 1);
+  assert.deepEqual(await consume(event._id, ctx), { status: 'succeeded', state: 'replayed' });
+});
+test('FR00-67 selection and withdrawal consumers reject each other while their own events deliver', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw-other', operationKey: 'withdraw-other', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdrawal, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  assert.equal((await f.entrypoints.submit(selection, invocation)).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const selected = f.all(outbox).find(row => !row.eventType);
+  assert.ok(event && selected);
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-67-cross-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const options = { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices },
+    nowMilliseconds: () => Date.parse('2026-12-21T10:01:00+08:00'), readVerifiedInternalInvocation: v => v };
+  const consume = load('fr00Tx02WithdrawNotice67')(f.database, options);
+  const selectionConsumer = load('fr00Tx02Notice25')(f.database, options);
+  const ctx = { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume',
+    eventId: selected._id, requestId: 'cross' };
+  const before = f.businessState();
+  assert.equal((await consume(selected._id, ctx)).status, 'rejected');
+  assert.equal((await selectionConsumer(event._id, { environmentId, scope: 'tx02-notice-consume' })).status, 'rejected');
+  assert.deepEqual(f.businessState(), before);
+  assert.deepEqual(await consume(event._id, { ...ctx, eventId: event._id }), { status: 'succeeded', state: 'delivered' });
+  assert.equal(await selectionConsumer(selected._id, { environmentId, scope: 'tx02-notice-consume' }), 'delivered');
 });

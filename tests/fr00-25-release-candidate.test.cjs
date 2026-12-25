@@ -9,7 +9,7 @@ const test = require('node:test');
 const { buildCandidatePackages } = require('../tools/fr00-25-release/build.cjs');
 const budget = require('../tools/fr00-25-release/budget.cjs');
 
-test('FR00-25/29/62 builds five isolated candidates that fail closed by default', async () => {
+test('FR00-25/29/62/67 builds isolated candidates that fail closed by default', async () => {
   const root = mkdtempSync(join(tmpdir(), 'o2o-fr00-25-package-test-'));
   const output = buildCandidatePackages(root);
   const manifest = JSON.parse(readFileSync(join(output, 'candidate-manifest.json'), 'utf8'));
@@ -19,7 +19,8 @@ test('FR00-25/29/62 builds five isolated candidates that fail closed by default'
   assert.equal(manifest.budgetScope, 'historical-FR00-25-only');
   assert.deepEqual(manifest.candidateBudget, { routes: 4, packages: 5, denials: 7, warm: 3,
     invocations: 88, sdk: 742, expectedOperations: 1040, reserveOperations: 1046 });
-  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29', 'fr00Tx02WriteQuery62']);
+  assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29', 'fr00Tx02WriteQuery62',
+    'fr00Tx02WithdrawNotice67', 'fr00Tx02WithdrawNoticeQuery67', 'fr00Tx02WithdrawNoticeRead67']);
   const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
   const options = {
     readVerifiedInvocation: (value) => value,
@@ -40,6 +41,13 @@ test('FR00-25/29/62 builds five isolated candidates that fail closed by default'
     assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
       { status: 'rejected', code: 'runtime-verification-unavailable' });
     const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name.startsWith('fr00Tx02WithdrawNotice')) {
+      const handle = bundle.bindLocalRuntime(database, { ...options, collections: {
+        demands: 'd', applications: 'a', applicationRevisions: 'ar', revisions: 'r', rounds: 'rd', outbox: 'o', notices: 'n',
+      } });
+      assert.deepEqual(await handle('invalid', null), { status: 'rejected', code: 'unverified-invocation' });
+      continue;
+    }
     if (target.name === 'fr00Tx02WriteQuery62') {
       let attempts = 0;
       const query = bundle.bindLocalRuntime({

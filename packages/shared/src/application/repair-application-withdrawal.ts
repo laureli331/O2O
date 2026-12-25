@@ -29,7 +29,7 @@ export interface RepairWithdrawalPorts<T> extends IdentityPorts, AccountWriteCon
   readonly versions: Pick<RepairVersionPorts<T>, 'readRevision' | 'readRound'>;
   readonly applications: RepairApplicationVersionPorts<T>;
   readonly notifyPublisher: (tx: T, row: { applicationId: string; applicationRevisionId: string; roundId: string;
-    objectId: string; recipientId: string; createdAtMs: number }) => Promise<void>;
+    objectId: string; recipientId: string; createdAtMs: number; sourceVersion: number; requestId: string }) => Promise<void>;
 }
 
 export async function withdrawRepairApplication<T>(input: unknown, ports: RepairWithdrawalPorts<T>) {
@@ -69,7 +69,8 @@ export async function withdrawRepairApplication<T>(input: unknown, ports: Repair
       timeVersion: revision.timeVersion, priceVersion: revision.priceVersion, createdAt: now, updatedAt: now });
     await ports.applications.updateApplication(tx, command.objectId, { status: 'withdrawn', version, activeRevisionId: revisionId, updatedAt: now });
     await ports.notifyPublisher(tx, { applicationId: command.objectId, applicationRevisionId: revisionId,
-      roundId: command.payload.roundId, objectId: main.objectId, recipientId: demand.ownerAccountId, createdAtMs: now });
+      roundId: command.payload.roundId, objectId: main.objectId, recipientId: demand.ownerAccountId, createdAtMs: now,
+      sourceVersion: version, requestId: command.requestId });
     await ports.createReceipt(tx, claimId, { accountId: account.accountId, objectId: command.objectId,
       operation: command.operation, digest, state: 'withdrawn', version });
     return { kind: 'withdrawn', state: 'withdrawn', version } as const;

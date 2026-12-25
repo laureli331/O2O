@@ -3,6 +3,12 @@ import { deliverLocalSelectionNotice } from '../../apps/cloud-functions/src/adap
 import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN,
   createCloudBasePrivateAddressBookTransactionRunner } from '../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner';
 import { createCloudBaseLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteQuery } from '../../apps/cloud-functions/src/adapters/request-writes-cloudbase';
+import { createCloudBaseWithdrawalNoticePorts, type WithdrawalNoticeCollections } from '../../apps/cloud-functions/src/adapters/repair-withdrawal-notice-cloudbase';
+import { readVerifiedInvocationIdentity } from '../../apps/cloud-functions/src/entrypoints/verified-invocation-identity';
+import { resolveAccountIdentity } from '../../packages/shared/src/application/resolve-account-identity';
+import { consumeRepairWithdrawalNotice, queryRepairWithdrawalNotice, readOwnRepairWithdrawalNotice, isWithdrawalEventId, isWithdrawalNoticeId } from '../../packages/shared/src/application/repair-withdrawal-notice';
+import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
+import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
 export const expectedEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
@@ -16,6 +22,70 @@ type WriteQueryOptions = Omit<Parameters<typeof createCloudBaseLocalRequestWrite
 /** No verified CloudBase host binding is part of this candidate. */
 export function main() {
   return { status: 'rejected', code: 'runtime-verification-unavailable' } as const;
+}
+
+type WithdrawalNoticeOptions = {
+  readonly collections: WithdrawalNoticeCollections;
+  readonly nowMilliseconds: () => number;
+};
+
+/** The injected host must verify this invocation and bind its authority to this event. */
+export function bindWithdrawalNoticeCandidate(mode: 'consume' | 'query', database: Database, options: WithdrawalNoticeOptions & {
+  readonly readVerifiedInternalInvocation: (context: unknown) => unknown;
+}) {
+  const ports = createCloudBaseWithdrawalNoticePorts(database, options.collections, sha256Utf8Hex, options.nowMilliseconds);
+  return async (eventId: unknown, context: unknown) => {
+    try {
+      const v = options.readVerifiedInternalInvocation(context);
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) return { status: 'rejected', code: 'unverified-invocation' } as const;
+      const keys = ['source', 'environmentId', 'scope', 'eventId', 'requestId'] as const;
+      if (!keys.every(k => Object.hasOwn(v, k))) return { status: 'rejected', code: 'unverified-invocation' } as const;
+      const facts = v as Record<string, unknown>;
+      const { source, environmentId, scope, eventId: boundId, requestId } = facts;
+      if (source !== 'internal-job' || environmentId !== expectedEnvironmentId
+        || scope !== 'tx02-withdrawal-notice-' + mode || !isWithdrawalEventId(eventId) || boundId !== eventId
+        || typeof requestId !== 'string' || !requestId || requestId.trim() !== requestId) {
+        return { status: 'rejected', code: 'unverified-invocation' } as const;
+      }
+    } catch { return { status: 'rejected', code: 'unverified-invocation' } as const; }
+    if (!isWithdrawalEventId(eventId)) return { status: 'rejected', code: 'invalid-intent-id' } as const;
+    try {
+      const state = mode === 'consume' ? await consumeRepairWithdrawalNotice(eventId, ports)
+        : await queryRepairWithdrawalNotice(eventId, ports);
+      return { status: 'succeeded', state } as const;
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) {
+        return { status: 'unknown' } as const;
+      }
+      return { status: 'failed', code: 'notice-unavailable' } as const;
+    }
+  };
+}
+
+/** Exact-key, owner-only, read-only notification projection. */
+export function bindWithdrawalNoticeReadCandidate(database: Database, options: WithdrawalNoticeOptions & {
+  readonly readVerifiedInvocation: (context: unknown) => unknown;
+  readonly findBindingsForRead: (view: SelectionTransaction, identity: { appId: string; openId: string }) => Promise<unknown>;
+}) {
+  const ports = createCloudBaseWithdrawalNoticePorts(database, options.collections, sha256Utf8Hex, options.nowMilliseconds);
+  return async (id: unknown, context: unknown) => {
+    let identity;
+    try { identity = readVerifiedInvocationIdentity(options.readVerifiedInvocation(context), expectedWechatAppId, expectedEnvironmentId); }
+    catch { return { status: 'rejected', code: 'unverified-invocation' } as const; }
+    if (!identity) return { status: 'rejected', code: 'unverified-invocation' } as const;
+    if (!isWithdrawalNoticeId(id)) return { status: 'rejected', code: 'invalid-notice-id' } as const;
+    const verified = identity;
+    try {
+      return await ports.runReadOnly(async tx => {
+        const account = await resolveAccountIdentity({ expectedWechatAppId,
+          readVerifiedWechatIdentity: async () => verified,
+          findWechatAccountBindings: principal => options.findBindingsForRead(tx, principal) });
+        if (account.kind !== 'resolved') return { status: 'rejected', code: 'forbidden' } as const;
+        const notice = await readOwnRepairWithdrawalNotice(tx, id, account.accountId, ports);
+        return notice ? { status: 'succeeded', notice } as const : { status: 'rejected', code: 'forbidden' } as const;
+      });
+    } catch { return { status: 'failed', code: 'notice-unavailable' } as const; }
+  };
 }
 
 export function bindSelectionCandidate(mode: 'submit' | 'query', database: Database, options: RuntimeOptions) {
