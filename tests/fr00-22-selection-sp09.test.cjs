@@ -31,6 +31,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/errand-request-publication.ts';
     export * from './packages/shared/src/contracts/repair-request-publication.ts';
     export * from './packages/shared/src/contracts/request-application-command.ts';
+    export * from './packages/shared/src/contracts/idempotency.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -44,7 +45,8 @@ const { createLocalSp09RequestSelection, createCloudBaseIdentityWithdrawal, sp09
   createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairVersionPorts, readCloudBasePublicRepairDetail,
   createCloudBaseRequestWritePorts, createLocalRequestWriteEntrypoint, persistNewRequestCommand,
   createCloudBaseRequestSelectionSubmit, createLocalCloudBaseSelectionRecords, createLocalSelectionEffects,
-  readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt, readVerifiedInvocationIdentity } = loaded.exports;
+  readCloudBaseTransactionDocument, requireSingleDocumentAddReceipt, readVerifiedInvocationIdentity,
+  createRequestSelectionRoundDocumentId } = loaded.exports;
 
 const appId = 'wx0000000000000001';
 const environmentId = 'offline-fr00-25-only';
@@ -721,6 +723,35 @@ test('FR00-62 bundled write and independent query enforce repair evidence and ac
   assert.equal((await f.writeEntrypoint(errand, context)).status, 'succeeded');
   assert.equal((await f.writeQuery(errand, context)).kind, 'replayed');
   assert.equal(f.read(demands, errand.objectId).kind, 'errand');
+});
+
+test('FR00-63 characterizes the missing applicant-per-round constraint in the local candidate', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair');
+  const sameApplicant = () => f.all(applications).filter((row) =>
+    row.objectId === selection.objectId && row.applicantAccountId === 'applicant');
+  assert.equal(sameApplicant().length, 1);
+  const command = { protocolVersion: 1, requestId: 'another-request', operationKey: 'another-key',
+    objectId: selection.objectId, operation: 'repair.apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1 } };
+  assert.equal((await f.writeEntrypoint(command, { ...invocation, openId: 'provider' })).status, 'succeeded');
+  const rows = sameApplicant();
+  assert.equal(rows.length, 2);
+  assert.notEqual(rows[0]._id, rows[1]._id);
+  assert.equal(rows[0].roundId, rows[1].roundId);
+  // The SDK stub enforces _id only. This is a gap, not approval of duplicate applications.
+});
+
+test('FR00-63 distinguishes candidate keys and logical uniqueness from deployed indexes', () => {
+  const sha = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
+  const key = (round) => createRequestSelectionRoundDocumentId('synthetic-demand', round, sha);
+  assert.equal(key(1).ok, true);
+  assert.deepEqual(key(1), key(1));
+  assert.notEqual(key(1).documentId, key(2).documentId);
+  assert.equal(localTx02SelectionCollections.demands, 'sp08_tx02_local_demands');
+  assert.equal(localTx02SelectionCollections.applications, 'sp08_tx02_local_applications');
+  assert.equal(localTx02EffectsCollections.grants, 'sp08_tx02_local_grants');
+  assert.equal(localTx02EffectsCollections.outbox, 'sp08_tx02_local_outbox');
+  // A deterministic local key does not establish a deployed PG unique index.
 });
 
 test('FR00-60 rejects unreviewed or mismatched exact content and subject before business inserts', async (t) => {
