@@ -2431,3 +2431,114 @@ test('FR00-69 routes reject changing getters and never dispatch a different HTTP
   assert.equal(reads, 1);
   assert.equal(f.calls.length, 0);
 });
+test('FR00-70 gateway registers notification routes without intercepting legacy or other result modules', async (t) => {
+  const f = fixture(t, 'repair');
+  const [, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdrawal, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-70-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const now = Date.parse('2026-12-21T10:00:00+08:00');
+  const options = { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: 'sp08_fr00_26_idempotency_candidate' }, nowMilliseconds: () => now,
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, readVerifiedInternalInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control };
+  assert.equal((await load('fr00Tx02WithdrawNotice67')(f.database, options)(event._id, {
+    source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume', eventId: event._id, requestId: 'job'
+  })).state, 'delivered');
+  const notice = f.all(notices)[0];
+  const forwarded = [];
+  const fallbackResponse = { statusCode: 207, headers: { 'Content-Type': 'application/json' }, body: '{"legacy":true}' };
+  const gateway = load('fr00ApiGateway70')(f.database, options, {
+    async http(...args) { forwarded.push(args); return fallbackResponse; },
+    async cloud(...args) { forwarded.push(args); return { legacy: true }; },
+  });
+  const list = { protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload: {} };
+  const read = { protocolVersion: 1, requestId: 'first-read', objectId: notice._id, operation: 'read',
+    operationKey: 'key', expectedVersion: 1, payload: {} };
+  const lookup = { protocolVersion: 1, requestId: 'lookup', objectId: notice._id, operation: 'getResult',
+    payload: { module: 'notification', originalOperation: 'read', originalOperationKey: 'key' } };
+  const post = (path, body, ctx = invocation) => gateway.http('POST', path, JSON.stringify(body), ctx);
+  const start = f.calls.length;
+  for (const requestId of [undefined, null, '', '  ', ' padded ', 7, {}, []]) {
+    for (const [path, request] of [['/api/v1/notification/list', list], ['/api/v1/notification/read', read],
+      ['/api/v1/operation/getResult', lookup]]) {
+      const bad = await post(path, { ...request, requestId });
+      assert.equal(bad.statusCode, 400);
+      assert.deepEqual(JSON.parse(bad.body), { error: { code: 'INVALID_REQUEST_ENVELOPE' } });
+    }
+  }
+  assert.equal((await gateway.http('POST', '/api/v1/notification/read', '{', invocation)).statusCode, 400);
+  assert.equal((await gateway.http('GET', '/api/v1/notification/read', '{}', invocation)).statusCode, 405);
+  assert.equal((await post('/api/v1/notification/list', read)).statusCode, 400);
+  assert.equal((await post('/api/v1/operation/getResult', read)).statusCode, 400);
+  assert.equal((await post('/api/v1/notification/read', { ...read, operation: 'delete' })).statusCode, 400);
+  assert.equal((await post('/api/v1/operation/getResult', { ...lookup,
+    payload: { ...lookup.payload, originalOperation: 'delete' } })).statusCode, 400);
+  const missingModule = await post('/api/v1/operation/getResult', { ...lookup,
+    payload: { originalOperation: 'read', originalOperationKey: 'key' } });
+  assert.equal(missingModule.statusCode, 400);
+  const mismatch = await post('/api/v1/operation/getResult', read);
+  const mismatchBody = JSON.parse(mismatch.body);
+  assert.equal(mismatchBody.requestId, mismatchBody.error.requestId);
+  assert.equal(mismatchBody.error.code, 'INVALID_OBJECT');
+  assert.deepEqual(await gateway.cloud({ module: 'notification', request: { ...list, operation: 'delete' } }, invocation),
+    { status: 'rejected', requestId: 'list', error: { category: 'invalid-input', code: 'INVALID_OBJECT', requestId: 'list' } });
+  assert.deepEqual(await gateway.cloud({ module: 'notification', request: { ...list, requestId: '' } }, invocation),
+    { transportError: 'INVALID_REQUEST_ENVELOPE' });
+  assert.equal((await gateway.cloud({ module: 'operation', request: { ...lookup,
+    payload: { originalOperation: 'read', originalOperationKey: 'key' } } }, invocation)).status, 'rejected');
+  assert.equal((await gateway.cloud({ module: 'operation', request: { ...read, payload: lookup.payload } }, invocation)).status, 'rejected');
+  assert.equal((await gateway.cloud({ module: 'operation', request: { ...lookup,
+    payload: { originalOperation: 'read', originalOperationKey: 'key' } } }, invocation)).status, 'rejected');
+  const legacyEvent = { httpMethod: 'POST', path: '/legacy/f09', body: '{"old":true}' };
+  assert.deepEqual(await gateway.cloud(legacyEvent, invocation), { legacy: true });
+  assert.equal(forwarded[0][0], legacyEvent);
+  const otherQuery = { ...lookup, payload: { module: 'addressBook', originalOperation: 'update', originalOperationKey: 'old' } };
+  const raw = JSON.stringify(otherQuery);
+  assert.equal(await gateway.http('POST', '/api/v1/operation/getResult', raw, invocation), fallbackResponse);
+  assert.equal(forwarded[1][2], raw);
+  const otherEvent = { module: 'operation', request: otherQuery };
+  assert.deepEqual(await gateway.cloud(otherEvent, invocation), { legacy: true });
+  assert.equal(forwarded[2][0], otherEvent);
+  assert.equal(await gateway.http('POST', '/api/v1/addressBook/update', 'legacy-body', invocation), fallbackResponse);
+  assert.equal(forwarded[3][2], 'legacy-body');
+  assert.equal(f.calls.length, start);
+  const listed = await post('/api/v1/notification/list', list);
+  assert.equal(listed.statusCode, 200);
+  assert.equal(JSON.parse(listed.body).value.items[0].noticeId, notice._id);
+  assert.equal((await gateway.cloud({ module: 'notification', request: list }, invocation)).status, 'succeeded');
+  const denied = await post('/api/v1/notification/read', read, { ...invocation, openId: 'provider' });
+  assert.equal(denied.statusCode, 403);
+  assert.equal(denied.body.includes('recipientId'), false);
+  f.failInsert(options.collections.idempotency);
+  const failed = await post('/api/v1/notification/read', read);
+  assert.equal(failed.statusCode, 502);
+  const failedBody = JSON.parse(failed.body);
+  assert.equal(failedBody.requestId, failedBody.error.requestId);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const lost = await post('/api/v1/notification/read', read);
+  assert.equal(lost.statusCode, 200);
+  assert.deepEqual(JSON.parse(lost.body), { status: 'unknown', requestId: 'first-read' });
+  const offset = f.calls.length;
+  const found = await post('/api/v1/operation/getResult', lookup);
+  assert.deepEqual(JSON.parse(found.body), { status: 'succeeded', requestId: 'lookup', value: {
+    original: { status: 'succeeded', requestId: 'first-read', value: { readAt: now, version: 2 } } } });
+  assert.equal(f.calls.length - offset, 12);
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  const cross = await post('/api/v1/operation/getResult', lookup, { ...invocation, openId: 'provider' });
+  assert.equal(cross.statusCode, 403);
+  const stale = await post('/api/v1/notification/read', { ...read, operationKey: 'new-key' });
+  assert.equal(stale.statusCode, 409);
+  const staleBody = JSON.parse(stale.body);
+  assert.equal(staleBody.requestId, staleBody.error.requestId);
+  assert.equal(forwarded.length, 4);
+  const replay = await gateway.cloud({ module: 'notification', request: { ...read, requestId: 'retry' } }, invocation);
+  assert.deepEqual(replay, JSON.parse(found.body).value.original);
+});

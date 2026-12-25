@@ -12,6 +12,7 @@ import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapte
 import { createCloudBaseInboxPorts, type InboxConfiguration } from '../../apps/cloud-functions/src/adapters/notification-inbox-cloudbase';
 import { listInbox, markInboxRead, getInboxOriginalResult } from '../../packages/shared/src/application/notification-inbox';
 import { createLocalNotificationRouter } from '../../apps/cloud-functions/src/entrypoints/notification-router-local';
+import { createLocalApiGateway, type GatewayFallback } from '../../apps/cloud-functions/src/entrypoints/api-gateway-local';
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
@@ -66,6 +67,12 @@ export function bindNotificationRouterCandidate(database: Database, options: Par
     read: bindInboxCandidate('read', database, options),
     result: bindInboxCandidate('result', database, options),
   });
+}
+
+/** No platform registration is installed by this local gateway composition. */
+export function bindApiGatewayCandidate(database: Database, options: Parameters<typeof bindNotificationRouterCandidate>[1],
+  fallback?: GatewayFallback) {
+  return createLocalApiGateway(bindNotificationRouterCandidate(database, options), fallback);
 }
 
 type WithdrawalNoticeOptions = {

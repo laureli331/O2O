@@ -10,6 +10,7 @@ const { calculateCandidateBudget } = require('../fr00-62-candidate-budget.cjs');
 const { calculateWithdrawalNoticeBudget } = require('../fr00-67-withdrawal-notice-budget.cjs');
 const { calculateInboxBudget } = require('../fr00-68-inbox-budget.cjs');
 const { calculateNotificationRouteBudget } = require('../fr00-69-notification-route-budget.cjs');
+const { calculateApiGatewayBudget } = require('../fr00-70-api-gateway-budget.cjs');
 
 const outputRoot = resolve(__dirname, '../../.local/fr00-25-release');
 const targets = [
@@ -25,6 +26,7 @@ const targets = [
   ['fr00InboxRead68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'read');"],
   ['fr00InboxReadQuery68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'query');"],
   ['fr00NotificationRouter69', 'export const bindLocalRuntime = bindNotificationRouterCandidate;'],
+  ['fr00ApiGateway70', 'export const bindLocalRuntime = bindApiGatewayCandidate;'],
 ];
 
 function buildCandidatePackages(parentDirectory = outputRoot) {
@@ -36,7 +38,8 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     const content = buildSync({
       stdin: { resolveDir: __dirname, contents: `
         import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate, bindWriteQueryCandidate,
-          bindWithdrawalNoticeCandidate, bindWithdrawalNoticeReadCandidate, bindInboxCandidate, bindNotificationRouterCandidate } from './candidate.ts';
+          bindWithdrawalNoticeCandidate, bindWithdrawalNoticeReadCandidate, bindInboxCandidate, bindNotificationRouterCandidate,
+          bindApiGatewayCandidate } from './candidate.ts';
         export { main } from './candidate.ts';
         ${binding}
       ` },
@@ -56,6 +59,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     candidateBudgetScope: 'historical-FR00-62-only', withdrawalNoticeBudget: calculateWithdrawalNoticeBudget(),
     withdrawalNoticeBudgetScope: 'historical-FR00-67-only', inboxBudget: calculateInboxBudget(),
     inboxBudgetScope: 'historical-FR00-68-only', notificationRouteBudget: calculateNotificationRouteBudget(),
+    apiGatewayBudget: calculateApiGatewayBudget(),
   }, null, 2) + '\n', { flag: 'wx' });
   return directory;
 }

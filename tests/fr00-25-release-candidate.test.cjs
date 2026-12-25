@@ -24,7 +24,7 @@ test('FR00-25/29/62/67 builds isolated candidates that fail closed by default', 
   assert.deepEqual(manifest.notificationRouteBudget, calculateNotificationRouteBudget());
   assert.deepEqual(manifest.packages.map(({ name }) => name), ['fr00Tx02Submit25', 'fr00Tx02Query25', 'fr00Tx02Notice25', 'fr00Tx02Write29', 'fr00Tx02WriteQuery62',
     'fr00Tx02WithdrawNotice67', 'fr00Tx02WithdrawNoticeQuery67', 'fr00Tx02WithdrawNoticeRead67',
-    'fr00InboxList68', 'fr00InboxRead68', 'fr00InboxReadQuery68', 'fr00NotificationRouter69']);
+    'fr00InboxList68', 'fr00InboxRead68', 'fr00InboxReadQuery68', 'fr00NotificationRouter69', 'fr00ApiGateway70']);
   const database = { startTransaction() { assert.fail('unverified invocation must not access the database'); } };
   const options = {
     readVerifiedInvocation: (value) => value,
@@ -45,6 +45,15 @@ test('FR00-25/29/62/67 builds isolated candidates that fail closed by default', 
     assert.deepEqual(await bundle.main({ scope: 'tx02-notice-consume', appId: 'wx2414399d423dfb65' }),
       { status: 'rejected', code: 'runtime-verification-unavailable' });
     const environmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
+    if (target.name === 'fr00ApiGateway70') {
+      const gateway = bundle.bindLocalRuntime(database, { ...options, control: {}, cursorKey: 'synthetic-test-key-32-bytes-or-more',
+        pageSize: 2, scanLimit: 10, collections: { demands: 'd', applications: 'a', applicationRevisions: 'ar',
+          revisions: 'r', rounds: 'rd', outbox: 'sp08_tx02_local_outbox', notices: 'sp08_tx02_local_notices', idempotency: 'i' } });
+      const response = await gateway.http('POST', '/api/v1/notification/list', '{}', null);
+      assert.equal(response.statusCode, 400);
+      assert.deepEqual(JSON.parse(response.body), { error: { code: 'INVALID_REQUEST_ENVELOPE' } });
+      continue;
+    }
     if (target.name === 'fr00NotificationRouter69') {
       const router = bundle.bindLocalRuntime(database, { ...options, control: {}, cursorKey: 'synthetic-test-key-32-bytes-or-more',
         pageSize: 2, scanLimit: 10, collections: { demands: 'd', applications: 'a', applicationRevisions: 'ar',

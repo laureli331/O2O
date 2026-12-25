@@ -1,5 +1,5 @@
 import type { CommandResult } from '../../../../packages/shared/src/contracts/result';
-import { formatNotificationOutcome, notificationRouteError, resolveNotificationRoute } from '../../../../packages/shared/src/contracts/notification-route-result';
+import { formatNotificationOutcome, notificationRouteError, resolveNotificationRoute, resolveNotificationHttpRoute } from '../../../../packages/shared/src/contracts/notification-route-result';
 
 type Handler = (request: unknown, context: unknown) => Promise<unknown>;
 interface NotificationHandlers { readonly list: Handler; readonly read: Handler; readonly result: Handler }
@@ -38,9 +38,8 @@ export function createLocalNotificationRouter(handlers: NotificationHandlers) {
     },
     http: async (method: string, path: string, request: unknown, context: unknown) => {
       if (method !== 'POST') return dispatch(null, request, context);
-      if (path === '/api/v1/notification/list') return dispatch('notification', request, context, 'list');
-      if (path === '/api/v1/notification/read') return dispatch('notification', request, context, 'read');
-      if (path === '/api/v1/operation/getResult') return dispatch('operation', request, context, 'getResult');
+      const route = resolveNotificationHttpRoute(path);
+      if (route) return dispatch(route.module, request, context, route.operation);
       return dispatch(null, request, context);
     },
   };

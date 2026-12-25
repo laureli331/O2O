@@ -37,6 +37,18 @@ export interface NotificationReadValue { readonly readAt: number; readonly versi
 export type NotificationOriginalValue = { readonly original: CommandResult<NotificationReadValue> };
 
 export type NotificationRoute = 'list' | 'read' | 'result';
+export interface NotificationHttpRoute {
+  readonly module: 'notification' | 'operation';
+  readonly operation: 'list' | 'read' | 'getResult';
+}
+const notificationPaths: Readonly<Record<string, NotificationHttpRoute>> = {
+  '/api/v1/notification/list': { module: 'notification', operation: 'list' },
+  '/api/v1/notification/read': { module: 'notification', operation: 'read' },
+  '/api/v1/operation/getResult': { module: 'operation', operation: 'getResult' },
+};
+export function resolveNotificationHttpRoute(path: string): NotificationHttpRoute | null {
+  return Object.hasOwn(notificationPaths, path) ? notificationPaths[path] ?? null : null;
+}
 export function resolveNotificationRoute(module: unknown, operation: unknown): NotificationRoute | null {
   if (module === 'notification' && operation === 'list') return 'list';
   if (module === 'notification' && operation === 'read') return 'read';
