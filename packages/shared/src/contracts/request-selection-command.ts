@@ -50,6 +50,7 @@ export interface CurrentSelectionFacts {
   readonly demandKind: string;
   readonly repairRoundId?: string;
   readonly repairDemandRevisionId?: string;
+  readonly repairApplicationRevisionId?: string;
   readonly errandFeeYuan?: string;
   readonly acceptedErrandFeeYuan?: string;
 }

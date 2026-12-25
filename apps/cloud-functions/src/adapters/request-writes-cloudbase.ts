@@ -5,7 +5,7 @@ import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 import { createLocalRequestWriteEntrypoint } from '../entrypoints/request-writes-local';
 import { persistNewRequestCommand, queryNewRequestCommand } from '../../../../packages/shared/src/application/request-write-service';
 import type { RunNewQualifiedRequestCommandPorts } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
-import { createCloudBaseRepairVersionPorts, type RepairVersionCollections } from './repair-version-cloudbase';
+import { createCloudBaseRepairVersionPorts, createCloudBaseRepairApplicationVersionPorts, type RepairVersionCollections } from './repair-version-cloudbase';
 import type { RepairVersionPorts } from '../../../../packages/shared/src/application/repair-request-version';
 import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocation-identity';
 
@@ -82,12 +82,15 @@ export function createCloudBaseRequestWritePorts<T extends CloudBaseF09Transacti
   return {
     ...time, sha256Utf8Hex, runAtomic: createCloudBasePrivateAddressBookTransactionRunner(database),
     ...(repair ? { repairVersions: createCloudBaseRepairVersionPorts<T>(repair.collections, repair.resolvePublicationFacts) } : {}),
+    ...(repair?.collections.applicationRevisions ? { repairApplications: createCloudBaseRepairApplicationVersionPorts<T>(
+      collections.applications, repair.collections.applicationRevisions) } : {}),
     readDemand: (tx, id) => read(tx, collections.demands, id),
     createPublicDemand: (tx, row: RequestWritePublicDemand) => create(tx, collections.demands, row._id, {
       kind: row.kind, status: row.status, round: row.round, version: row.version, timeVersion: row.timeVersion,
       serviceStartsAtEpochMs: row.serviceStartsAtEpochMs, serviceExpiresAtEpochMs: row.serviceExpiresAtEpochMs,
       ...(row.serviceFeeFen === undefined ? {} : { serviceFeeFen: row.serviceFeeFen }), ownerAccountId: row.ownerAccountId,
       applicationIds: [...row.applicationIds],
+      ...(row.repairApplicationKeyVersion === undefined ? {} : { repairApplicationKeyVersion: row.repairApplicationKeyVersion }),
       ...(row.activeRevisionId === undefined ? {} : { activeRevisionId: row.activeRevisionId, currentRoundId: row.currentRoundId }),
     }),
     appendApplicationId: async (tx, demand, applicationId) => {

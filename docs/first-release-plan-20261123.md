@@ -582,6 +582,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 只读复核四条用户路由、内部通知、可信宿主、审核与索引证据。合成测试发现同轮同申请者换操作键可产生两条申请，业务唯一约束与字段映射待确认。目标隔离管理面仅见历史集合与平台索引，不能证明真实权限。工单问题仅为草稿，未发送，禁止启动。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。详见 [FR00-63](fr00-63-platform-evidence-review.md)。
 
+#### FR00-64 维修申请主记录与版本
+
+本地候选按可信账号和轮次复用申请主记录，操作键仅用于回执。撤回后重申保留版本，旧选人命令拒绝选中新版本；正式版本化选人协议、PG 映射、权限与身份审核仍待确认。条件模型 590 个基础 SDK 操作，扩展模型 88 次入口、773 个 SDK 操作，均不构成云操作授权。禁止启动，OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。详见 [FR00-64](fr00-64-repair-application-identity.md)。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

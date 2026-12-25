@@ -58,6 +58,8 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
         demandVersion: 1, timeVersion: 1, applicationAcceptedDemandVersion: 1, applicationAcceptedTimeVersion: 1,
         serviceStartsAtEpochMs: 200, serviceExpiresAtEpochMs: 300, applicationIsActive: true };
       if (demandKind === 'errand') Object.assign(facts, { errandFeeYuan: '12.30', acceptedErrandFeeYuan: '12.3' });
+      else Object.assign(facts, { repairRoundId: 'round-1', repairDemandRevisionId: 'demand-revision-1',
+        repairApplicationRevisionId: 'application-revision-1' });
       const calls = [];
       const transaction = {};
       let accountId = 'owner';
@@ -74,7 +76,9 @@ test('FR00-21 indexed TX02 write boundary matches the shared repair and errand f
         insertTrade(trade) {
           assert.deepEqual(trade, { objectId: 'd', round: 1, publisherAccountId: 'owner', applicationId: 'a',
             applicantAccountId: 'provider', commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version,
-            commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind] });
+            commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
+            ...(demandKind === 'repair' ? { roundId: 'round-1', demandRevisionId: 'demand-revision-1',
+              applicationRevisionId: 'application-revision-1' } : {}) });
           return 'trade-1';
         },
         insertAuthorization: () => {},

@@ -80,6 +80,12 @@ test('shared persistence creates selection fields, replays normalized key, rejec
     const tx = {};
     let savedApplication;
     const ports = {
+      repairApplications: {
+        readApplication: async (_tx, id) => state.get(`application/${id}`) ?? null,
+        readRevision: async (_tx, id) => state.get(`applicationRevision/${id}`) ?? null,
+        createRevision: async (_tx, id, row) => { state.set(`applicationRevision/${id}`, row); },
+        updateApplication: async (_tx, id, row) => { state.set(`application/${id}`, { ...state.get(`application/${id}`), ...row }); },
+      },
       repairVersions: { resolvePublicationFacts: repair.resolvePublicationFacts,
         createRevision: async (_tx, id, row) => { state.set(`revision/${id}`, row); },
         createRound: async (_tx, id, row) => { state.set(`round/${id}`, row); },
@@ -101,7 +107,7 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       state.set(`demand/${command.objectId}`, { _id: command.objectId, kind, status: 'open', ownerAccountId: 'owner', round: 1,
         version: 1, timeVersion: 1, serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'),
         serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'), serviceFeeFen: 1230,
-        ...(kind === 'repair' ? { activeRevisionId: 'rev1', currentRoundId: 'round1' } : {}) });
+        ...(kind === 'repair' ? { activeRevisionId: 'rev1', currentRoundId: 'round1', repairApplicationKeyVersion: 1, applicationIds: [] } : {}) });
       if (kind === 'repair') {
         state.set('revision/rev1', { _id: 'rev1', demandId: command.objectId, revision: 1, version: 1, timeVersion: 1, priceVersion: 1,
           communityId: 'community-1', categoryId: 'category-1', title: '合成标题', description: '合成说明', imageIds: [], reviewState: 'approved',

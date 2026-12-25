@@ -2,6 +2,8 @@ import { parseNewWorkRequestCommand, type NewWorkRequestCommand } from './run-ne
 import { resolveAccountIdentity, type ResolveAccountIdentityPorts, type VerifiedWechatIdentity } from './resolve-account-identity';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { readCurrentRepairVersion, repairVersionId, verifiedRepairFacts, type RepairVersionPorts } from './repair-request-version';
+import { matchesRepairApplicationRevision, repairApplicationId, repairApplicationRevisionId,
+  type RepairApplicationVersionPorts } from './repair-application-version';
 
 /** Selection-compatible public demand projection. Collection names remain adapter-owned candidates. */
 export interface RequestWritePublicDemand {
@@ -18,6 +20,7 @@ export interface RequestWritePublicDemand {
   readonly applicationIds: readonly string[];
   readonly activeRevisionId?: string;
   readonly currentRoundId?: string;
+  readonly repairApplicationKeyVersion?: 1;
 }
 
 export type RequestWriteProjection = { readonly kind: 'publication' | 'application'; readonly resultId: string };
@@ -51,6 +54,7 @@ export async function queryNewRequestCommand<T>(input: unknown, ports: Pick<Reso
 
 export interface RequestWriteTransactionPorts<T> {
   readonly repairVersions?: RepairVersionPorts<T>;
+  readonly repairApplications?: RepairApplicationVersionPorts<T>;
   readonly readDemand: (transaction: T, objectId: string) => Promise<unknown>;
   readonly createPublicDemand: (transaction: T, record: RequestWritePublicDemand) => Promise<void>;
   readonly appendApplicationId: (transaction: T, demand: unknown, applicationId: string) => Promise<void>;
@@ -90,7 +94,6 @@ export async function persistNewRequestCommand<T>(
   if (parsed.kind === 'application') {
     const applicationPlan = parsed.value;
     const command = applicationPlan.command;
-    const applicationId = key;
     const demand = await ports.readDemand(transaction, command.objectId);
     const now = ports.nowEpochMilliseconds();
     if (!isRecord(demand) || demand._id !== command.objectId || demand.status !== 'open'
@@ -102,15 +105,65 @@ export async function persistNewRequestCommand<T>(
     const repairVersion = applicationPlan.kind === 'repair' && ports.repairVersions
       ? await readCurrentRepairVersion(transaction, demand, ports.repairVersions) : null;
     if (applicationPlan.kind === 'repair' && !repairVersion) throw new Error('REQUEST_WRITE_REPAIR_VERSION_REQUIRED');
+    if (applicationPlan.kind === 'repair') {
+      if (!repairVersion || !ports.repairApplications || demand.repairApplicationKeyVersion !== 1
+        || !Array.isArray(demand.applicationIds) || demand.applicationIds.some((id) =>
+          typeof id !== 'string' || !/^repair_app_v1_[a-f0-9]{64}$/.test(id))
+        || new Set(demand.applicationIds).size !== demand.applicationIds.length) {
+        throw new Error('REQUEST_WRITE_REPAIR_APPLICATION_VERSION_REQUIRED');
+      }
+      const roundId = String(repairVersion.round._id);
+      const applicationId = repairApplicationId(roundId, accountId, ports.sha256Utf8Hex);
+      const previous = await ports.repairApplications.readApplication(transaction, applicationId);
+      const exists = previous !== null;
+      if (exists !== demand.applicationIds.includes(applicationId)) throw new Error('REQUEST_WRITE_REPAIR_APPLICATION_LEGACY');
+      let revisionNumber = 1;
+      let mainVersion = 1;
+      if (exists) {
+        if (!isRecord(previous) || previous._id !== applicationId || previous.objectId !== command.objectId
+          || previous.roundId !== roundId || previous.applicantAccountId !== accountId || previous.status !== 'withdrawn'
+          || !positive(previous.version) || previous.version >= Number.MAX_SAFE_INTEGER) {
+          throw new Error('REQUEST_WRITE_REPAIR_APPLICATION_EXISTS');
+        }
+        const priorRevision = typeof previous.activeRevisionId === 'string'
+          ? await ports.repairApplications.readRevision(transaction, previous.activeRevisionId) : null;
+        if (!matchesRepairApplicationRevision(previous, priorRevision, ports.sha256Utf8Hex)
+          || priorRevision.action !== 'withdraw' || !positive(priorRevision.revision) || previous.version !== priorRevision.revision
+          || priorRevision.revision >= Number.MAX_SAFE_INTEGER) throw new Error('REQUEST_WRITE_REPAIR_APPLICATION_LEGACY');
+        revisionNumber = priorRevision.revision + 1;
+        mainVersion = previous.version + 1;
+      }
+      const now = ports.nowMilliseconds();
+      if (!positive(now)) throw new Error('REQUEST_WRITE_INVALID_CLOCK');
+      const revisionId = repairApplicationRevisionId(applicationId, revisionNumber, ports.sha256Utf8Hex);
+      const application = { objectId: command.objectId, demandId: command.objectId, round: demand.round, roundId,
+        applicantAccountId: accountId, status: 'active', version: mainVersion, activeRevisionId: revisionId,
+        acceptedDemandVersion: command.expectedVersion, acceptedTimeVersion: command.payload.acceptedTimeVersion,
+        acceptedDemandRevisionId: repairVersion.revision._id, rankAt: now, updatedAt: now };
+      await ports.repairApplications.createRevision(transaction, revisionId, { _id: revisionId, applicationId,
+        revision: revisionNumber, version: 1, action: exists ? 'reapply' : 'submit',
+        demandRevisionId: repairVersion.revision._id, timeVersion: command.payload.acceptedTimeVersion,
+        priceVersion: repairVersion.revision.priceVersion, createdAt: now, updatedAt: now });
+      await ports.createApplicationPrivate(transaction, revisionId, { accountId, applicationId, revisionId,
+        explanation: command.payload.explanation ?? null, estimatedServiceFeeFen: applicationPlan.estimatedServiceFeeFen ?? null,
+        version: 1, createdAt: now, updatedAt: now });
+      if (exists) await ports.repairApplications.updateApplication(transaction, applicationId, application);
+      else {
+        await ports.createApplication(transaction, applicationId, { _id: applicationId, ...application, createdAt: now });
+        await ports.appendApplicationId(transaction, demand, applicationId);
+      }
+      await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,
+        digest, resultId: applicationId, demandVersion: command.expectedVersion, applicationRevisionId: revisionId });
+      return { kind: 'application', resultId: applicationId };
+    }
+    const applicationId = key;
     const application = { _id: applicationId, objectId: command.objectId, demandId: command.objectId, round: demand.round,
       applicantAccountId: accountId, status: 'active', acceptedDemandVersion: command.expectedVersion,
       acceptedTimeVersion: command.payload.acceptedTimeVersion,
       ...(repairVersion ? { roundId: repairVersion.round._id, acceptedDemandRevisionId: repairVersion.revision._id } : {}),
       ...(applicationPlan.kind === 'errand' ? { acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen } : {}) };
-    const privateRecord = applicationPlan.kind === 'repair'
-      ? { explanation: command.payload.explanation ?? null, estimatedServiceFeeFen: applicationPlan.estimatedServiceFeeFen ?? null }
-      : { explanation: command.payload.explanation ?? null, acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen,
-        advanceTerms: applicationPlan.advanceTerms };
+    const privateRecord = { explanation: command.payload.explanation ?? null, acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen,
+      advanceTerms: applicationPlan.advanceTerms };
     await ports.createApplication(transaction, applicationId, application);
     await ports.createApplicationPrivate(transaction, applicationId, { accountId, ...privateRecord });
     await ports.appendApplicationId(transaction, demand, applicationId);
@@ -139,7 +192,7 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
   if (!Number.isSafeInteger(now) || now <= 0) throw new Error('REQUEST_WRITE_INVALID_CLOCK');
   let repairPointers: { activeRevisionId: string; currentRoundId: string } | undefined;
   if (kind === 'repair-publication') {
-    if (!repairPlan || !ports.repairVersions) throw new Error('REQUEST_WRITE_REPAIR_VERSION_REQUIRED');
+    if (!repairPlan || !ports.repairVersions || !ports.repairApplications) throw new Error('REQUEST_WRITE_REPAIR_VERSION_REQUIRED');
     const facts = verifiedRepairFacts(await ports.repairVersions.resolvePublicationFacts(transaction, accountId, repairPlan), repairPlan.imageAssetIds);
     const activeRevisionId = repairVersionId('revision', command.objectId, 1, ports.sha256Utf8Hex);
     const currentRoundId = repairVersionId('round', command.objectId, 1, ports.sha256Utf8Hex);
@@ -156,7 +209,8 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
   const publicDemand: RequestWritePublicDemand = { _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
     serviceExpiresAtEpochMs: end, ownerAccountId: accountId, applicationIds: [],
-    ...(fee === undefined ? {} : { serviceFeeFen: fee }), ...repairPointers };
+    ...(fee === undefined ? {} : { serviceFeeFen: fee }), ...repairPointers,
+    ...(kind === 'repair-publication' ? { repairApplicationKeyVersion: 1 as const } : {}) };
   await ports.createPublicDemand(transaction, publicDemand);
   await ports.createDemandPrivate(transaction, repairPointers?.activeRevisionId ?? command.objectId, privateRecord);
   await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,

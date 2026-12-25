@@ -7,6 +7,8 @@ import {
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { readCurrentRepairVersion } from '../../../../packages/shared/src/application/repair-request-version';
 import { createCloudBaseRepairVersionReadPorts, type RepairVersionCollections } from './repair-version-cloudbase';
+import { matchesRepairApplicationRevision } from '../../../../packages/shared/src/application/repair-application-version';
+import { sha256Utf8Hex } from './sha256-utf8';
 
 export const localTx02SelectionCollections = {
   demands: 'sp08_tx02_local_demands',
@@ -16,10 +18,10 @@ export const localTx02SelectionCollections = {
 const ownershipFields = { _id: true, ownerAccountId: true } as const;
 const demandFields = { ...ownershipFields, kind: true, status: true, round: true, version: true,
   timeVersion: true, serviceStartsAtEpochMs: true, serviceExpiresAtEpochMs: true, serviceFeeFen: true,
-  activeRevisionId: true, currentRoundId: true } as const;
+  activeRevisionId: true, currentRoundId: true, repairApplicationKeyVersion: true } as const;
 const applicationFields = { _id: true, objectId: true, round: true, applicantAccountId: true, status: true,
   acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true,
-  roundId: true, acceptedDemandRevisionId: true } as const;
+  roundId: true, acceptedDemandRevisionId: true, activeRevisionId: true, version: true } as const;
 
 type Demand = NonNullable<Awaited<ReturnType<SelectionSubmitPorts['readDemandForWrite']>>>;
 
@@ -48,9 +50,10 @@ export function createLocalCloudBaseSelectionRecords(
     const row = await readCloudBaseTransactionDocument(transaction, applications, id, applicationFields);
     if (row?._id !== id || row.objectId !== demand.objectId || row.round !== demand.round || row.status !== 'active'
       || !identifier(row.applicantAccountId) || !positiveInteger(row.acceptedDemandVersion) || !positiveInteger(row.acceptedTimeVersion)) return null;
-    return { applicationId: id, applicantAccountId: row.applicantAccountId, acceptedDemandVersion: row.acceptedDemandVersion,
+    return { _id: id, applicationId: id, applicantAccountId: row.applicantAccountId, acceptedDemandVersion: row.acceptedDemandVersion,
       acceptedTimeVersion: row.acceptedTimeVersion, acceptedServiceFeeFen: row.acceptedServiceFeeFen,
-      roundId: row.roundId, acceptedDemandRevisionId: row.acceptedDemandRevisionId };
+      roundId: row.roundId, acceptedDemandRevisionId: row.acceptedDemandRevisionId,
+      activeRevisionId: row.activeRevisionId, version: row.version };
   }
 
   return {
@@ -64,12 +67,19 @@ export function createLocalCloudBaseSelectionRecords(
       const application = await readApplication(transaction, demand, applicationId);
       if (!application || !evaluateAccountQualification(application.applicantAccountId,
         await readQualification(transaction, application.applicantAccountId)).qualified) return null;
-      let repairLinks: { repairRoundId: string; repairDemandRevisionId: string } | undefined;
+      let repairLinks: { repairRoundId: string; repairDemandRevisionId: string; repairApplicationRevisionId: string } | undefined;
       if (current.kind === 'repair') {
         const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
         const version = versions && await readCurrentRepairVersion(transaction, row, versions);
-        if (!version || application.roundId !== version.round._id || application.acceptedDemandRevisionId !== version.revision._id) return null;
-        repairLinks = { repairRoundId: String(version.round._id), repairDemandRevisionId: String(version.revision._id) };
+        if (!version || row?.repairApplicationKeyVersion !== 1 || !repairCollections?.applicationRevisions || application.version !== 1 || typeof application.activeRevisionId !== 'string'
+          || application.roundId !== version.round._id || application.acceptedDemandRevisionId !== version.revision._id) return null;
+        const applicationRevision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, application.activeRevisionId);
+        // Existing selection commands do not identify an application revision. Reapplications require a versioned command.
+        if (!matchesRepairApplicationRevision(application, applicationRevision, sha256Utf8Hex)
+          || applicationRevision.revision !== 1 || applicationRevision.action !== 'submit'
+          || applicationRevision.priceVersion !== version.revision.priceVersion) return null;
+        repairLinks = { repairRoundId: String(version.round._id), repairDemandRevisionId: String(version.revision._id),
+          repairApplicationRevisionId: application.activeRevisionId };
       }
 
       const facts = {
@@ -99,10 +109,11 @@ export function createLocalCloudBaseSelectionRecords(
         || (facts.demandKind === 'errand' && (!isCnyFen(current.acceptedServiceFeeFen)
           || formatCnyFen(current.acceptedServiceFeeFen) !== facts.acceptedErrandFeeYuan))) return 0;
       if (facts.demandKind === 'repair') {
+        if (!repairCollections?.applicationRevisions || current.version !== 1 || current.activeRevisionId !== facts.repairApplicationRevisionId) return 0;
         const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
         // The demand status has already changed in this transaction. The round remains open until this update.
         const version = versions && await readCurrentRepairVersion(transaction, row, versions);
-        if (!version || current.roundId !== version.round._id || current.acceptedDemandRevisionId !== version.revision._id
+        if (!version || row?.repairApplicationKeyVersion !== 1 || current.roundId !== version.round._id || current.acceptedDemandRevisionId !== version.revision._id
           || !repairCollections) return 0;
         const changed = updatedRows(await transaction.collection(repairCollections.rounds).doc(String(version.round._id))
           .update({ state: 'selected', selectedApplicationId: facts.applicationId, version: Number(version.round.version) + 1 }));

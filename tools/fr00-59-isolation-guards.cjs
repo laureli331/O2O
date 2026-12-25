@@ -8,9 +8,19 @@ function requireRawRoster(ids, adding) {
   }
 }
 function isolatedWritePorts(ports) {
-  return { ...ports, readDemand: async (tx, id) => {
+  const demands = new WeakMap();
+  const applications = ports.repairApplications;
+  return { ...ports, ...(applications ? { repairApplications: { ...applications, async readApplication(tx, id) {
+    const row = await applications.readApplication(tx, id);
+    const demand = demands.get(tx);
+    if (demand) requireRawRoster(demand.applicationIds, row === null);
+    return row;
+  } } } : {}), readDemand: async (tx, id) => {
     const demand = await ports.readDemand(tx, id);
-    if (demand && demand.kind === 'repair') requireRawRoster(demand.applicationIds, true);
+    if (demand && demand.kind === 'repair') {
+      requireRawRoster(demand.applicationIds, !applications);
+      demands.set(tx, demand);
+    }
     return demand;
   } };
 }

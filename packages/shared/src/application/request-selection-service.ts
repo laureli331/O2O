@@ -39,6 +39,7 @@ interface SelectedTrade {
   readonly commissionTerms: (typeof CURRENT_COMMISSION_POLICY.terms)['repair' | 'errand'];
   readonly roundId?: string;
   readonly demandRevisionId?: string;
+  readonly applicationRevisionId?: string;
 }
 
 export interface SelectionCommitContext {
@@ -118,6 +119,7 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     const facts = { ...current, trustedNowEpochMs };
     const { demandKind } = facts;
     if ((demandKind !== 'repair' && demandKind !== 'errand') || facts.applicationActorId === accountId
+      || (demandKind === 'repair' && !identifier(facts.repairApplicationRevisionId))
       || !matchesCurrentSelectionFacts(command, facts)) {
       return { kind: 'stale-or-invalid' } as const;
     }
@@ -126,8 +128,9 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
       objectId: command.objectId, round: demand.round, publisherAccountId: accountId,
       applicationId: facts.applicationId, applicantAccountId: facts.applicationActorId,
       commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version, commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
-      ...(demandKind === 'repair' && facts.repairRoundId && facts.repairDemandRevisionId
-        ? { roundId: facts.repairRoundId, demandRevisionId: facts.repairDemandRevisionId } : {}),
+      ...(demandKind === 'repair' && facts.repairRoundId && facts.repairDemandRevisionId && facts.repairApplicationRevisionId
+        ? { roundId: facts.repairRoundId, demandRevisionId: facts.repairDemandRevisionId,
+          applicationRevisionId: facts.repairApplicationRevisionId } : {}),
     };
     await claimAccountWriteControl(transaction, accountId, ports);
     if (await ports.selectDemandIfCurrent(transaction, demand) !== 1
