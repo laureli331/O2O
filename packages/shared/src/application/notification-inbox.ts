@@ -1,15 +1,10 @@
 import { parseCommandEnvelope } from '../contracts/command';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
+import type { CommandResult } from '../contracts/result';
+import type { NotificationNotice } from '../contracts/notification-route-result';
 
-export interface InboxNotice {
-  readonly noticeId: string;
-  readonly version: number;
-  readonly summary: string;
-  readonly template: string;
-  readonly generatedAt: number;
-  readonly readAt?: number;
-}
+export type InboxNotice = NotificationNotice;
 export interface InboxPorts<T> extends AccountWriteControlStore<T> {
   readonly sha256: IdempotencySha256Utf8Hex;
   readonly now: () => number;
@@ -80,6 +75,8 @@ export async function markInboxRead<T>(input: unknown, resolveAccount: (tx: T) =
       if (!record(prior) || prior._id !== key.documentId || prior.accountId !== account || prior.objectId !== command.objectId
         || prior.operation !== 'notification.read' || !identifier(prior.requestId)
         || !positive(prior.readAt) || !positive(prior.version)) return { kind: 'forbidden' } as const;
+      const visible = await p.readVerified(tx, command.objectId, account);
+      if (!visible || visible.readAt !== prior.readAt || visible.version !== prior.version) return { kind: 'forbidden' } as const;
       if (prior.digest !== digest) return { kind: 'payload-mismatch' } as const;
       if (prior.version !== command.expectedVersion && prior.version !== command.expectedVersion + 1) return { kind: 'forbidden' } as const;
       return { kind: 'read', requestId: prior.requestId, readAt: prior.readAt, version: prior.version } as const;
@@ -98,9 +95,56 @@ export async function markInboxRead<T>(input: unknown, resolveAccount: (tx: T) =
       await p.updateRead(tx, notice.noticeId, at, version);
     }
     await p.createReceipt(tx, key.documentId, { accountId: account, objectId: command.objectId, requestId: command.requestId,
+      expectedVersion: command.expectedVersion,
       operation: 'notification.read', digest, readAt: at, version });
     return { kind: 'read', requestId: command.requestId, readAt: at, version } as const;
   });
+}
+
+/** PRD 01.08 for notification.read only. No write or implicit replay. */
+export async function getInboxOriginalResult<T>(input: unknown, resolveAccount: (tx: T) => Promise<string | null>, p: InboxPorts<T>) {
+  const q = parseOriginalQuery(input);
+  if (!q) return { kind: 'invalid-command' } as const;
+  return p.runReadOnly(async tx => {
+    const account = await resolveAccount(tx);
+    if (!account) return { kind: 'forbidden' } as const;
+    const notice = await p.readVerified(tx, q.objectId, account);
+    if (!notice) return { kind: 'forbidden' } as const;
+    const key = createIdempotencyDocumentId({ trustedScope: JSON.stringify([account, q.objectId]),
+      operation: 'notification.read', operationKey: q.operationKey }, p.sha256);
+    if (!key.ok) throw new Error('INBOX_INVALID_KEY');
+    const prior = await p.readReceipt(tx, key.documentId);
+    if (prior === null) return { kind: 'unknown' } as const;
+    if (!record(prior) || prior._id !== key.documentId || prior.accountId !== account || prior.objectId !== q.objectId
+      || prior.operation !== 'notification.read' || !identifier(prior.requestId)
+      || !positive(prior.readAt) || !positive(prior.version) || prior.readAt !== notice.readAt
+      || prior.version !== notice.version) return { kind: 'forbidden' } as const;
+    // FR68 receipts did not store expectedVersion. Only these two transitions
+    // can produce the verified current version, and the digest must match.
+    const versions = Object.hasOwn(prior, 'expectedVersion') ? [prior.expectedVersion] : [prior.version - 1, prior.version];
+    const matches = versions.filter(positive).filter(v => (prior.version === v || prior.version === v + 1)
+      && p.sha256(JSON.stringify(['o2o.notification.read', 1, q.objectId, v])) === prior.digest);
+    if (matches.length !== 1) return { kind: 'forbidden' } as const;
+    const original: CommandResult<{ readAt: number; version: number }> = {
+      status: 'succeeded', requestId: prior.requestId, value: { readAt: prior.readAt, version: prior.version },
+    };
+    return { kind: 'found', original } as const;
+  });
+}
+
+function parseOriginalQuery(input: unknown): { objectId: string; operationKey: string } | null {
+  try {
+    const fields = ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'];
+    if (!record(input) || Object.keys(input).some(k => !fields.includes(k)) || fields.some(k => !Object.hasOwn(input, k))) return null;
+    const { protocolVersion, requestId, objectId, operation, payload } = input;
+    if (protocolVersion !== 1 || !identifier(requestId) || !identifier(objectId) || operation !== 'getResult' || !record(payload)) return null;
+    const keys = ['module', 'originalOperation', 'originalOperationKey'];
+    if (Object.keys(payload).some(k => !keys.includes(k)) || keys.some(k => !Object.hasOwn(payload, k))) return null;
+    const { module, originalOperation, originalOperationKey } = payload;
+    if (module !== 'notification' || originalOperation !== 'read' || typeof originalOperationKey !== 'string'
+      || !originalOperationKey.trim()) return null;
+    return { objectId, operationKey: originalOperationKey };
+  } catch { return null; }
 }
 
 function parseList(input: unknown): { unread: boolean; cursor?: string } | { invalidCursor: true } | null {

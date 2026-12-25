@@ -70,7 +70,13 @@ export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatab
     },
     async readVerified(tx, id, account) {
       if (!isWithdrawalNoticeId(id)) return readVerifiedSelectionNotice(tx, id, account);
-      const n = await readOwnRepairWithdrawalNotice(tx, id, account, withdrawal);
+      let n;
+      try { n = await readOwnRepairWithdrawalNotice(tx, id, account, withdrawal); }
+      catch (error) {
+        if (error instanceof Error && (error.message === 'WITHDRAW_NOTICE_INVALID'
+          || error.message === 'WITHDRAW_NOTICE_UNCONFIRMED')) return null;
+        throw error;
+      }
       if (!n || typeof n.version !== 'number' || typeof n.generatedAtMs !== 'number'
         || (n.readAtMs !== null && typeof n.readAtMs !== 'number')) return null;
       return { noticeId: n.noticeId, version: n.version, summary: n.summary, template: n.template,

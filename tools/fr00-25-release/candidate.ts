@@ -10,7 +10,8 @@ import { consumeRepairWithdrawalNotice, queryRepairWithdrawalNotice, readOwnRepa
 import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
 import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
 import { createCloudBaseInboxPorts, type InboxConfiguration } from '../../apps/cloud-functions/src/adapters/notification-inbox-cloudbase';
-import { listInbox, markInboxRead } from '../../packages/shared/src/application/notification-inbox';
+import { listInbox, markInboxRead, getInboxOriginalResult } from '../../packages/shared/src/application/notification-inbox';
+import { createLocalNotificationRouter } from '../../apps/cloud-functions/src/entrypoints/notification-router-local';
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
@@ -28,7 +29,7 @@ export function main() {
 }
 
 /** Each mode verifies the current invocation before entering its scoped transaction. */
-export function bindInboxCandidate(mode: 'list' | 'read' | 'query', database: Database, options: InboxConfiguration & {
+export function bindInboxCandidate(mode: 'list' | 'read' | 'query' | 'result', database: Database, options: InboxConfiguration & {
   readonly readVerifiedInvocation: (context: unknown) => unknown;
   readonly findBindingsForRead: (view: SelectionTransaction, identity: { appId: string; openId: string }) => Promise<unknown>;
   readonly control?: AccountWriteControlStore<SelectionTransaction>;
@@ -47,13 +48,24 @@ export function bindInboxCandidate(mode: 'list' | 'read' | 'query', database: Da
       return result.kind === 'resolved' ? result.accountId : null;
     };
     try {
-      return mode === 'list' ? await listInbox(input, resolve, ports) : await markInboxRead(input, resolve, ports, mode === 'query');
+      if (mode === 'list') return await listInbox(input, resolve, ports);
+      if (mode === 'result') return await getInboxOriginalResult(input, resolve, ports);
+      return await markInboxRead(input, resolve, ports, mode === 'query');
     } catch (error) {
       if (mode === 'read' && typeof error === 'object' && error !== null && 'code' in error
         && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) return { kind: 'unknown' } as const;
       return { kind: 'unavailable' } as const;
     }
   };
+}
+
+/** Local route composition. The host must supply a verified per-request identity adapter. */
+export function bindNotificationRouterCandidate(database: Database, options: Parameters<typeof bindInboxCandidate>[2]) {
+  return createLocalNotificationRouter({
+    list: bindInboxCandidate('list', database, options),
+    read: bindInboxCandidate('read', database, options),
+    result: bindInboxCandidate('result', database, options),
+  });
 }
 
 type WithdrawalNoticeOptions = {

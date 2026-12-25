@@ -2157,7 +2157,7 @@ test('FR00-68 bundled inbox lists mixed notices and marks only the owner with or
   assert.equal(f.calls.length - traceOffset, 17);
   const offset = f.calls.length;
   const recovered = await query({ ...command, requestId: 'lookup' }, invocation);
-  assert.equal(f.calls.length - offset, 4);
+  assert.equal(f.calls.length - offset, 12);
   assert.deepEqual(recovered, { kind: 'read', requestId: 'read', readAt: now, version: 2 });
   assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
   assert.deepEqual(await mark(command, invocation), recovered);
@@ -2186,7 +2186,7 @@ test('FR00-68 bundled inbox lists mixed notices and marks only the owner with or
   const stored = f.read(notices, withdrawal.noticeId);
   f.seed(notices, stored._id, { ...stored, recipientId: 'other' });
   assert.deepEqual(await mark({ ...command, operationKey: 'tamper', expectedVersion: 2 }, { ...invocation, openId: 'visitor' }),
-    { kind: 'unavailable' });
+    { kind: 'notice-not-visible' });
   f.seed(notices, stored._id, stored);
   const limited = load('fr00InboxList68')(f.database, { ...options, scanLimit: 1 });
   assert.deepEqual(await limited(request({}), invocation), { kind: 'unavailable' });
@@ -2298,4 +2298,136 @@ test('FR00-68 scans multiple owner batches without losing unread counts or stabl
   const next = await list({ ...req, payload: { cursor: page.nextCursor } }, invocation);
   assert.equal(next.unreadCount, 51);
   assert.ok(page.items[2].noticeId > next.items[0].noticeId);
+});
+test('FR00-69 routes PRD envelopes and recovers only the verified original notification result', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdrawal, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-69-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const now = Date.parse('2026-12-21T10:00:00+08:00');
+  const options = { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: 'sp08_fr00_26_idempotency_candidate' }, nowMilliseconds: () => now,
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, readVerifiedInternalInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control };
+  assert.equal((await load('fr00Tx02WithdrawNotice67')(f.database, options)(event._id, {
+    source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume', eventId: event._id, requestId: 'job'
+  })).state, 'delivered');
+  const notice = f.all(notices)[0];
+  const router = load('fr00NotificationRouter69')(f.database, options);
+  const list = { protocolVersion: 1, requestId: 'list-1', objectId: 'me', operation: 'list', payload: {} };
+  const read = { protocolVersion: 1, requestId: 'original-read', objectId: notice._id, operation: 'read',
+    operationKey: ' read key ', expectedVersion: 1, payload: {} };
+  const lookup = { protocolVersion: 1, requestId: 'lookup-1', objectId: notice._id, operation: 'getResult',
+    payload: { module: 'notification', originalOperation: 'read', originalOperationKey: ' read key ' } };
+  const cloud = (module, request, ctx = invocation) => router.cloud({ module, request }, ctx);
+  const rejection = (id, category, code) => ({ status: 'rejected', requestId: id, error: { category, code, requestId: id } });
+  const before = f.calls.length;
+  assert.equal(await router.cloud({ module: 'notification', request: { ...list, requestId: '' } }, invocation), null);
+  assert.equal(await router.cloud({ module: 'notification', request: list, extra: true }, invocation), null);
+  assert.deepEqual(await router.http('GET', '/api/v1/notification/list', list, invocation),
+    rejection('list-1', 'invalid-input', 'INVALID_OBJECT'));
+  assert.deepEqual(await router.http('POST', '/api/v1/notification/list', read, invocation),
+    rejection('original-read', 'invalid-input', 'INVALID_OBJECT'));
+  assert.deepEqual(await cloud('wrong', read), rejection('original-read', 'invalid-input', 'INVALID_OBJECT'));
+  assert.deepEqual(await cloud('operation', { ...lookup, expectedVersion: 1 }), rejection('lookup-1', 'invalid-input', 'INVALID_FIELD'));
+  assert.deepEqual(await cloud('notification', list, { ...invocation, source: 'management' }),
+    rejection('list-1', 'forbidden', 'ACCESS_DENIED'));
+  assert.equal(f.calls.length, before);
+  const listed = await router.http('POST', '/api/v1/notification/list', list, invocation);
+  assert.equal(listed.status, 'succeeded');
+  assert.equal(listed.value.unreadCount, 1);
+  assert.equal(listed.value.items[0].noticeId, notice._id);
+  assert.equal(/recipientId|eventId|applicationId|private-address/.test(JSON.stringify(listed)), false);
+  assert.deepEqual((await cloud('notification', list, { ...invocation, openId: 'provider' })).value.items, []);
+  assert.deepEqual(await cloud('notification', read, { ...invocation, openId: 'provider' }),
+    rejection('original-read', 'forbidden', 'NOTICE_NOT_VISIBLE'));
+  assert.deepEqual(await cloud('operation', lookup, { ...invocation, openId: 'provider' }),
+    rejection('lookup-1', 'forbidden', 'RESULT_NOT_VISIBLE'));
+  assert.deepEqual(await cloud('operation', lookup), { status: 'unknown', requestId: 'lookup-1' });
+  f.failInsert(options.collections.idempotency);
+  const failed = await cloud('notification', read);
+  assert.deepEqual(failed, { status: 'failed', requestId: 'original-read', error: {
+    category: 'dependency-failure', code: 'DEPENDENCY_UNAVAILABLE', requestId: 'original-read' } });
+  f.failInsert(undefined);
+  assert.deepEqual(await cloud('operation', lookup), { status: 'unknown', requestId: 'lookup-1' });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await cloud('notification', read), { status: 'unknown', requestId: 'original-read' });
+  let offset = f.calls.length;
+  const result = await router.http('POST', '/api/v1/operation/getResult', lookup, invocation);
+  assert.deepEqual(result, { status: 'succeeded', requestId: 'lookup-1', value: {
+    original: { status: 'succeeded', requestId: 'original-read', value: { readAt: now, version: 2 } } } });
+  assert.equal(f.calls.length - offset, 12);
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.deepEqual(await cloud('notification', { ...read, requestId: 'retry-id' }), result.value.original);
+  assert.deepEqual(await cloud('notification', { ...read, expectedVersion: 2 }),
+    rejection('original-read', 'business-rejected', 'OPERATION_KEY_REUSED'));
+  const receipt = f.all(options.collections.idempotency).find(row => row.operation === 'notification.read');
+  assert.ok(receipt);
+  const { expectedVersion: removed, ...legacy } = receipt;
+  assert.equal(removed, 1);
+  f.seed(options.collections.idempotency, receipt._id, legacy);
+  assert.deepEqual(await cloud('operation', lookup), result);
+  for (const changed of [{ digest: 'bad' }, { version: 9 }, { readAt: now + 1 }, { accountId: 'other' }]) {
+    f.seed(options.collections.idempotency, receipt._id, { ...receipt, ...changed });
+    assert.deepEqual(await cloud('operation', lookup), rejection('lookup-1', 'forbidden', 'RESULT_NOT_VISIBLE'));
+  }
+  f.seed(options.collections.idempotency, receipt._id, receipt);
+  const storedNotice = f.read(notices, notice._id);
+  f.removeFixture(notices, notice._id);
+  assert.deepEqual(await cloud('operation', lookup), rejection('lookup-1', 'forbidden', 'RESULT_NOT_VISIBLE'));
+  assert.deepEqual(await cloud('notification', read), rejection('original-read', 'forbidden', 'ACCESS_DENIED'));
+  f.seed(notices, notice._id, { ...storedNotice, recipientId: 'other' });
+  assert.deepEqual(await cloud('operation', lookup), rejection('lookup-1', 'forbidden', 'RESULT_NOT_VISIBLE'));
+  assert.deepEqual(await cloud('notification', read), rejection('original-read', 'forbidden', 'ACCESS_DENIED'));
+  assert.deepEqual(await cloud('operation', lookup, { ...invocation, openId: 'visitor' }),
+    rejection('lookup-1', 'forbidden', 'RESULT_NOT_VISIBLE'));
+  f.seed(notices, notice._id, storedNotice);
+  assert.equal((await f.entrypoints.submit(selection, invocation)).status, 'succeeded');
+  const selectionIntent = f.all(outbox).find(row => !row.eventType && row.recipientId === owner);
+  assert.ok(selectionIntent);
+  assert.equal(await f.service.deliverNotice(selectionIntent._id), 'delivered');
+  const selectionNotice = f.all(notices).find(row => row.intentId === selectionIntent._id);
+  const selectionRead = { ...read, objectId: selectionNotice._id, requestId: 'selection-read', operationKey: 'selection-read' };
+  const selectionLookup = { ...lookup, objectId: selectionNotice._id, requestId: 'selection-lookup',
+    payload: { ...lookup.payload, originalOperationKey: 'selection-read' } };
+  const selectionResult = await cloud('notification', selectionRead);
+  assert.equal(selectionResult.status, 'succeeded');
+  offset = f.calls.length;
+  assert.deepEqual(await cloud('operation', selectionLookup), { status: 'succeeded', requestId: 'selection-lookup',
+    value: { original: selectionResult } });
+  assert.equal(f.calls.length - offset, 6);
+  const firstPage = await cloud('notification', list);
+  assert.ok(firstPage.value.nextCursor);
+  assert.deepEqual(await cloud('notification', { ...list, payload: { cursor: firstPage.value.nextCursor, unreadOnly: true } }),
+    rejection('list-1', 'invalid-input', 'CURSOR_INVALID'));
+  assert.deepEqual(await cloud('notification', { ...list, payload: { cursor: firstPage.value.nextCursor } },
+    { ...invocation, openId: 'provider' }), rejection('list-1', 'invalid-input', 'CURSOR_INVALID'));
+  const limited = load('fr00NotificationRouter69')(f.database, { ...options, scanLimit: 1 });
+  const exceeded = await limited.cloud({ module: 'notification', request: list }, invocation);
+  assert.deepEqual(exceeded, { status: 'failed', requestId: 'list-1', error: {
+    category: 'dependency-failure', code: 'DEPENDENCY_UNAVAILABLE', requestId: 'list-1' } });
+});
+
+test('FR00-69 routes reject changing getters and never dispatch a different HTTP operation', async (t) => {
+  const f = fixture(t, 'repair');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-69-getter-')));
+  const bind = require(require('node:path').join(output, 'fr00NotificationRouter69', 'index.js')).bindLocalRuntime;
+  const router = bind(f.database, { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices, idempotency: 'receipts' },
+    nowMilliseconds: () => 100, cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control });
+  let reads = 0;
+  const request = { protocolVersion: 1, requestId: 'r', objectId: 'me', get operation() { return ++reads === 1 ? 'list' : 'read'; }, payload: {} };
+  const result = await router.http('POST', '/api/v1/notification/read', request, invocation);
+  assert.equal(result.status, 'rejected');
+  assert.equal(reads, 1);
+  assert.equal(f.calls.length, 0);
 });
