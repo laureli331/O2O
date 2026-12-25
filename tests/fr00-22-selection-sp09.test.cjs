@@ -142,7 +142,7 @@ function fixture(context, demandKind, settings = {}) {
       if (action === 'database.commitTransaction') {
         const loseResponse = await beforeCommit?.(session);
         for (const [id, row] of session.writes) {
-          if ((row?._id?.startsWith('application_withdraw_message_v1_')
+          if ((row?._id?.startsWith('application_withdraw_message_v1_') || row?._id?.startsWith('sel_notice_')
             || row?._id?.startsWith('application_withdraw_notice_v1_'))
             && JSON.stringify(records.get(id)) !== JSON.stringify(session.snapshot.get(id))) {
             sessions.delete(transactionId);
@@ -160,6 +160,18 @@ function fixture(context, demandKind, settings = {}) {
     const rowKey = key(name, id);
     const existing = session.writes.get(rowKey) ?? session.snapshot.get(rowKey);
     if (action === 'database.getDocument') {
+      const filter = params.query && EJSON.parse(params.query);
+      if (name === notices && filter && typeof filter.recipientId === 'string') {
+        assert.equal(typeof transactionId, 'string');
+        assert.deepEqual(EJSON.parse(params.order), { _id: -1 });
+        const combined = new Map([...session.snapshot, ...session.writes]);
+        const rows = [...combined].filter(([key, row]) => key.startsWith(name + '/') && row.recipientId === filter.recipientId)
+          .map(([, row]) => row).sort((a, b) => a._id < b._id ? 1 : a._id > b._id ? -1 : 0)
+          .slice(params.offset ?? 0, (params.offset ?? 0) + params.limit);
+        const projection = params.projection && EJSON.parse(params.projection);
+        return { data: { list: rows.map(row => JSON.stringify(projection
+          ? Object.fromEntries(Object.entries(row).filter(([field]) => projection[field] === 1)) : row)) }, requestId };
+      }
       if (name === demands && !params.projection) await beforeDemandRead?.(transactionId);
       if (name === tables.qualifications && id !== owner) await beforeFacts?.(transactionId);
       const observed = readOverride?.(name, id, existing) ?? existing;
@@ -270,6 +282,7 @@ function fixture(context, demandKind, settings = {}) {
     idempotencyCollection: 'sp08_fr00_26_idempotency_candidate',
     sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') });
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads, database,
+    control: accountAccess.writeControl,
     readBinding: (view, principal) => accountAccess.readBinding(view, principal, true),
     snapshotKeys: () => new Set(records.keys()),
     setClock: (value) => { nowMilliseconds = value; },
@@ -2068,4 +2081,220 @@ test('FR00-67 selection and withdrawal consumers reject each other while their o
   assert.deepEqual(f.businessState(), before);
   assert.deepEqual(await consume(event._id, { ...ctx, eventId: event._id }), { status: 'succeeded', state: 'delivered' });
   assert.equal(await selectionConsumer(selected._id, { environmentId, scope: 'tx02-notice-consume' }), 'delivered');
+});
+test('FR00-68 bundled inbox lists mixed notices and marks only the owner with original-key recovery', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdraw = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdraw, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  assert.equal((await f.entrypoints.submit(selection, invocation)).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const selected = f.all(outbox).find(row => !row.eventType && row.recipientId === owner);
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-68-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const now = Date.parse('2026-12-21T10:00:00+08:00');
+  const collections = { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: 'sp08_fr00_26_idempotency_candidate' };
+  const options = { collections, nowMilliseconds: () => now, cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, readVerifiedInternalInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control };
+  const consume = load('fr00Tx02WithdrawNotice67')(f.database, options);
+  const list = load('fr00InboxList68')(f.database, options);
+  const mark = load('fr00InboxRead68')(f.database, options);
+  const query = load('fr00InboxReadQuery68')(f.database, options);
+  assert.deepEqual(await consume(event._id, { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume',
+    eventId: event._id, requestId: 'job' }), { status: 'succeeded', state: 'delivered' });
+  assert.equal(await f.service.deliverNotice(selected._id), 'delivered');
+  const applicantNotice = f.all(outbox).find(row => !row.eventType && row.recipientId === 'applicant');
+  assert.ok(applicantNotice);
+  assert.equal(await f.service.deliverNotice(applicantNotice._id), 'delivered');
+  const request = payload => ({ protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload });
+  let traceOffset = f.calls.length;
+  const first = await list(request({}), invocation);
+  assert.equal(f.calls.length - traceOffset, 14);
+  assert.equal(first.kind, 'listed');
+  assert.equal(first.unreadCount, 2);
+  assert.equal(first.items.length, 1);
+  assert.ok(first.nextCursor);
+  const second = await list(request({ cursor: first.nextCursor }), invocation);
+  assert.equal(second.kind, 'listed');
+  assert.equal(second.unreadCount, 2);
+  const entries = [...first.items, ...second.items];
+  assert.equal(entries[0].generatedAt, entries[1].generatedAt);
+  assert.ok(entries[0].noticeId > entries[1].noticeId);
+  assert.deepEqual(new Set(entries.map(n => n.template)), new Set(['application-withdrawn', 'selection-confirmed']));
+  assert.deepEqual(await list(request({ cursor: first.nextCursor }), { ...invocation, openId: 'provider' }), { kind: 'cursor-invalid' });
+  assert.deepEqual(await list(request({ unreadOnly: true, cursor: first.nextCursor }), invocation), { kind: 'cursor-invalid' });
+  assert.deepEqual(await list(request({ cursor: first.nextCursor + 'x' }), invocation), { kind: 'cursor-invalid' });
+  assert.deepEqual(await list(request({ cursor: '' }), invocation), { kind: 'cursor-invalid' });
+  assert.deepEqual(await list({ ...request({}), objectId: 'other' }, invocation), { kind: 'invalid-command' });
+  assert.deepEqual(await list({ ...request({}), protocolVersion: 2 }, invocation), { kind: 'invalid-command' });
+  assert.deepEqual(await list({ ...request({}), operation: 'notification.list' }, invocation), { kind: 'invalid-command' });
+  assert.equal((await list(request({}), { ...invocation, openId: 'provider' })).unreadCount, 1);
+  const withdrawal = entries.find(n => n.template === 'application-withdrawn');
+  const command = { protocolVersion: 1, requestId: 'read', operationKey: 'read', objectId: withdrawal.noticeId,
+    operation: 'read', expectedVersion: 1, payload: {} };
+  assert.deepEqual(await mark({ ...command, operation: 'notification.read' }, invocation), { kind: 'invalid-command' });
+  assert.deepEqual(await mark({ ...command, payload: { recipientId: owner } }, invocation), { kind: 'invalid-command' });
+  assert.deepEqual(await mark(command, { ...invocation, openId: 'provider' }), { kind: 'notice-not-visible' });
+  assert.deepEqual(await query(command, invocation), { kind: 'unknown' });
+  const snapshot = f.businessState();
+  f.failUpdate(notices, 'throw');
+  assert.deepEqual(await mark(command, invocation), { kind: 'unavailable' });
+  assert.deepEqual(f.businessState(), snapshot);
+  f.failUpdate(undefined);
+  f.failInsert(collections.idempotency);
+  assert.deepEqual(await mark(command, invocation), { kind: 'unavailable' });
+  assert.deepEqual(f.businessState(), snapshot);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  traceOffset = f.calls.length;
+  assert.deepEqual(await mark(command, invocation), { kind: 'unknown' });
+  assert.equal(f.calls.length - traceOffset, 17);
+  const offset = f.calls.length;
+  const recovered = await query({ ...command, requestId: 'lookup' }, invocation);
+  assert.equal(f.calls.length - offset, 4);
+  assert.deepEqual(recovered, { kind: 'read', requestId: 'read', readAt: now, version: 2 });
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.deepEqual(await mark(command, invocation), recovered);
+  assert.deepEqual(await mark({ ...command, expectedVersion: 2 }, invocation), { kind: 'payload-mismatch' });
+  assert.deepEqual(await query(command, { ...invocation, openId: 'provider' }), { kind: 'unknown' });
+  assert.deepEqual(await mark({ ...command, operationKey: 'new', expectedVersion: 1 }, invocation), { kind: 'stale-or-invalid' });
+  assert.deepEqual(await mark({ ...command, operationKey: 'new', expectedVersion: 2 }, invocation), recovered);
+  const after = await list(request({ unreadOnly: true }), invocation);
+  assert.equal(after.unreadCount, 1);
+  assert.equal(after.items[0].template, 'selection-confirmed');
+  const read67 = load('fr00Tx02WithdrawNoticeRead67')(f.database, options);
+  assert.equal((await read67(withdrawal.noticeId, invocation)).notice.version, 2);
+  const selectionNotice = entries.find(n => n.template === 'selection-confirmed');
+  const selectRead = { ...command, requestId: 'read-selection', operationKey: 'read-selection', objectId: selectionNotice.noticeId };
+  traceOffset = f.calls.length;
+  const selectedRead = await mark(selectRead, invocation);
+  assert.equal(f.calls.length - traceOffset, 11);
+  assert.deepEqual(selectedRead, { kind: 'read', requestId: 'read-selection', readAt: now, version: 2 });
+  assert.deepEqual(await mark(selectRead, invocation), selectedRead);
+  assert.deepEqual(await query(selectRead, invocation), selectedRead);
+  assert.equal((await list(request({ unreadOnly: true }), invocation)).unreadCount, 0);
+  assert.equal((await list(request({}), invocation)).items[0].version, 2);
+  assert.deepEqual(await consume(event._id, { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume',
+    eventId: event._id, requestId: 'job' }), { status: 'succeeded', state: 'replayed' });
+  assert.equal(await f.service.deliverNotice(selected._id), 'replayed');
+  const stored = f.read(notices, withdrawal.noticeId);
+  f.seed(notices, stored._id, { ...stored, recipientId: 'other' });
+  assert.deepEqual(await mark({ ...command, operationKey: 'tamper', expectedVersion: 2 }, { ...invocation, openId: 'visitor' }),
+    { kind: 'unavailable' });
+  f.seed(notices, stored._id, stored);
+  const limited = load('fr00InboxList68')(f.database, { ...options, scanLimit: 1 });
+  assert.deepEqual(await limited(request({}), invocation), { kind: 'unavailable' });
+  assert.deepEqual(await list(request({}), { ...invocation, source: 'management' }), { kind: 'forbidden' });
+});
+
+test('FR00-68 concurrent read preserves first timestamp and one committed receipt', async (t) => {
+  const f = fixture(t, 'repair');
+  const [, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdrawal, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-68-race-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const options = { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: 'sp08_fr00_26_idempotency_candidate' }, nowMilliseconds: () => Date.parse('2026-12-21T10:00:00+08:00'),
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, readVerifiedInternalInvocation: v => v, findBindingsForRead: f.readBinding, control: f.control };
+  const consume = load('fr00Tx02WithdrawNotice67')(f.database, options);
+  assert.equal((await consume(event._id, { source: 'internal-job', environmentId, scope: 'tx02-withdrawal-notice-consume',
+    eventId: event._id, requestId: 'job' })).state, 'delivered');
+  const row = f.all(notices)[0];
+  const mark = load('fr00InboxRead68')(f.database, options);
+  const command = { protocolVersion: 1, requestId: 'read', operationKey: 'read', objectId: row._id,
+    operation: 'read', expectedVersion: 1, payload: {} };
+  const paused = latch(), resume = latch();
+  f.onCommit(async () => { f.onCommit(undefined); paused.release(); await resume.waiting; });
+  const pending = mark(command, invocation);
+  await paused.waiting;
+  let winner;
+  try { winner = await mark(command, invocation); } finally { resume.release(); }
+  assert.equal(winner.kind, 'read');
+  assert.equal((await pending).kind, 'unknown');
+  assert.equal(f.read(notices, row._id).version, 2);
+  assert.deepEqual(await mark(command, invocation), winner);
+});
+test('FR00-68 sorts mixed notices by generation time before the ID tie breaker', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection, other] = await persistLocalJourney(f, 'repair');
+  const main = f.read(applications, other.payload.applicationId);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw', objectId: main._id,
+    operation: 'application.withdraw', expectedVersion: 1, payload: { roundId: main.roundId } };
+  assert.equal((await f.writeEntrypoint(withdrawal, { ...invocation, openId: 'visitor' })).status, 'succeeded');
+  assert.equal((await f.entrypoints.submit(selection, invocation)).status, 'succeeded');
+  const event = f.all(outbox).find(row => row.eventType === 'application-withdrawn');
+  const selected = f.all(outbox).find(row => !row.eventType && row.recipientId === owner);
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-68-time-')));
+  const load = name => require(require('node:path').join(output, name, 'index.js')).bindLocalRuntime;
+  const now = Date.parse('2026-12-21T10:00:00+08:00');
+  const options = { collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: 'sp08_fr00_26_idempotency_candidate' }, nowMilliseconds: () => now,
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, readVerifiedInternalInvocation: v => v, findBindingsForRead: f.readBinding };
+  assert.equal((await load('fr00Tx02WithdrawNotice67')(f.database, options)(event._id, { source: 'internal-job', environmentId,
+    scope: 'tx02-withdrawal-notice-consume', eventId: event._id, requestId: 'job' })).state, 'delivered');
+  f.setClock(now + 1000);
+  assert.equal(await f.service.deliverNotice(selected._id), 'delivered');
+  const list = load('fr00InboxList68')(f.database, options);
+  const request = { protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload: {} };
+  const first = await list(request, invocation);
+  assert.equal(first.items[0].template, 'selection-confirmed');
+  assert.equal(first.items[0].generatedAt, now + 1000);
+  const second = await list({ ...request, payload: { cursor: first.nextCursor } }, invocation);
+  assert.equal(second.items[0].template, 'application-withdrawn');
+  assert.equal(second.items[0].generatedAt, now);
+  assert.equal(second.nextCursor, undefined);
+});
+test('FR00-68 scans multiple owner batches without losing unread counts or stable pages', async (t) => {
+  const f = fixture(t, 'repair');
+  const [selection] = await persistLocalJourney(f, 'repair');
+  assert.equal((await f.entrypoints.submit(selection, invocation)).status, 'succeeded');
+  const intent = f.all(outbox).find(row => !row.eventType && row.recipientId === owner);
+  assert.equal(await f.service.deliverNotice(intent._id), 'delivered');
+  const original = f.all(notices).find(row => row.intentId === intent._id);
+  const hash = (...parts) => require('node:crypto').createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  const key = (name, ...parts) => 'sel_' + name + '_' + hash(name, 1, ...parts);
+  for (let i = 0; i < 50; i++) {
+    const tradeId = 'synthetic-trade-' + i;
+    const eventKey = key('selection-event', tradeId, intent.sourceVersion, intent.result);
+    const id = key('outbox', eventKey, owner, 'in-app');
+    const noticeId = key('notice', id);
+    f.seed(outbox, id, { ...f.read(outbox, intent._id), _id: id, tradeId, eventKey });
+    f.seed(notices, noticeId, { ...original, _id: noticeId, intentId: id, tradeId });
+  }
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'o2o-fr00-68-batch-')));
+  const list = require(require('node:path').join(output, 'fr00InboxList68', 'index.js')).bindLocalRuntime(f.database, {
+    collections: { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+      revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+      idempotency: 'sp08_fr00_26_idempotency_candidate' },
+    nowMilliseconds: () => Date.parse('2026-12-21T10:00:00+08:00'), cursorKey: 'synthetic-test-key-32-bytes-or-more',
+    pageSize: 3, scanLimit: 60, readVerifiedInvocation: v => v, findBindingsForRead: f.readBinding,
+  });
+  const req = { protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload: {} };
+  const offset = f.calls.length;
+  const page = await list(req, invocation);
+  assert.equal(page.unreadCount, 51);
+  assert.equal(f.calls.length - offset, 107);
+  const scans = f.calls.slice(offset).filter(c => c.name === notices && c.params.query
+    && EJSON.parse(c.params.query).recipientId === owner);
+  assert.equal(scans.length, 2);
+  assert.deepEqual(scans.map(c => c.params.offset ?? 0), [0, 50]);
+  const next = await list({ ...req, payload: { cursor: page.nextCursor } }, invocation);
+  assert.equal(next.unreadCount, 51);
+  assert.ok(page.items[2].noticeId > next.items[0].noticeId);
 });

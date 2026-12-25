@@ -95,13 +95,14 @@ export async function readOwnRepairWithdrawalNotice<T>(tx: T, id: string, accoun
     || withdrawalNoticeId(n.eventId, p.sha256) !== id || !matchesNotice(n, id, n.eventId, accountId, n.generatedAtMs)) return null;
   const { intent, noticeId } = await inspect(tx, n.eventId, p);
   if (intent.state !== 'delivered' || intent.recipientId !== accountId || noticeId !== id) return null;
-  return { noticeId: id, version: 1, template: 'application-withdrawn' as const,
+  return { noticeId: id, version: n.version, template: 'application-withdrawn' as const,
     summary: '有申请已撤回', generatedAtMs: n.generatedAtMs, readAtMs: n.readAtMs };
 }
 function matchesNotice(n: unknown, id: string, eventId: string, recipientId: unknown, at: unknown): n is Record<string, unknown> {
   return record(n) && n._id === id && n.eventId === eventId && n.recipientId === recipientId
-    && n.version === 1 && n.template === 'application-withdrawn' && n.summary === '有申请已撤回'
-    && positive(at) && n.generatedAtMs === at && (n.readAtMs === null || positive(n.readAtMs));
+    && n.template === 'application-withdrawn' && n.summary === '有申请已撤回'
+    && positive(at) && n.generatedAtMs === at && ((n.version === 1 && n.readAtMs === null)
+      || (n.version === 2 && positive(n.readAtMs) && n.readAtMs >= at));
 }
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
 function identifier(v: unknown): v is string { return typeof v === 'string' && !!v && v.trim() === v; }

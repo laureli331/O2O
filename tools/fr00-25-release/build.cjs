@@ -8,6 +8,7 @@ const { dependencies } = require('../../apps/cloud-functions/package.json');
 const budget = require('./budget.cjs');
 const { calculateCandidateBudget } = require('../fr00-62-candidate-budget.cjs');
 const { calculateWithdrawalNoticeBudget } = require('../fr00-67-withdrawal-notice-budget.cjs');
+const { calculateInboxBudget } = require('../fr00-68-inbox-budget.cjs');
 
 const outputRoot = resolve(__dirname, '../../.local/fr00-25-release');
 const targets = [
@@ -19,6 +20,9 @@ const targets = [
   ['fr00Tx02WithdrawNotice67', "export const bindLocalRuntime = bindWithdrawalNoticeCandidate.bind(undefined, 'consume');"],
   ['fr00Tx02WithdrawNoticeQuery67', "export const bindLocalRuntime = bindWithdrawalNoticeCandidate.bind(undefined, 'query');"],
   ['fr00Tx02WithdrawNoticeRead67', 'export const bindLocalRuntime = bindWithdrawalNoticeReadCandidate;'],
+  ['fr00InboxList68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'list');"],
+  ['fr00InboxRead68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'read');"],
+  ['fr00InboxReadQuery68', "export const bindLocalRuntime = bindInboxCandidate.bind(undefined, 'query');"],
 ];
 
 function buildCandidatePackages(parentDirectory = outputRoot) {
@@ -30,7 +34,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     const content = buildSync({
       stdin: { resolveDir: __dirname, contents: `
         import { bindSelectionCandidate, bindNoticeCandidate, bindWriteCandidate, bindWriteQueryCandidate,
-          bindWithdrawalNoticeCandidate, bindWithdrawalNoticeReadCandidate } from './candidate.ts';
+          bindWithdrawalNoticeCandidate, bindWithdrawalNoticeReadCandidate, bindInboxCandidate } from './candidate.ts';
         export { main } from './candidate.ts';
         ${binding}
       ` },
@@ -48,6 +52,7 @@ function buildCandidatePackages(parentDirectory = outputRoot) {
     deployable: false, cloudOperationsAuthorized: false, main: 'denies-without-a-verified-runtime-binding', packages,
     budget, budgetScope: 'historical-FR00-25-only', candidateBudget: calculateCandidateBudget(),
     candidateBudgetScope: 'historical-FR00-62-only', withdrawalNoticeBudget: calculateWithdrawalNoticeBudget(),
+    withdrawalNoticeBudgetScope: 'historical-FR00-67-only', inboxBudget: calculateInboxBudget(),
   }, null, 2) + '\n', { flag: 'wx' });
   return directory;
 }

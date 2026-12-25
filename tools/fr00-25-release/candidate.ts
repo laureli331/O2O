@@ -9,6 +9,9 @@ import { resolveAccountIdentity } from '../../packages/shared/src/application/re
 import { consumeRepairWithdrawalNotice, queryRepairWithdrawalNotice, readOwnRepairWithdrawalNotice, isWithdrawalEventId, isWithdrawalNoticeId } from '../../packages/shared/src/application/repair-withdrawal-notice';
 import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
 import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
+import { createCloudBaseInboxPorts, type InboxConfiguration } from '../../apps/cloud-functions/src/adapters/notification-inbox-cloudbase';
+import { listInbox, markInboxRead } from '../../packages/shared/src/application/notification-inbox';
+import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
 export const expectedEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
@@ -24,16 +27,50 @@ export function main() {
   return { status: 'rejected', code: 'runtime-verification-unavailable' } as const;
 }
 
+/** Each mode verifies the current invocation before entering its scoped transaction. */
+export function bindInboxCandidate(mode: 'list' | 'read' | 'query', database: Database, options: InboxConfiguration & {
+  readonly readVerifiedInvocation: (context: unknown) => unknown;
+  readonly findBindingsForRead: (view: SelectionTransaction, identity: { appId: string; openId: string }) => Promise<unknown>;
+  readonly control?: AccountWriteControlStore<SelectionTransaction>;
+}) {
+  if (mode === 'read' && !options.control) throw new Error('INBOX_WRITE_CONTROL_UNAVAILABLE');
+  const ports = createCloudBaseInboxPorts(database, options, options.control);
+  return async (input: unknown, context: unknown) => {
+    let identity;
+    try { identity = readVerifiedInvocationIdentity(options.readVerifiedInvocation(context), expectedWechatAppId, expectedEnvironmentId); }
+    catch { return { kind: 'forbidden' } as const; }
+    if (!identity) return { kind: 'forbidden' } as const;
+    const verified = identity;
+    const resolve = async (tx: SelectionTransaction) => {
+      const result = await resolveAccountIdentity({ expectedWechatAppId, readVerifiedWechatIdentity: async () => verified,
+        findWechatAccountBindings: principal => options.findBindingsForRead(tx, principal) });
+      return result.kind === 'resolved' ? result.accountId : null;
+    };
+    try {
+      return mode === 'list' ? await listInbox(input, resolve, ports) : await markInboxRead(input, resolve, ports, mode === 'query');
+    } catch (error) {
+      if (mode === 'read' && typeof error === 'object' && error !== null && 'code' in error
+        && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) return { kind: 'unknown' } as const;
+      return { kind: 'unavailable' } as const;
+    }
+  };
+}
+
 type WithdrawalNoticeOptions = {
   readonly collections: WithdrawalNoticeCollections;
   readonly nowMilliseconds: () => number;
 };
 
+function withdrawalCollections(c: WithdrawalNoticeCollections): WithdrawalNoticeCollections {
+  return { demands: c.demands, applications: c.applications, applicationRevisions: c.applicationRevisions,
+    revisions: c.revisions, rounds: c.rounds, outbox: c.outbox, notices: c.notices };
+}
+
 /** The injected host must verify this invocation and bind its authority to this event. */
 export function bindWithdrawalNoticeCandidate(mode: 'consume' | 'query', database: Database, options: WithdrawalNoticeOptions & {
   readonly readVerifiedInternalInvocation: (context: unknown) => unknown;
 }) {
-  const ports = createCloudBaseWithdrawalNoticePorts(database, options.collections, sha256Utf8Hex, options.nowMilliseconds);
+  const ports = createCloudBaseWithdrawalNoticePorts(database, withdrawalCollections(options.collections), sha256Utf8Hex, options.nowMilliseconds);
   return async (eventId: unknown, context: unknown) => {
     try {
       const v = options.readVerifiedInternalInvocation(context);
@@ -67,7 +104,7 @@ export function bindWithdrawalNoticeReadCandidate(database: Database, options: W
   readonly readVerifiedInvocation: (context: unknown) => unknown;
   readonly findBindingsForRead: (view: SelectionTransaction, identity: { appId: string; openId: string }) => Promise<unknown>;
 }) {
-  const ports = createCloudBaseWithdrawalNoticePorts(database, options.collections, sha256Utf8Hex, options.nowMilliseconds);
+  const ports = createCloudBaseWithdrawalNoticePorts(database, withdrawalCollections(options.collections), sha256Utf8Hex, options.nowMilliseconds);
   return async (id: unknown, context: unknown) => {
     let identity;
     try { identity = readVerifiedInvocationIdentity(options.readVerifiedInvocation(context), expectedWechatAppId, expectedEnvironmentId); }

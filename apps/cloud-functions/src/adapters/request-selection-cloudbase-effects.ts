@@ -4,6 +4,7 @@ import { readCloudBaseTransactionDocument as read, type CloudBaseDocumentReadPor
 import { localTx02SelectionCollections } from './request-selection-cloudbase-records';
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
+import type { InboxNotice } from '../../../../packages/shared/src/application/notification-inbox';
 
 export const localTx02EffectsCollections = {
   grants: 'sp08_tx02_local_grants',
@@ -117,6 +118,34 @@ export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: 
   if (typeof receipt !== 'object' || receipt === null || !('updated' in receipt) || receipt.updated !== 1
     || ('code' in receipt && receipt.code)) throw new Error('SELECTION_NOTICE_DELIVERY_UNCONFIRMED');
   return 'delivered';
+}
+
+/** Verify the delivered event and recipient before exposing a selection notice. */
+export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: string, account: string): Promise<InboxNotice | null> {
+  if (!/^sel_notice_[a-f0-9]{64}$/.test(id)) return null;
+  const n = await read(tx, notices, id);
+  if (!n || n._id !== id || n.recipientId !== account || !identifier(n.intentId)
+    || !identifier(n.objectId) || !positive(n.round) || !positive(n.createdAtMs)
+    || stableKey('notice', n.intentId) !== id) return null;
+  const i = await read(tx, outbox, n.intentId);
+  if (!i || i._id !== n.intentId || 'eventType' in i || i.state !== 'delivered' || i.channel !== 'in-app'
+    || i.recipientId !== account || i.objectId !== n.objectId || i.round !== n.round
+    || i.result !== n.result || !identifier(i.tradeId) || !identifier(i.eventKey) || !positive(i.sourceVersion)
+    || i.sourceVersion < 2 || i.deliveredAtMs !== n.createdAtMs
+    || (i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected')
+    || stableKey('selection-event', i.tradeId, i.sourceVersion, i.result) !== i.eventKey
+    || stableKey('outbox', i.eventKey, account, 'in-app') !== i._id
+    || n.tradeId !== (i.result === 'not-selected' ? undefined : i.tradeId)) return null;
+  const version = n.version === undefined && n.readAtMs === null ? 1 : n.version;
+  if (!((version === 1 && n.readAtMs === null)
+    || (version === 2 && positive(n.readAtMs) && n.readAtMs >= n.createdAtMs))) return null;
+  const summaries = { 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
+  return { noticeId: id, version, template: i.result, summary: summaries[i.result],
+    generatedAt: n.createdAtMs, ...(n.readAtMs === null ? {} : { readAt: n.readAtMs }) };
+}
+
+function positive(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 async function insert(tx: SelectionTransaction, collection: string, id: string, fields: object) {
