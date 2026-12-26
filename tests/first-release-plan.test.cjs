@@ -452,3 +452,14 @@ test('FR00-79 records fee notice provenance and the local verification limits', 
   assert.match(detail, /投递与收件箱均无需读取费用原始明细、凭据或凭据授权/);
   assert.match(detail, /第一条意图和原回执同时回滚/);
 });
+
+test('FR00-80 records linked confirmation and independent notification scope', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-80[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-80\]\(fr00-80-repair-linked-content-fee\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-80-repair-linked-content-fee.md'), 'utf8');
+  assert.match(detail, /拒绝时两项均拒绝/);
+  assert.match(detail, /沿用单组费用结果通知/);
+});

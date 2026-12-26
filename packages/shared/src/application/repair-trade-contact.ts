@@ -24,6 +24,24 @@ function record(value: unknown): value is Record<string, unknown> {
 function id(value: unknown): value is string { return typeof value === 'string' && !!value && value.trim() === value; }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
 
+export function preservesRepairTermsSource(original: Record<string, unknown>, current: Record<string, unknown>) {
+  return ['tradeId', 'demandId', 'demandRevisionId', 'startAt', 'dueAt', 'initialSourceId', 'policyId', 'rateBps',
+    'capFen', 'policyAcknowledgedBy', 'policyAcknowledgedAt', 'serviceFeeFen', 'saleFen', 'advanceAllowed', 'advanceLimitFen']
+    .every(field => current[field] === original[field])
+    && ['address', 'serviceAddress', 'pickup', 'destination'].every(field => current[field] === undefined && original[field] === undefined);
+}
+
+/** Later candidate terms may change only content and must anchor to the immutable selection terms. */
+export async function hasVerifiedRepairTermsRevision<T>(tx: T, trade: Record<string, unknown>, terms: Record<string, unknown>,
+  readTerms: (tx: T, id: string) => Promise<unknown>) {
+  if (terms.revision === 1) return terms.version === 1 && (trade.initialTermsId === undefined || trade.initialTermsId === terms._id);
+  if (!positive(terms.revision) || terms.version !== 1 || !id(terms.changeId) || !id(trade.initialTermsId)
+    || trade.initialTermsId === terms._id || terms.initialTermsId !== trade.initialTermsId) return false;
+  const original = await readTerms(tx, trade.initialTermsId);
+  return record(original) && original._id === trade.initialTermsId && original.version === 1 && original.revision === 1
+    && preservesRepairTermsSource(original, terms);
+}
+
 export function contactVersion(row: unknown, accountId: string) {
   return record(row) && row.accountId === accountId && row.active === true && row.phoneVerification === 'verified'
     && positive(row.contactVersion) ? row.contactVersion : null;
@@ -105,9 +123,10 @@ export function readRepairTradeContact<T>(ports: ContactReadPorts<T>, q: Contact
       || !positive(grant.contactVersion) || (grant.expiresAt != null && (!positive(grant.expiresAt) || now >= grant.expiresAt))) return denied;
     const terms = await ports.readTerms(tx, trade.termsId);
     if (!record(terms) || terms._id !== trade.termsId || terms.tradeId !== q.tradeId || terms.demandId !== trade.objectId
-      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt || terms.revision !== 1 || terms.version !== 1
+      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt
       || terms.policyId !== trade.policyId || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
       || terms.address !== undefined || terms.serviceAddress !== undefined
+      || !await hasVerifiedRepairTermsRevision(tx, trade, terms, ports.readTerms)
       || (q.scope === 'fulfillment-address' && (terms.initialSourceId !== trade.demandRevisionId || grant.initialSourceId !== terms.initialSourceId))) return denied;
     const round = await ports.readRound(tx, trade.roundId);
     if (!record(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId

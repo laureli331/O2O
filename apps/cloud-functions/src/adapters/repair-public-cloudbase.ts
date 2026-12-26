@@ -161,7 +161,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       if (mode === 'fee' || mode === 'feeQuery') {
         if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-          notify: insertRepairFeeNotice })(input, mode === 'feeQuery')
+          readChange: lifecycle?.readChange, notify: insertRepairFeeNotice })(input, mode === 'feeQuery')
           ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {

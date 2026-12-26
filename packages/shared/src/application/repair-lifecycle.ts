@@ -1,5 +1,5 @@
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
-import { contactVersion, permittedFields, type ContactReadPorts } from './repair-trade-contact';
+import { contactVersion, hasVerifiedRepairTermsRevision, permittedFields, type ContactReadPorts } from './repair-trade-contact';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { parseRepairLifecycleCommand } from '../contracts/repair-public-command';
 import { parseOperationResultQuery } from '../contracts/operation-result-query';
@@ -61,7 +61,8 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
       || demand.ownerAccountId !== trade.publisherAccountId || demand.currentRoundId !== trade.roundId
       || demand.activeRevisionId !== trade.demandRevisionId || demand.round !== trade.round || !positive(demand.version)
       || !row(terms) || terms._id !== trade.termsId || terms.tradeId !== tradeId || terms.demandId !== trade.objectId
-      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt || terms.revision !== 1 || terms.version !== 1
+      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt
+      || !await hasVerifiedRepairTermsRevision(tx, trade, terms, p.readTerms)
       || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
       || !row(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId
       || round.state !== 'selected' || round.selectedApplicationId !== trade.applicationId || round.roundNo !== trade.round
@@ -73,7 +74,7 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
     if (!row(facts) || facts.complete !== true || facts.tradeId !== tradeId || facts.tradeVersion !== trade.version || facts.termsId !== trade.termsId
       || facts.openObjectionId !== trade.openObjectionId || facts.feeObjectionId !== trade.feeObjectionId
       || facts.pendingCancelId !== trade.pendingCancelId || facts.pendingExtensionId !== trade.pendingExtensionId
-      || facts.pendingFeeId !== trade.pendingFeeId || (trade.pendingFeeId !== undefined && facts.feeState !== 'pending')
+      || (facts.pendingFeeId ?? null) !== (trade.pendingFeeId ?? null) || (trade.pendingFeeId != null && facts.feeState !== 'pending')
       || typeof facts.protected !== 'boolean' || !positive(facts.effectiveDeadline) || facts.effectiveDeadline < trade.dueAt
       || (facts.feeState !== 'none' && facts.feeState !== 'pending')) return null;
     const parties = { _id: tradeId, objectId: trade.objectId, round: trade.round,

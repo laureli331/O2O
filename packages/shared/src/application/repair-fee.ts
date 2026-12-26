@@ -4,9 +4,18 @@ import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../c
 import { isCnyFen } from '../contracts/money';
 import type { CommandResult } from '../contracts/result';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
+import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
 
 type Row = Record<string, unknown>;
 type Decide = Extract<NonNullable<ReturnType<typeof parseRepairFeeRequest>>, { operation: 'decide' }>;
+interface LinkedContentDecision {
+  readonly changeId: string;
+  readonly changeVersion: number;
+  readonly baseTermsId: string;
+  readonly initialTermsId: string;
+  readonly termsRevision: number;
+  readonly content: string;
+}
 const stateLabel: Readonly<Record<string, string>> = {
   pending: '待确认', effective: '已生效', superseded: '已替换', rejected: '拒绝', withdrawn: '撤回',
   expired: '超时', closed: '因交易取消关闭',
@@ -20,15 +29,18 @@ export interface RepairFeePorts<T> {
   readonly decodeCursor: (accountId: string, stageId: string, cursor: string) => unknown;
   readonly mayReadProof: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string) => Promise<boolean>;
   readonly readDecisionFacts: (tx: T, tradeId: string, feeId: string) => Promise<unknown>;
-  /** Applies the exact independent decision and updates the stage and settlement in this transaction. */
+  /** Applies the exact decision in this transaction, including the linked change and appended terms when present. */
   readonly applyDecision: (tx: T, input: { tradeId: string; tradeVersion: number; stageId: string; feeId: string;
-    feeVersion: number; actor: string; decision: Decide['decision']; reason?: string; at: number; requestId: string }) => Promise<unknown>;
+    feeVersion: number; actor: string; decision: Decide['decision']; reason?: string; at: number; requestId: string;
+    linkedContent?: LinkedContentDecision }) => Promise<unknown>;
   readonly readSettlement: (tx: T, tradeId: string) => Promise<unknown>;
 }
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
+  readonly readTerms: (tx: T, id: string) => Promise<unknown>;
+  readonly readChange?: (tx: T, id: string) => Promise<unknown>;
   readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
   readonly createReceipt: (tx: T, id: string, row: object) => Promise<void>;
   readonly notify: (tx: T, evidence: { tradeId: string; objectId: string; round: number; receiptId: string; feeId: string;
@@ -54,6 +66,52 @@ function settlementProjection(value: unknown) {
 }
 
 export function createRepairFeeService<T>(p: Ports<T>) {
+  async function linkedContent(tx: T, trade: Row, fee: Row, facts: Row, command: Decide, account: string, other: string, now: number) {
+    const changeId = fee.linkedChangeId;
+    const baseTermsId = trade.termsId;
+    if (trade.state !== 'active' || !p.readChange || !id(changeId) || facts.linkedChangeId !== changeId
+      || !id(baseTermsId) || !positive(command.linkedChangeVersion) || command.linkedChangeVersion >= Number.MAX_SAFE_INTEGER
+      || facts.linkedChangeVersion !== command.linkedChangeVersion) return null;
+    const proposal = await p.readChange(tx, changeId);
+    const base = await p.readTerms(tx, baseTermsId);
+    if (!row(proposal) || proposal._id !== changeId || proposal.tradeId !== trade._id || proposal.kind !== 'content'
+      || proposal.state !== 'pending' || proposal.version !== command.linkedChangeVersion || proposal.baseTermsId !== baseTermsId
+      || proposal.feeVersionId !== fee._id || proposal.expectedFeeVersion !== fee.version
+      || proposal.authorId !== other || proposal.reviewerId !== account || !positive(proposal.receivedAt)
+      || !positive(trade.confirmedAt) || proposal.receivedAt < trade.confirmedAt || proposal.receivedAt > now
+      || (proposal.expiresAt !== undefined && (!positive(proposal.expiresAt) || now >= proposal.expiresAt))
+      || !row(proposal.proposal) || Object.keys(proposal.proposal).length !== 1 || !id(proposal.proposal.content)
+      || !row(base) || base._id !== baseTermsId || base.tradeId !== trade._id || base.demandId !== trade.objectId
+      || base.demandRevisionId !== trade.demandRevisionId || base.dueAt !== trade.dueAt || base.policyId !== trade.policyId
+      || !positive(base.revision) || base.revision >= Number.MAX_SAFE_INTEGER || !await hasVerifiedRepairTermsRevision(tx, trade, base, p.readTerms)) return null;
+    const initialTermsId = base.revision === 1 ? baseTermsId : trade.initialTermsId;
+    if (!id(initialTermsId)) return null;
+    const link: LinkedContentDecision = { changeId, changeVersion: command.linkedChangeVersion, baseTermsId, initialTermsId,
+      termsRevision: base.revision + 1, content: proposal.proposal.content };
+    return { link, base };
+  }
+
+  async function verifyContent(tx: T, trade: Row, updated: Row, linked: NonNullable<Awaited<ReturnType<typeof linkedContent>>>,
+    feeId: string, feeVersion: number, account: string, other: string, approved: boolean, now: number) {
+    const { link, base } = linked;
+    const change = await p.readChange?.(tx, link.changeId);
+    const old = await p.readTerms(tx, link.baseTermsId);
+    if (!row(change) || change._id !== link.changeId || change.tradeId !== trade._id || change.kind !== 'content'
+      || change.feeVersionId !== feeId || change.expectedFeeVersion !== feeVersion || change.baseTermsId !== link.baseTermsId
+      || change.authorId !== other || change.reviewerId !== account || change.decidedAt !== now
+      || change.version !== link.changeVersion + 1 || change.state !== (approved ? 'approved' : 'rejected')
+      || !row(old) || old._id !== base._id || old.version !== base.version || old.revision !== base.revision
+      || old.content !== base.content || old.changeId !== base.changeId || old.effectiveAt !== base.effectiveAt
+      || old.initialTermsId !== base.initialTermsId || !preservesRepairTermsSource(base, old)) return false;
+    if (!approved) return updated.termsId === link.baseTermsId && updated.initialTermsId === trade.initialTermsId;
+    if (!id(updated.termsId) || updated.termsId === link.baseTermsId || updated.termsId === link.initialTermsId
+      || updated.initialTermsId !== link.initialTermsId) return false;
+    const terms = await p.readTerms(tx, updated.termsId);
+    return row(terms) && terms._id === updated.termsId && terms.revision === link.termsRevision && terms.version === 1
+      && terms.changeId === link.changeId && terms.initialTermsId === link.initialTermsId && terms.content === link.content
+      && terms.effectiveAt === now && preservesRepairTermsSource(base, terms);
+  }
+
   async function scope(tx: T, stageId: string, account: string) {
     const stage = await p.readStage(tx, stageId);
     if (!row(stage) || stage._id !== stageId || !id(stage.tradeId)) return null;
@@ -143,13 +201,17 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     }
     const facts = await p.readDecisionFacts(tx, tradeId, objectId);
     if (!row(facts) || facts.tradeId !== tradeId || facts.tradeVersion !== tradeVersion || facts.feeId !== objectId
-      || facts.feeVersion !== command.expectedVersion || facts.termsId !== trade.termsId || facts.kind !== 'independent-ordinary'
-      || facts.complete !== true || facts.decideAllowed !== true || command.linkedChangeVersion !== undefined || fee.linkedChangeId != null
-      || facts.linkedChangeId != null) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+      || facts.feeVersion !== command.expectedVersion || facts.termsId !== trade.termsId
+      || facts.complete !== true || facts.decideAllowed !== true) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+    const linked = facts.kind === 'linked-content' ? await linkedContent(tx, trade, fee, facts, command, account, current.other, now) : null;
+    const independent = facts.kind === 'independent-ordinary' && command.linkedChangeVersion === undefined
+      && fee.linkedChangeId == null && facts.linkedChangeId == null;
+    if (!independent && !linked) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
     await claimAccountWriteControl(tx, account, p);
     await claimAccountWriteControl(tx, current.other, p);
     if (await p.applyDecision(tx, { tradeId, tradeVersion, stageId: fee.stageId, feeId: objectId, feeVersion: command.expectedVersion,
-      actor: account, decision: command.decision, reason: command.reason, at: now, requestId }) !== 1) {
+      actor: account, decision: command.decision, reason: command.reason, at: now, requestId,
+      ...(linked ? { linkedContent: linked.link } : {}) }) !== 1) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
     const after = await p.readFee(tx, objectId);
@@ -160,11 +222,16 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     const state = approved ? 'effective' : 'rejected';
     const version = command.expectedVersion + 1;
     if (!row(after) || after._id !== objectId || after.tradeId !== tradeId || after.stageId !== fee.stageId
-      || after.approverId !== account || after.authorId !== fee.authorId || after.version !== version || after.state !== state
-      || !updated || updated.tradeId !== tradeId || updated.tradeVersion !== tradeVersion + 1 || updated.trade.termsId !== trade.termsId
+      || after.approverId !== account || after.authorId !== fee.authorId || after.linkedChangeId !== fee.linkedChangeId
+      || after.version !== version || after.state !== state
+      || !updated || updated.tradeId !== tradeId || updated.tradeVersion !== tradeVersion + 1
       || updated.trade.state !== trade.state || updated.other !== current.other || updated.trade.pendingFeeId !== null
+      || updated.trade.dueAt !== trade.dueAt || updated.trade.demandRevisionId !== trade.demandRevisionId
+      || updated.trade.roundId !== trade.roundId || updated.trade.policyId !== trade.policyId
+      || (linked ? !await verifyContent(tx, trade, updated.trade, linked, objectId, command.expectedVersion, account, current.other, approved, now)
+        : updated.trade.termsId !== trade.termsId || updated.trade.initialTermsId !== trade.initialTermsId)
       || updated.stage.activeVersionId !== (approved ? objectId : stage.activeVersionId)
-      || !row(settlementRow) || settlementRow.tradeId !== tradeId || settlementRow.termsId !== trade.termsId || !settlement) {
+      || !row(settlementRow) || settlementRow.tradeId !== tradeId || settlementRow.termsId !== updated.trade.termsId || !settlement) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
     if (!id(trade.objectId) || !positive(trade.round) || updated.trade.objectId !== trade.objectId || updated.trade.round !== trade.round) {

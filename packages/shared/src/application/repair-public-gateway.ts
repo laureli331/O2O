@@ -101,8 +101,9 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
       const terms = await ports.readTerms(tx, String(value.termsId));
       const revision = record(trade) && id(trade.demandRevisionId) ? await ports.readRevision(tx, trade.demandRevisionId) : null;
       if (!record(trade) || trade._id !== value.tradeId || trade.publisherAccountId !== accountId || trade.roundId !== objectId
-        || trade.termsId !== value.termsId || !ver(trade.version) || trade.version < Number(value.version) || !id(trade.demandRevisionId)
+        || (trade.initialTermsId ?? trade.termsId) !== value.termsId || !ver(trade.version) || trade.version < Number(value.version) || !id(trade.demandRevisionId)
         || !record(terms) || terms._id !== value.termsId || terms.tradeId !== value.tradeId
+        || terms.revision !== 1 || terms.version !== 1
         || terms.demandRevisionId !== trade.demandRevisionId || terms.demandId !== trade.objectId
         || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
         || !id(terms.policyId) || terms.policyId !== trade.policyId || terms.capFen != null
