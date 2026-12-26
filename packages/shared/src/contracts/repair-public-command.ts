@@ -46,6 +46,18 @@ function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.
 function version(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 function only(v: Record<string, unknown>, fields: readonly string[]) { return Object.keys(v).every(k => fields.includes(k)); }
 
+export function parseRepairContactQuery(input: unknown) {
+  try {
+    const q = copyData(input);
+    if (!record(q) || !only(q, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'])
+      || q.protocolVersion !== 1 || !id(q.requestId) || !id(q.objectId) || q.operation !== 'getContact'
+      || !record(q.payload) || !only(q.payload, ['scope'])) return null;
+    const scope = q.payload.scope;
+    if (scope !== '交易联系' && scope !== '履约地址') return null;
+    return { requestId: q.requestId, tradeId: q.objectId, scope: scope === '交易联系' ? 'trade-contact' : 'fulfillment-address' } as const;
+  } catch { return null; }
+}
+
 /** Repair-only subset. Validate the draft before projecting the four task fields. */
 export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
   try {

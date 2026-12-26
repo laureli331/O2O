@@ -4,9 +4,11 @@ import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../c
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
 import type { CommandResult, CommandErrorCategory } from '../contracts/result';
 import type { PrivateAddressBookTaskSnapshot } from '../contracts/private-address-book';
+import { prepareRepairAuthorization, readRepairTradeContact, type RepairAuthorization, type RepairContactPorts } from './repair-trade-contact';
+import type { parseRepairContactQuery } from '../contracts/repair-public-command';
 
 type PublicResult = Readonly<Record<string, string | number>>;
-export interface RepairPublicGatewayPorts<T> {
+export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
   readonly sha256: IdempotencySha256Utf8Hex;
@@ -26,10 +28,10 @@ export interface RepairPublicGatewayPorts<T> {
   readonly policy: (tx: T, accountId: string, policyId: string) => Promise<unknown>;
   readonly write: (tx: T, accountId: string, command: unknown, evidence?: { serviceAddress: PrivateAddressBookTaskSnapshot }
     | { profileId: string; acknowledgedPolicyId?: string; policyAcknowledgedBy?: string; policyAcknowledgedAt?: number }) => Promise<unknown>;
-  readonly select: (tx: T, accountId: string, command: unknown) => Promise<unknown>;
+  readonly select: (tx: T, accountId: string, command: unknown, authorization: RepairAuthorization) => Promise<unknown>;
   /** Create the real terms record in the same transaction and return its trusted projection. */
   readonly createTerms: (tx: T, input: { tradeId: string; demandId: string; demandRevisionId: string; policyId: string;
-    startAt: number; dueAt: number; content: string; rateBps: number; capFen: number | null; policyAcknowledgedBy: string; policyAcknowledgedAt: number }) => Promise<unknown>;
+    initialSourceId?: string; startAt: number; dueAt: number; content: string; rateBps: number; capFen: number | null; policyAcknowledgedBy: string; policyAcknowledgedAt: number }, confirmedAt: number) => Promise<unknown>;
 }
 
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -102,6 +104,7 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
         || trade.termsId !== value.termsId || !ver(trade.version) || trade.version < Number(value.version) || !id(trade.demandRevisionId)
         || !record(terms) || terms._id !== value.termsId || terms.tradeId !== value.tradeId
         || terms.demandRevisionId !== trade.demandRevisionId || terms.demandId !== trade.objectId
+        || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
         || !id(terms.policyId) || terms.policyId !== trade.policyId || terms.capFen != null
         || !id(trade.applicantAccountId) || trade.policyAcknowledgedBy !== trade.applicantAccountId || !ver(trade.policyAcknowledgedAt)
         || !record(revision) || revision._id !== trade.demandRevisionId || revision.demandId !== trade.objectId
@@ -202,27 +205,31 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
             || profile.kind !== 'repair' || profile.active !== true) return reject(c.requestId, 'forbidden', 'PROFILE_NOT_VISIBLE');
           if (!policyMatches(await ports.policy(tx, application.applicantAccountId, p.policyId), application.applicantAccountId, p.policyId, ports.nowMilliseconds()))
             return reject(c.requestId, 'business-rejected', 'POLICY_UNCONFIRMED');
+          const authorization = await prepareRepairAuthorization(ports, tx, account, application.applicantAccountId, round.revisionId);
           const selected = await ports.select(tx, account, { protocolVersion: 1, requestId: c.requestId, objectId: round.demandId,
             operation: 'request.select', operationKey: internalKey, expectedVersion: demand.version, payload: {
-              applicationId: p.applicationId, applicationVersion: p.applicationVersion, applicationRevisionId: p.applicationRevisionId, acceptedTimeVersion: p.timeVersion } });
-          if (!record(selected) || selected.kind !== 'selected' || !id(selected.transactionId)) throw new Error('REPAIR_SELECTION_UNCONFIRMED');
+              applicationId: p.applicationId, applicationVersion: p.applicationVersion, applicationRevisionId: p.applicationRevisionId, acceptedTimeVersion: p.timeVersion } }, authorization);
+          if (!record(selected) || selected.kind !== 'selected' || !id(selected.transactionId) || !ver(selected.confirmedAt)) throw new Error('REPAIR_SELECTION_UNCONFIRMED');
           if (!ver(revision.startAt) || revision.startAt >= revision.dueAt || typeof revision.description !== 'string') throw new Error('REPAIR_TERMS_UNCONFIRMED');
           const terms = await ports.createTerms(tx, { tradeId: selected.transactionId, demandId: String(round.demandId), demandRevisionId: round.revisionId,
+            ...(authorization.initialSourceId ? { initialSourceId: authorization.initialSourceId } : {}),
             policyId: p.policyId, startAt: revision.startAt, dueAt: revision.dueAt, content: revision.description,
             rateBps: CURRENT_COMMISSION_POLICY.terms.repair.rateBasisPoints, capFen: null,
-            policyAcknowledgedBy: application.applicantAccountId, policyAcknowledgedAt: appRevision.policyAcknowledgedAt });
+            policyAcknowledgedBy: application.applicantAccountId, policyAcknowledgedAt: appRevision.policyAcknowledgedAt }, selected.confirmedAt);
           if (!record(terms) || !id(terms._id) || terms.tradeId !== selected.transactionId || terms.dueAt !== revision.dueAt
             || terms.rateBps !== CURRENT_COMMISSION_POLICY.terms.repair.rateBasisPoints || terms.capFen != null
-            || terms.version !== 1 || terms.revision !== 1) throw new Error('REPAIR_TERMS_UNCONFIRMED');
+            || terms.version !== 1 || terms.revision !== 1 || terms.initialSourceId !== authorization.initialSourceId) throw new Error('REPAIR_TERMS_UNCONFIRMED');
           const storedTerms = await ports.readTerms(tx, terms._id);
           if (!record(storedTerms) || storedTerms._id !== terms._id || storedTerms.tradeId !== selected.transactionId
             || storedTerms.dueAt !== terms.dueAt || storedTerms.rateBps !== terms.rateBps || storedTerms.version !== terms.version || storedTerms.revision !== 1
             || storedTerms.policyId !== p.policyId || storedTerms.demandId !== round.demandId || storedTerms.demandRevisionId !== round.revisionId
-            || storedTerms.startAt !== revision.startAt || storedTerms.content !== revision.description
+            || storedTerms.initialSourceId !== authorization.initialSourceId || storedTerms.startAt !== revision.startAt || storedTerms.content !== revision.description
             || storedTerms.capFen != null) throw new Error('REPAIR_TERMS_UNCONFIRMED');
           const trade = await ports.readTrade(tx, selected.transactionId);
           if (!record(trade) || trade._id !== selected.transactionId || !ver(trade.version) || trade.termsId !== terms._id
             || trade.demandRevisionId !== round.revisionId || trade.publisherAccountId !== account || trade.policyId !== p.policyId
+            || trade.applicantAccountId !== application.applicantAccountId || trade.state !== 'active' || trade.dueAt !== revision.dueAt
+            || trade.confirmedAt !== selected.confirmedAt
             || trade.policyAcknowledgedBy !== application.applicantAccountId || trade.policyAcknowledgedAt !== appRevision.policyAcknowledgedAt) throw new Error('REPAIR_TRADE_UNCONFIRMED');
           value = { tradeId: selected.transactionId, version: trade.version, termsId: terms._id, dueAt: revision.dueAt, rateBps: terms.rateBps };
         }
@@ -250,5 +257,5 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
         requestId: original.requestId, value: original.value } } } : { status: 'unknown', requestId: q.requestId };
     });
   }
-  return { submit, query };
+  return { submit, query, contact: (q: NonNullable<ReturnType<typeof parseRepairContactQuery>>) => readRepairTradeContact(ports, q) };
 }

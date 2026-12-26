@@ -622,6 +622,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 维修发布可选 `privateData.serviceAddress`，复用 F09 四字段快照和原发布事务。公开详情、原键查回和通知仅使用公开投影。选人后的条款来源引用与履约地址授权仍待验证。见 [FR00-73](fr00-73-repair-private-address.md)。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
 
+#### FR00-74 维修交易联系与履约地址本地候选
+
+维修选人按当前联系方式版本写入双向联系授权。有地址时，条款引用原快照，单独授权已选接单方读取。每次 `trade.getContact` 查询重验来源、角色、版本、期限及异议。见 [FR00-74](fr00-74-repair-trade-contact.md)。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

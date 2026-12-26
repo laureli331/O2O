@@ -1,0 +1,137 @@
+import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, validatePrivateAddressBookPhone } from '../contracts/private-address-book';
+import { parseRepairContactQuery } from '../contracts/repair-public-command';
+import type { SelectionAccessScope } from '../contracts/selection-effects';
+import type { CommandResult } from '../contracts/result';
+
+export interface RepairContactPorts<T> {
+  /** Account metadata is separate from the private value and is checked first. */
+  readonly readContactVersion: (tx: T, accountId: string) => Promise<unknown>;
+  readonly readVerifiedContact: (tx: T, accountId: string, fields: { phone: boolean; wechatHandle: boolean }) => Promise<unknown>;
+  readonly readObjection: (tx: T, objectionId: string, viewerId: string) => Promise<unknown>;
+  readonly readGrant: (tx: T, tradeId: string, viewerId: string, scope: SelectionAccessScope) => Promise<unknown>;
+  readonly readDemandPrivate: (tx: T, revisionId: string) => Promise<unknown>;
+}
+
+export interface RepairAuthorization {
+  readonly publisherContactVersion: number;
+  readonly applicantContactVersion: number;
+  readonly initialSourceId?: string;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function id(value: unknown): value is string { return typeof value === 'string' && !!value && value.trim() === value; }
+function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
+
+function contactVersion(row: unknown, accountId: string) {
+  return record(row) && row.accountId === accountId && row.active === true && row.phoneVerification === 'verified'
+    && positive(row.contactVersion) ? row.contactVersion : null;
+}
+
+function privateSnapshot(row: unknown, revisionId: string, publisher: string) {
+  if (!record(row) || row._id !== revisionId || row.revisionId !== revisionId || row.accountId !== publisher || row.version !== 1) return null;
+  if (row.detailAddress === null && !Object.hasOwn(row, 'serviceAddress')) return { address: undefined };
+  if (Object.hasOwn(row, 'detailAddress') || !record(row.serviceAddress) || Object.hasOwn(row.serviceAddress, 'remark')) return null;
+  const parsed = parsePrivateAddressBookEntryDraft(row.serviceAddress);
+  return parsed.ok ? { address: createPrivateAddressBookTaskSnapshot(parsed.value) } : null;
+}
+
+export async function prepareRepairAuthorization<T>(ports: RepairContactPorts<T>, tx: T, publisher: string, applicant: string,
+  revisionId: string): Promise<RepairAuthorization> {
+  const publisherContactVersion = contactVersion(await ports.readContactVersion(tx, publisher), publisher);
+  const applicantContactVersion = contactVersion(await ports.readContactVersion(tx, applicant), applicant);
+  const snapshot = privateSnapshot(await ports.readDemandPrivate(tx, revisionId), revisionId, publisher);
+  if (!publisherContactVersion || !applicantContactVersion || !snapshot) throw new Error('REPAIR_AUTHORIZATION_UNCONFIRMED');
+  return { publisherContactVersion, applicantContactVersion, ...(snapshot.address ? { initialSourceId: revisionId } : {}) };
+}
+
+type ContactQuery = NonNullable<ReturnType<typeof parseRepairContactQuery>>;
+interface ContactReadPorts<T> extends RepairContactPorts<T> {
+  readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
+  readonly resolveAccount: (tx: T) => Promise<string | null>;
+  readonly nowMilliseconds: () => number;
+  readonly readTrade: (tx: T, id: string) => Promise<unknown>;
+  readonly readDemand: (tx: T, id: string) => Promise<unknown>;
+  readonly readRound: (tx: T, id: string) => Promise<unknown>;
+  readonly readApplication: (tx: T, id: string) => Promise<unknown>;
+  readonly readTerms: (tx: T, id: string) => Promise<unknown>;
+}
+
+/** A delivery objection limits disclosure to current, explicitly needed fields. A fee objection grants nothing. */
+async function permittedFields<T>(ports: ContactReadPorts<T>, tx: T, trade: Record<string, unknown>, viewer: string, now: number): Promise<readonly unknown[] | null> {
+  if (!positive(trade.dueAt) || !positive(trade.confirmedAt) || trade.confirmedAt > now || trade.confirmedAt >= trade.dueAt) return null;
+  if (trade.openObjectionId === undefined) return now <= trade.dueAt ? ['phone', 'wechatHandle', 'serviceAddress'] : null;
+  if (!id(trade.openObjectionId)) return null;
+  const objection = await ports.readObjection(tx, trade.openObjectionId, viewer);
+  if (!record(objection) || objection._id !== trade.openObjectionId || objection.tradeId !== trade._id || objection.kind !== 'delivery'
+    || (objection.state !== 'active' && objection.state !== 'releasing') || objection.resolvedAt != null
+    || (objection.openedBy !== trade.publisherAccountId && objection.openedBy !== trade.applicantAccountId)
+    || !positive(objection.receivedAt) || objection.receivedAt < trade.confirmedAt || objection.receivedAt > now
+    || objection.effectiveDeadline !== trade.dueAt || objection.receivedAt > trade.dueAt
+    || objection.viewerId !== viewer || !Array.isArray(objection.neededFields)) return null;
+  return objection.neededFields;
+}
+
+/** Read only the active trade and its currently authorized projection. Never read an old result or replay plaintext. */
+export function readRepairTradeContact<T>(ports: ContactReadPorts<T>, q: ContactQuery): Promise<CommandResult<unknown> | undefined> {
+  const denied = { status: 'rejected', requestId: q.requestId,
+    error: { category: 'forbidden', code: 'GRANT_EXPIRED', requestId: q.requestId } } as const;
+  return ports.runAtomic(async tx => {
+    const viewer = await ports.resolveAccount(tx);
+    if (!viewer) return denied;
+    const trade = await ports.readTrade(tx, q.tradeId);
+    if (!record(trade) || trade._id !== q.tradeId || !id(trade.objectId) || !positive(trade.round) || !id(trade.publisherAccountId)
+      || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId
+      || (viewer !== trade.publisherAccountId && viewer !== trade.applicantAccountId)) return denied;
+    const publisher = trade.publisherAccountId;
+    const applicant = trade.applicantAccountId;
+    const demand = await ports.readDemand(tx, trade.objectId);
+    if (!record(demand) || demand._id !== trade.objectId || demand.ownerAccountId !== publisher || demand.round !== trade.round) return denied;
+    if (demand.kind === 'errand' && trade.contactAccessVersion === undefined && trade.roundId === undefined
+      && trade.demandRevisionId === undefined && demand.status === 'selected') return undefined;
+    if (demand.kind !== 'repair' || demand.status !== 'selected' || trade.contactAccessVersion !== 1 || trade.state !== 'active' || trade.endedAt != null
+      || !id(trade.termsId) || !id(trade.policyId) || !id(trade.roundId) || !id(trade.demandRevisionId) || !id(trade.applicationId)
+      || !id(trade.applicationRevisionId) || !positive(trade.applicationVersion) || !positive(trade.version)
+      || demand.activeRevisionId !== trade.demandRevisionId || demand.currentRoundId !== trade.roundId
+      || (q.scope === 'fulfillment-address' && viewer !== applicant)) return denied;
+    const subject = viewer === publisher ? applicant : publisher;
+    const now = ports.nowMilliseconds();
+    const grant = await ports.readGrant(tx, q.tradeId, viewer, q.scope);
+    if (!positive(now) || !record(grant) || grant.tradeId !== q.tradeId || grant.objectId !== trade.objectId
+      || grant.round !== trade.round || grant.viewerId !== viewer || grant.subjectId !== subject || grant.scope !== q.scope
+      || grant.state !== 'active' || grant.revokedAt != null || grant.grantedAtMs !== trade.confirmedAt
+      || !positive(grant.sourceVersion) || grant.sourceVersion !== demand.version
+      || !positive(grant.contactVersion) || (grant.expiresAt != null && (!positive(grant.expiresAt) || now >= grant.expiresAt))) return denied;
+    const terms = await ports.readTerms(tx, trade.termsId);
+    if (!record(terms) || terms._id !== trade.termsId || terms.tradeId !== q.tradeId || terms.demandId !== trade.objectId
+      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt || terms.revision !== 1 || terms.version !== 1
+      || terms.policyId !== trade.policyId || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
+      || terms.address !== undefined || terms.serviceAddress !== undefined
+      || (q.scope === 'fulfillment-address' && (terms.initialSourceId !== trade.demandRevisionId || grant.initialSourceId !== terms.initialSourceId))) return denied;
+    const round = await ports.readRound(tx, trade.roundId);
+    if (!record(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId
+      || round.roundNo !== trade.round || round.state !== 'selected' || round.selectedApplicationId !== trade.applicationId) return denied;
+    const selected = await ports.readApplication(tx, trade.applicationId);
+    if (!record(selected) || selected._id !== trade.applicationId || selected.objectId !== trade.objectId || selected.roundId !== trade.roundId
+      || selected.acceptedDemandRevisionId !== trade.demandRevisionId || selected.applicantAccountId !== applicant
+      || selected.status !== 'selected' || selected.activeRevisionId !== trade.applicationRevisionId || selected.version !== trade.applicationVersion) return denied;
+    const fields = await permittedFields(ports, tx, trade, viewer, now);
+    if (!fields || !contactVersion(await ports.readContactVersion(tx, viewer), viewer)
+      || contactVersion(await ports.readContactVersion(tx, subject), subject) !== grant.contactVersion) return denied;
+    if (q.scope === 'fulfillment-address') {
+      if (!fields.includes('serviceAddress')) return denied;
+      const snapshot = privateSnapshot(await ports.readDemandPrivate(tx, trade.demandRevisionId), trade.demandRevisionId, publisher);
+      return snapshot?.address ? { status: 'succeeded', requestId: q.requestId, value: { serviceAddress: snapshot.address } } : denied;
+    }
+    const requested = { phone: fields.includes('phone'), wechatHandle: fields.includes('wechatHandle') };
+    if (!requested.phone && !requested.wechatHandle) return denied;
+    const contact = await ports.readVerifiedContact(tx, subject, requested);
+    if (!record(contact) || contact.accountId !== subject || contact.contactVersion !== grant.contactVersion
+      || !positive(contact.phoneVerifiedAt) || contact.phoneVerifiedAt > now || (requested.phone && !validatePrivateAddressBookPhone(contact.phone).ok)
+      || (requested.wechatHandle && contact.wechatHandle !== undefined && (!id(contact.wechatHandle) || Array.from(contact.wechatHandle).length > 50))) return denied;
+    const value = { ...(requested.phone ? { phone: contact.phone } : {}),
+      ...(requested.wechatHandle && contact.wechatHandle !== undefined ? { wechatHandle: contact.wechatHandle } : {}) };
+    return Object.keys(value).length ? { status: 'succeeded', requestId: q.requestId, value } : denied;
+  });
+}

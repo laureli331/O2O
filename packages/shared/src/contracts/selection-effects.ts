@@ -5,13 +5,13 @@ interface SelectionParticipants {
   readonly applicantAccountId: string;
 }
 
-export function selectionAccessGrants(kind: 'repair' | 'errand', parties: SelectionParticipants) {
+export function selectionAccessGrants(kind: 'repair' | 'errand', parties: SelectionParticipants, hasServiceAddress = false) {
   const { publisherAccountId: publisher, applicantAccountId: provider } = parties;
   const grants: { viewerId: string; subjectId: string; scope: SelectionAccessScope }[] = [
     { viewerId: publisher, subjectId: provider, scope: 'trade-contact' },
     { viewerId: provider, subjectId: publisher, scope: 'trade-contact' },
   ];
-  if (kind === 'errand') grants.push({ viewerId: provider, subjectId: publisher, scope: 'fulfillment-address' });
+  if (kind === 'errand' || hasServiceAddress) grants.push({ viewerId: provider, subjectId: publisher, scope: 'fulfillment-address' });
   return grants;
 }
 

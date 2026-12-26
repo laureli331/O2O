@@ -383,3 +383,15 @@ test('FR00-73 records the private snapshot and pending source and authorization 
   assert.match(detail, /仍缺 `tradeTerms.initialSourceId`/);
   assert.match(detail, /无独立履约地址授权/);
 });
+
+test('FR00-74 records scoped trade contact reads and the current authorization limits', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-74[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-74\]\(fr00-74-repair-trade-contact\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-74-repair-trade-contact.md'), 'utf8');
+  assert.match(detail, /履约地址只授权已选接单方/);
+  assert.match(detail, /费用异议不延长权限/);
+  assert.match(detail, /没有地址必要性证据时拒绝地址读取/);
+});

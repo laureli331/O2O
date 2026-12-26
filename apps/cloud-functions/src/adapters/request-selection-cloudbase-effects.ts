@@ -5,6 +5,7 @@ import { localTx02SelectionCollections } from './request-selection-cloudbase-rec
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
 import type { InboxNotice } from '../../../../packages/shared/src/application/notification-inbox';
+import type { RepairAuthorization } from '../../../../packages/shared/src/application/repair-trade-contact';
 
 export const localTx02EffectsCollections = {
   grants: 'sp08_tx02_local_grants',
@@ -25,12 +26,18 @@ export interface SelectionPrivateRead {
   readonly scope: SelectionAccessScope;
 }
 
-export function createLocalSelectionEffects() {
+export function createLocalSelectionEffects(authorization?: RepairAuthorization) {
   return {
     async insertAuthorization(tx, tradeId, trade, context) {
-      for (const grant of selectionAccessGrants(context.kind, trade)) {
+      if (authorization && (context.kind !== 'repair' || (authorization.initialSourceId && authorization.initialSourceId !== trade.demandRevisionId))) {
+        throw new Error('SELECTION_AUTHORIZATION_MISMATCH');
+      }
+      for (const grant of selectionAccessGrants(context.kind, trade, !!authorization?.initialSourceId)) {
         const id = grantId(tradeId, grant.viewerId, grant.scope);
+        const contactVersion = grant.subjectId === trade.publisherAccountId ? authorization?.publisherContactVersion : authorization?.applicantContactVersion;
         await insert(tx, grants, id, { ...grant, tradeId, objectId: trade.objectId, round: trade.round,
+          ...(authorization ? { contactVersion } : {}),
+          ...(authorization && grant.scope === 'fulfillment-address' ? { initialSourceId: authorization.initialSourceId } : {}),
           sourceVersion: context.sourceVersion, state: 'active', grantedAtMs: context.confirmedAtMs });
       }
     },
@@ -67,10 +74,11 @@ async function readCurrentCandidates(tx: SelectionTransaction, objectId: string,
 
 export async function authorizeLocalSelectionPrivateRead(view: CloudBaseDocumentReadPort, tradeId: unknown, viewerId: string, scope: unknown) {
   if (!identifier(tradeId) || (scope !== 'trade-contact' && scope !== 'fulfillment-address')) return null;
-  const trade = await read(view, tradeCollection, tradeId, { _id: true, objectId: true, round: true, publisherAccountId: true, applicantAccountId: true });
+  const trade = await read(view, tradeCollection, tradeId, { _id: true, objectId: true, round: true, publisherAccountId: true,
+    applicantAccountId: true, contactAccessVersion: true });
   if (trade?._id !== tradeId || !identifier(trade.objectId) || typeof trade.round !== 'number' || !Number.isSafeInteger(trade.round)
     || trade.round < 1 || !identifier(trade.publisherAccountId) || !identifier(trade.applicantAccountId)
-    || trade.publisherAccountId === trade.applicantAccountId) return null;
+    || trade.publisherAccountId === trade.applicantAccountId || trade.contactAccessVersion !== undefined) return null;
   const { objectId, round, publisherAccountId, applicantAccountId } = trade;
   if (viewerId !== publisherAccountId && viewerId !== applicantAccountId) return null;
   const demand = await read(view, demands, objectId, { _id: true, round: true, ownerAccountId: true, status: true, kind: true, version: true });
@@ -79,13 +87,18 @@ export async function authorizeLocalSelectionPrivateRead(view: CloudBaseDocument
   const allowed = selectionAccessGrants(demand.kind, { publisherAccountId, applicantAccountId })
     .find((grant) => grant.viewerId === viewerId && grant.scope === scope);
   if (!allowed) return null;
-  const id = grantId(tradeId, viewerId, scope);
-  const grant = await read(view, grants, id);
-  if (grant?._id !== id || grant.tradeId !== tradeId || grant.objectId !== objectId || grant.round !== round || grant.viewerId !== viewerId
+  const grant = await readLocalSelectionGrant(view, tradeId, viewerId, scope);
+  if (!grant || grant.contactVersion !== undefined || grant.revokedAt != null || grant.tradeId !== tradeId || grant.objectId !== objectId || grant.round !== round || grant.viewerId !== viewerId
     || grant.subjectId !== allowed.subjectId || grant.scope !== scope || grant.state !== 'active'
     || typeof grant.sourceVersion !== 'number' || !Number.isSafeInteger(grant.sourceVersion) || grant.sourceVersion < 2
     || typeof demand.version !== 'number' || !Number.isSafeInteger(demand.version) || grant.sourceVersion > demand.version) return null;
   return { ...allowed, tradeId, objectId, round } satisfies SelectionPrivateRead;
+}
+
+export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, tradeId: string, viewerId: string, scope: SelectionAccessScope) {
+  const id = grantId(tradeId, viewerId, scope);
+  const grant = await read(view, grants, id);
+  return grant?._id === id ? grant : null;
 }
 
 /** Internal consumer; the caller runs this in its own transaction over committed intents. */

@@ -8,12 +8,13 @@ type Handler = (input: unknown, context: unknown) => Promise<unknown>;
 interface RepairHandlers {
   readonly write: Handler; readonly writeQuery: Handler; readonly select: Handler; readonly selectionQuery: Handler;
   readonly withdrawalResult: Handler;
-  readonly publicRepair?: { readonly submit: Handler; readonly query: Handler };
+  readonly publicRepair?: { readonly submit: Handler; readonly query: Handler; readonly contact: Handler };
 }
 const publicRoutes: Readonly<Record<string, { readonly module: string; readonly operation: string }>> = Object.freeze({
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
   '/api/v1/trade/selectApplicant': { module: 'trade', operation: 'selectApplicant' },
+  '/api/v1/trade/getContact': { module: 'trade', operation: 'getContact' },
 });
 const localRoutes: Readonly<Record<string, string>> = Object.freeze({
   '/__local/fr00-71/repair/publish': 'repair.publish', '/__local/fr00-71/repair/apply': 'repair.apply',
@@ -24,6 +25,7 @@ const localRoutes: Readonly<Record<string, string>> = Object.freeze({
 /** Local candidate routes expose the existing internal commands, never the internal notification consumer. */
 export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
+    if (path === '/api/v1/trade/getContact') return true;
     if (handlers.publicRepair && Object.hasOwn(publicRoutes, path)) return true;
     if (path === '/api/v1/application/withdraw' || Object.hasOwn(localRoutes, path)) return true;
     if (path !== '/api/v1/operation/getResult') return false;
@@ -36,6 +38,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (module === 'repairCandidate' || module === 'repairCandidateQuery') return true;
       const request = own(event, 'request');
       return (module === 'application' && record(request) && own(request, 'operation') === 'withdraw')
+        || (module === 'trade' && record(request) && own(request, 'operation') === 'getContact')
         || (module === 'operation' && withdrawalQuery(request))
         || (!!handlers.publicRepair && (publicCloud(module, request) || (module === 'operation' && publicQuery(request))));
     } catch { return false; }
@@ -72,6 +75,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       let input: unknown;
       try { input = JSON.parse(body); } catch { return transport(400, 'INVALID_REQUEST_ENVELOPE'); }
       const publicRoute = publicRoutes[path];
+      if (publicRoute?.operation === 'getContact' && !handlers.publicRepair) return transport(403, 'ACCESS_DENIED');
       if (handlers.publicRepair && (publicRoute || (path === '/api/v1/operation/getResult' && publicQuery(input)))) {
         if (!record(input) || typeof own(input, 'requestId') !== 'string' || !id(own(input, 'requestId'))) return transport(400, 'INVALID_REQUEST_ENVELOPE');
         if (publicRoute && own(input, 'operation') !== publicRoute.operation) {
@@ -79,7 +83,9 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
           return httpResult({ status: 'rejected', requestId, error: { category: 'invalid-input', code: 'INVALID_OBJECT', requestId } });
         }
         if (publicRoute?.module === 'demand' && otherForm(input)) return undefined;
-        const result = await (publicRoute ? handlers.publicRepair.submit(input, context) : handlers.publicRepair.query(input, context));
+        const handler = publicRoute?.operation === 'getContact' ? handlers.publicRepair.contact
+          : publicRoute ? handlers.publicRepair.submit : handlers.publicRepair.query;
+        const result = await handler(input, context);
         if (result === undefined) return undefined;
         return result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
       }
@@ -92,9 +98,14 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       try {
         if (!record(event) || Object.keys(event).some(k => k !== 'module' && k !== 'request')) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
         const module = own(event, 'module'); const request = own(event, 'request');
+        if (module === 'trade' && record(request) && own(request, 'operation') === 'getContact' && !handlers.publicRepair) {
+          return { transportError: 'ACCESS_DENIED' };
+        }
         if (handlers.publicRepair && (publicCloud(module, request) || (module === 'operation' && publicQuery(request)))) {
           if (module === 'demand' && record(request) && otherForm(request)) return undefined;
-          const result = await (module === 'operation' ? handlers.publicRepair.query(request, context) : handlers.publicRepair.submit(request, context));
+          const handler = module === 'operation' ? handlers.publicRepair.query
+            : module === 'trade' && record(request) && own(request, 'operation') === 'getContact' ? handlers.publicRepair.contact : handlers.publicRepair.submit;
+          const result = await handler(request, context);
           return result === null ? { transportError: 'INVALID_REQUEST_ENVELOPE' } : result;
         }
         const mode = module === 'application' ? 'withdraw' : module === 'operation' ? 'withdrawResult'
@@ -111,7 +122,7 @@ function publicCloud(module: unknown, request: unknown) {
   if (!record(request)) return false;
   const operation = own(request, 'operation');
   return (module === 'demand' && operation === 'publish')
-    || (module === 'application' && operation === 'submit') || (module === 'trade' && operation === 'selectApplicant');
+    || (module === 'application' && operation === 'submit') || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact'));
 }
 function otherForm(request: Record<string, unknown>) {
   const payload = own(request, 'payload'); const form = record(payload) ? own(payload, 'form') : null;

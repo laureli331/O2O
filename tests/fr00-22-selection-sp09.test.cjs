@@ -2696,6 +2696,14 @@ function publicRepairFixture(t) {
   const termsCollection = 'synthetic_fr72_terms', profiles = 'synthetic_fr72_profiles', policies = 'synthetic_fr72_policies';
   const catalog = 'synthetic_fr72_catalog';
   const reviews = 'synthetic_fr72_reviews';
+  const contactVersions = 'synthetic_contact_versions', contacts = 'synthetic_contacts', objections = 'synthetic_objections';
+  for (const accountId of [owner, 'applicant']) {
+    const publisher = accountId === owner;
+    const contactVersion = publisher ? 5 : 8;
+    f.seed(contactVersions, accountId, { accountId, contactVersion, active: true, phoneVerification: 'verified' });
+    f.seed(contacts, accountId, { accountId, contactVersion, phone: publisher ? '00000000010' : '00000000020',
+      phoneVerifiedAt: Date.parse('2026-12-01T00:00:00Z'), ...(publisher ? { wechatHandle: 'synthetic-wechat' } : {}) });
+  }
   f.seed(catalog, 'community-1', { name: '幸福社区', unique: true }); f.seed(catalog, 'category-1', { name: '家电' });
   f.seed(reviews, 'review-1', { accountId: owner, title: '社区服务', description: '请帮忙处理', imageIds: [], state: 'approved' });
   f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', active: true });
@@ -2719,6 +2727,12 @@ function publicRepairFixture(t) {
       return row;
     },
     readTerms: (tx, id) => readCloudBaseTransactionDocument(tx, termsCollection, id),
+    readContactVersion: (tx, id) => readCloudBaseTransactionDocument(tx, contactVersions, id),
+    readVerifiedContact: (tx, id, fields) => readCloudBaseTransactionDocument(tx, contacts, id, {
+      accountId: true, contactVersion: true, phoneVerifiedAt: true,
+      ...(fields.phone ? { phone: true } : {}), ...(fields.wechatHandle ? { wechatHandle: true } : {}),
+    }),
+    readObjection: (tx, id) => readCloudBaseTransactionDocument(tx, objections, id),
   };
   const collections = { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
     revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
@@ -2726,14 +2740,15 @@ function publicRepairFixture(t) {
   const notifications = { collections, nowMilliseconds: f.gatewayConfig.time.nowMilliseconds,
     cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
     readVerifiedInvocation: v => v, findBindingsForRead: f.readBinding };
-  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...f.gatewayConfig,
+  const config = { ...f.gatewayConfig,
     repair: { ...f.gatewayConfig.repair, async resolvePublicationFacts(tx, account, plan) {
       const review = await readCloudBaseTransactionDocument(tx, reviews, 'review-1');
       if (!review || review.accountId !== account || review.state !== 'approved' || review.title !== plan.publicText.title
         || review.description !== plan.publicText.description || JSON.stringify(review.imageIds) !== JSON.stringify(plan.imageAssetIds)) return null;
       return f.gatewayConfig.repair.resolvePublicationFacts(tx, account, plan);
     } },
-    readVerifiedInvocation: v => v, publicRepair: trusted }, {
+    readVerifiedInvocation: v => v, publicRepair: trusted };
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, config, {
     async http() { return { statusCode: 207, headers: { 'Content-Type': 'application/json' }, body: '{}' }; },
     async cloud(event) { return { legacy: event }; },
   });
@@ -2749,7 +2764,8 @@ function publicRepairFixture(t) {
   const publish = { protocolVersion: 1, requestId: 'pub-72', operationKey: 'pub-key', objectId: 'me', operation: 'publish',
     payload: { form: { kind: '维修', title: '社区服务', description: '请帮忙处理', communityId: 'community-1', categoryId: 'category-1',
       imageIds: [], time: { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } } } };
-  return { f, output, catalog, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish };
+  return { f, output, catalog, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish,
+    bundle, notifications, config, contactVersions, contacts, objections };
 }
 
 test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
@@ -2843,6 +2859,11 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   assert.equal(selected.value.original.requestId, 'select-72');
   assert.equal(selected.value.original.value.version, 1);
   assert.equal(f.read(termsCollection, selected.value.original.value.termsId).version, 1);
+  assert.equal(Object.hasOwn(f.read(termsCollection, selected.value.original.value.termsId), 'initialSourceId'), false);
+  assert.equal(f.all(grants).some(grant => grant.scope === 'fulfillment-address'), false);
+  const addressQuery = { protocolVersion: 1, requestId: 'no-address', objectId: selected.value.original.value.tradeId,
+    operation: 'getContact', payload: { scope: '履约地址' } };
+  assert.equal((await post('/api/v1/trade/getContact', addressQuery, applicant)).body.error.code, 'GRANT_EXPIRED');
   assert.deepEqual(await lookup(result.roundId, 'trade', 'selectApplicant', 'select-key', applicant),
     { status: 'unknown', requestId: 'query-72' });
   assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
@@ -2857,19 +2878,19 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   assert.doesNotMatch(JSON.stringify(selected), /合成备注|profile-1|openId|accountId/);
   assert.deepEqual(await gateway.cloud({ module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } }, invocation),
     { legacy: { module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } } });
-  assert.deepEqual(observed, { publish: 22, publishQuery: 7, submit: 31, submitQuery: 11, reapply: 32, select: 53, selectQuery: 12 });
+  assert.deepEqual(observed, { publish: 22, publishQuery: 7, submit: 31, submitQuery: 11, reapply: 32, select: 56, selectQuery: 12 });
   const detail = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-72-public-repair-gateway.md'), 'utf8');
   for (const row of [
     `| 发布 | ${observed.publish} | ${observed.publishQuery} |`,
     `| 首次申请 | ${observed.submit} | ${observed.submitQuery} |`,
     `| 重申 | ${observed.reapply} | 未单独计数 |`,
-    `| 选人 | ${observed.select} | ${observed.selectQuery} |`,
+    `| 选人（无地址，FR00-74） | ${observed.select} | ${observed.selectQuery} |`,
   ]) {
     assert.ok(detail.includes(row), row);
   }
 });
 
-test('FR00-73 bundled repair publication stores a four-field snapshot with no new read grants', async (t) => {
+test('FR00-73 bundled repair publication stores a four-field snapshot without exposing it through legacy reads', async (t) => {
   const { f, output, catalog, termsCollection, collections, gateway, post, lookup, observed, measure, publish } = publicRepairFixture(t);
   const privateCollection = f.gatewayConfig.collections.demandPrivate;
   const address = { contact: '合成联系人', phone: '00000000001', community: '幸福社区', detailAddress: '合成详址', remark: '合成备注' };
@@ -3004,10 +3025,10 @@ test('FR00-73 bundled repair publication stores a four-field snapshot with no ne
   const { termsId, tradeId } = selected.body.value;
   const terms = f.read(termsCollection, termsId);
   assert.equal(terms.demandRevisionId, privateRow.revisionId);
-  assert.equal(Object.hasOwn(terms, 'initialSourceId'), false);
+  assert.equal(terms.initialSourceId, privateRow._id);
   assertPublic(terms);
   assertPublic(f.read('sp08_selection_trades', tradeId));
-  assert.equal(f.all(grants).some(grant => grant.tradeId === tradeId && grant.scope === 'fulfillment-address'), false);
+  assert.equal(f.all(grants).some(grant => grant.tradeId === tradeId && grant.scope === 'fulfillment-address'), true);
   for (const openId of ['publisher', 'provider', 'visitor']) {
     f.setContext({ APPID: appId, OPENID: openId });
     assert.equal(await f.service.readPrivate(tradeId, 'fulfillment-address'), null);
@@ -3032,6 +3053,230 @@ test('FR00-73 bundled repair publication stores a four-field snapshot with no ne
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-73-repair-private-address.md'), 'utf8');
   for (const [label, count] of [['直接发布', observed.direct], ['发布后丢失响应', observed.publish],
     ['原键查回', observed.publishQuery], ['公开详情适配器', observed.detail]]) {
+    assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+  }
+});
+
+test('FR00-74 bundled contact queries recheck directional grants, current versions and delivery objections', async (t) => {
+  const { f, bundle, config, notifications, post, gateway, publish, measure, observed, profiles,
+    contactVersions, contacts, objections, termsCollection, collections } = publicRepairFixture(t);
+  const applicant = { ...invocation, openId: 'provider' };
+  const unselected = { ...invocation, openId: 'visitor' };
+  const visitor = { ...invocation, openId: 'outsider' };
+  f.seed(tables.bindings, bindingId('outsider'), { appId, openId: 'outsider', active: true, accountId: 'outsider' });
+  const privateCollection = f.gatewayConfig.collections.demandPrivate;
+  const tradeCollection = 'sp08_selection_trades';
+  const address = { contact: '上门联系人', phone: '00000000001', community: '幸福社区', detailAddress: '合成详址' };
+  const payload = { ...publish.payload, privateData: { serviceAddress: address } };
+  const published = await post('/api/v1/demand/publish', { ...publish, payload });
+  assert.equal(published.body.status, 'succeeded');
+  const { demandId, roundId, roundVersion, revisionId, version } = published.body.value;
+  const query = (scope, objectId) => ({ protocolVersion: 1, requestId: 'contact-74', objectId, operation: 'getContact', payload: { scope } });
+  const get = (command, caller) => post('/api/v1/trade/getContact', command, caller);
+  const deny = async (command, caller) => {
+    const offset = f.calls.length;
+    const response = await get(command, caller);
+    assert.equal(response.body.status, 'rejected');
+    assert.equal(Object.hasOwn(response.body, 'value'), false);
+    assert.doesNotMatch(JSON.stringify(response.body), /000000000|synthetic-wechat|上门联系人|合成详址/);
+    assert.equal(f.calls.slice(offset).some(c => c.name === privateCollection || c.name === contacts), false);
+  };
+  for (const field of ['readContactVersion', 'readVerifiedContact', 'readObjection']) {
+    const publicRepair = { ...config.publicRepair, [field]: undefined };
+    assert.throws(() => bundle.bindLocalRuntime(f.database, notifications, { ...config, publicRepair }), /REPAIR_PUBLIC_INVALID_CONFIGURATION/);
+  }
+  await deny(query('履约地址', demandId), applicant);
+  await deny(query('交易联系', roundId), invocation);
+  for (const accountId of ['applicant', 'other']) f.seed(tables.controls, accountId, { accountId, revision: 0 });
+  f.qualify('other');
+  f.seed(profiles, 'profile-2', { accountId: 'other', kind: 'repair', active: true });
+  const apply = { protocolVersion: 1, requestId: 'apply-74', operationKey: 'apply-74', objectId: roundId,
+    operation: 'submit', expectedVersion: roundVersion, payload: { revisionId, timeVersion: 1, priceVersion: 1,
+      profileId: 'profile-1', terms: {}, policyId: 'policy-1', acknowledged: true } };
+  const applied = await post('/api/v1/application/submit', apply, applicant);
+  assert.equal(applied.body.status, 'succeeded');
+  const other = await post('/api/v1/application/submit', { ...apply, requestId: 'other-74', operationKey: 'other-74',
+    payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-2', terms: {} } }, unselected);
+  assert.equal(other.body.status, 'succeeded');
+  const application = applied.body.value;
+  const selection = { protocolVersion: 1, requestId: 'select-74', operationKey: 'select-74', objectId: roundId,
+    operation: 'selectApplicant', expectedVersion: roundVersion, payload: { demandVersion: version,
+      applicationId: application.applicationId, applicationVersion: application.version,
+      applicationRevisionId: application.applicationRevisionId, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  const select = () => post('/api/v1/trade/selectApplicant', selection);
+  const before = f.businessState();
+  const keys = f.snapshotKeys();
+  const receipts = f.all(collections.idempotency);
+  const control = f.read(tables.controls, owner);
+  const failedSelection = async () => {
+    assert.equal((await select()).body.status, 'unknown');
+    assert.deepEqual(f.businessState(), before);
+    assert.deepEqual(f.snapshotKeys(), keys);
+    assert.deepEqual(f.all(collections.idempotency), receipts);
+    assert.deepEqual(f.read(tables.controls, owner), control);
+    assert.deepEqual(f.all(termsCollection), []);
+  };
+  const privateRow = f.read(privateCollection, revisionId);
+  for (const change of [{ accountId: 'other' }, { revisionId: 'wrong' }, { serviceAddress: { ...address, remark: 'hidden' } }]) {
+    f.seed(privateCollection, revisionId, { ...privateRow, ...change });
+    await failedSelection();
+  }
+  f.removeFixture(privateCollection, revisionId);
+  assert.equal((await select()).body.status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  f.seed(privateCollection, revisionId, privateRow);
+  const publisherMetadata = f.read(contactVersions, owner);
+  f.seed(contactVersions, owner, { ...publisherMetadata, phoneVerification: 'unverified' });
+  await failedSelection();
+  f.seed(contactVersions, owner, publisherMetadata);
+  for (const scope of ['trade-contact', 'fulfillment-address']) {
+    f.failInsert((name, row) => name === grants && row.scope === scope);
+    await failedSelection();
+  }
+  f.failInsert(undefined);
+  const selected = await measure('select', select);
+  assert.equal(selected.body.status, 'succeeded');
+  const { tradeId, termsId, dueAt } = selected.body.value;
+  const trade = f.read(tradeCollection, tradeId);
+  const terms = f.read(termsCollection, termsId);
+  assert.equal(terms.initialSourceId, revisionId);
+  assert.equal(terms.demandRevisionId, revisionId);
+  assert.equal(terms.tradeId, tradeId);
+  const allGrants = f.all(grants).filter(row => row.tradeId === tradeId);
+  assert.equal(allGrants.length, 3);
+  const addressGrant = allGrants.find(row => row.scope === 'fulfillment-address');
+  const contactGrant = allGrants.find(row => row.viewerId === 'applicant' && row.scope === 'trade-contact');
+  assert.equal(addressGrant.viewerId, 'applicant');
+  assert.equal(addressGrant.subjectId, owner);
+  assert.equal(addressGrant.initialSourceId, revisionId);
+  assert.equal(addressGrant.contactVersion, 5);
+  const contact = query('交易联系', tradeId);
+  const location = query('履约地址', tradeId);
+  const disabled = bundle.bindLocalRuntime(f.database, notifications, { ...config, publicRepair: undefined }, {
+    async http() { assert.fail('unverified HTTP contact fallback'); },
+    async cloud() { assert.fail('unverified cloud contact fallback'); },
+  });
+  assert.equal((await disabled.http('POST', '/api/v1/trade/getContact', JSON.stringify(contact), invocation)).statusCode, 403);
+  assert.deepEqual(await disabled.cloud({ module: 'trade', request: contact }, invocation), { transportError: 'ACCESS_DENIED' });
+  for (const caller of [unselected, visitor, null, {}, { ...applicant, environmentId: 'wrong' }]) {
+    await deny(contact, caller);
+    await deny(location, caller);
+  }
+  await deny(location, invocation);
+  for (const change of [{ operationKey: 'key' }, { expectedVersion: 1 }, { payload: { scope: '打码联系' } },
+    { payload: { scope: '履约地址', viewerId: 'applicant' } }]) await deny({ ...location, ...change }, applicant);
+  const offset = f.calls.length;
+  const ownerResult = await measure('owner', () => get(contact, invocation));
+  assert.deepEqual(ownerResult.body.value, { phone: '00000000020' });
+  const providerResult = await measure('provider', () => gateway.cloud({ module: 'trade', request: contact }, applicant));
+  assert.deepEqual(providerResult.value, { phone: '00000000010', wechatHandle: 'synthetic-wechat' });
+  assert.equal(f.calls.slice(offset).some(c => c.name === privateCollection), false);
+  const addressOffset = f.calls.length;
+  const addressResult = await measure('address', () => get(location, applicant));
+  assert.deepEqual(addressResult.body.value, { serviceAddress: address });
+  assert.equal(f.calls.slice(addressOffset).some(c => c.name === contacts), false);
+  assert.equal(f.calls.slice(offset).some(c => c.action === 'database.modifyDocument' || c.action === 'database.insertDocument'), false);
+  const checkLegacyDenied = async () => {
+    for (const openId of ['publisher', 'provider']) {
+      f.setContext({ APPID: appId, OPENID: openId });
+      assert.equal(await f.service.readPrivate(tradeId, 'trade-contact'), null);
+      assert.equal(await f.service.readPrivate(tradeId, 'fulfillment-address'), null);
+    }
+    assert.deepEqual(f.privateReads, []);
+  };
+  await checkLegacyDenied();
+  for (const change of [{ initialSourceId: 'wrong' }, { initialSourceId: undefined }, { demandRevisionId: 'wrong' },
+    { tradeId: 'wrong' }, { revision: 2 }, { address: { ...address, detailAddress: '新址' } }]) {
+    f.seed(termsCollection, termsId, { ...terms, ...change });
+    await deny(location, applicant);
+  }
+  f.seed(termsCollection, termsId, terms);
+  for (const change of [{ accountId: 'other' }, { revisionId: 'wrong' }, { serviceAddress: { ...address, remark: 'hidden' } }]) {
+    f.seed(privateCollection, revisionId, { ...privateRow, ...change });
+    const result = await get(location, applicant);
+    assert.equal(result.body.error.code, 'GRANT_EXPIRED');
+    assert.equal(Object.hasOwn(result.body, 'value'), false);
+  }
+  f.seed(privateCollection, revisionId, privateRow);
+  for (const change of [{ state: 'cancelled' }, { state: 'ended' }, { endedAt: dueAt }, { termsId: 'wrong' },
+    { applicantAccountId: 'other' }, { demandRevisionId: 'wrong' }, { contactAccessVersion: undefined }]) {
+    f.seed(tradeCollection, tradeId, { ...trade, ...change });
+    await deny(contact, applicant);
+    await deny(location, applicant);
+  }
+  f.seed(tradeCollection, tradeId, trade);
+  const demand = f.read(demands, demandId);
+  f.seed(demands, demandId, { ...demand, kind: 'errand' });
+  await deny(location, applicant);
+  f.seed(demands, demandId, demand);
+  const originalContact = f.read(contacts, owner);
+  for (const change of [{ accountId: 'other' }, { phoneVerifiedAt: dueAt }, { phone: 'invalid' }]) {
+    f.seed(contacts, owner, { ...originalContact, ...change });
+    const response = await get(contact, applicant);
+    assert.equal(response.body.error.code, 'GRANT_EXPIRED');
+    assert.equal(Object.hasOwn(response.body, 'value'), false);
+  }
+  f.seed(contacts, owner, originalContact);
+  f.seed(contactVersions, owner, { ...publisherMetadata, contactVersion: 6 });
+  await deny(contact, applicant);
+  await deny(location, applicant);
+  f.seed(grants, contactGrant._id, { ...contactGrant, contactVersion: 6 });
+  const stale = await get(contact, applicant);
+  assert.equal(stale.body.error.code, 'GRANT_EXPIRED');
+  assert.equal(Object.hasOwn(stale.body, 'value'), false);
+  f.seed(contacts, owner, { ...originalContact, contactVersion: 6, phone: '00000000030' });
+  assert.deepEqual((await get(contact, applicant)).body.value, { phone: '00000000030', wechatHandle: 'synthetic-wechat' });
+  f.seed(grants, contactGrant._id, contactGrant);
+  f.seed(contactVersions, owner, publisherMetadata);
+  f.seed(contacts, owner, originalContact);
+  for (const change of [{ state: 'revoked' }, { state: 'expired' }, { revokedAt: dueAt }, { expiresAt: trade.confirmedAt },
+    { initialSourceId: 'wrong' }, { subjectId: 'other' }]) {
+    f.seed(grants, addressGrant._id, { ...addressGrant, ...change });
+    await deny(location, applicant);
+  }
+  f.seed(grants, addressGrant._id, addressGrant);
+  f.seed(tradeCollection, tradeId, { ...trade, feeObjectionId: 'fee-74' });
+  f.setClock(dueAt);
+  assert.deepEqual((await get(location, applicant)).body.value, { serviceAddress: address });
+  f.setClock(dueAt + 1);
+  await deny(contact, applicant);
+  await deny(location, applicant);
+  const objection = { tradeId, kind: 'delivery', state: 'active', openedBy: owner, receivedAt: dueAt,
+    effectiveDeadline: dueAt, viewerId: 'applicant', neededFields: ['phone'] };
+  f.seed(tradeCollection, tradeId, { ...trade, openObjectionId: 'delivery-74' });
+  await deny(contact, applicant);
+  f.seed(objections, 'delivery-74', objection);
+  const disputedOffset = f.calls.length;
+  const disputed = await measure('disputed', () => get(contact, applicant));
+  assert.deepEqual(disputed.body.value, { phone: originalContact.phone });
+  const contactRead = f.calls.slice(disputedOffset).find(c => c.name === contacts);
+  assert.deepEqual(EJSON.parse(contactRead.params.projection), { accountId: 1, contactVersion: 1, phoneVerifiedAt: 1, phone: 1 });
+  f.seed(objections, 'delivery-74', { ...objection, neededFields: ['wechatHandle'] });
+  assert.deepEqual((await get(contact, applicant)).body.value, { wechatHandle: 'synthetic-wechat' });
+  f.seed(objections, 'delivery-74', objection);
+  await deny(location, applicant);
+  await deny(contact, invocation);
+  for (const change of [{ receivedAt: dueAt + 1 }, { state: 'resolved' }, { kind: 'fee' }, { tradeId: 'wrong' },
+    { neededFields: [] }, { viewerId: 'other' }]) {
+    f.seed(objections, 'delivery-74', { ...objection, ...change });
+    await deny(contact, applicant);
+  }
+  f.seed(objections, 'delivery-74', { ...objection, neededFields: ['phone', 'serviceAddress'] });
+  assert.deepEqual((await get(location, applicant)).body.value, { serviceAddress: address });
+  for (const grant of [addressGrant, contactGrant]) f.seed(grants, grant._id, { ...grant, state: 'revoked' });
+  await deny(contact, applicant);
+  await deny(location, applicant);
+  await checkLegacyDenied();
+  const errand = { _id: 'errand-74', objectId: 'errand-demand', publisherAccountId: owner, applicantAccountId: 'applicant', round: 1 };
+  f.seed(tradeCollection, errand._id, errand);
+  f.seed(demands, errand.objectId, { kind: 'errand', ownerAccountId: owner, round: errand.round, status: 'selected' });
+  assert.equal((await get(query('交易联系', errand._id), applicant)).code, 207);
+  const errandEvent = { module: 'trade', request: query('交易联系', errand._id) };
+  assert.deepEqual(await gateway.cloud(errandEvent, applicant), { legacy: errandEvent });
+  assert.deepEqual(observed, { select: 59, owner: 12, provider: 12, address: 12, disputed: 13 });
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-74-repair-trade-contact.md'), 'utf8');
+  for (const [label, count] of [['有地址选人（两名申请人）', observed.select], ['发布方查接单方联系', observed.owner],
+    ['接单方查发布方联系', observed.provider], ['接单方查履约地址', observed.address], ['交付异议中查必要电话', observed.disputed]]) {
     assert.ok(doc.includes(`| ${label} | ${count} |`), label);
   }
 });

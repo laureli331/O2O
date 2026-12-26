@@ -22,5 +22,6 @@
 | 首次申请 | 31 | 11 |
 | 重申 | 32 | 未单独计数 |
 | 选人 | 53 | 12 |
+| 选人（无地址，FR00-74） | 56 | 12 |
 
 执行 `node --test tests/fr00-22-selection-sp09.test.cjs tests/first-release-plan.test.cjs`，并执行共享与云函数 TypeScript 检查及工作区边界检查。未进行云写、部署、调用或外发。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
