@@ -3385,7 +3385,8 @@ function lifecycleFixture(t) {
     seedTrade(tradeId, { [kind === 'cancel' ? 'pendingCancelId' : 'pendingExtensionId']: id });
     return id;
   };
-  const snapshot = () => [f.businessState(), f.all(changes), f.all(fees), f.all(contacts), f.all(contactVersions), f.all(setup.collections.idempotency), f.all(tables.controls)];
+  const snapshot = () => [f.businessState(), f.all(changes), f.all(fees), f.all(setup.objections), f.all(contacts), f.all(contactVersions),
+    f.all(setup.collections.idempotency), f.all(tables.controls)];
   const assertRollback = async run => {
     const before = snapshot();
     const result = await run();
@@ -3477,7 +3478,8 @@ test('FR00-75 internal expiry waits for the effective deadline, then revokes gra
 
 test('FR00-76 cancels with the current pending fee version, preserving it only by mutual confirmation', async t => {
   const { f, journey, pending, seedTrade, facts, fees, changes, trades, post, applicant, query,
-    terminal, assertRollback, snapshot, collections, deliver, list, measure, observed, bundle, notifications, runtime } = lifecycleFixture(t);
+    terminal, assertRollback, snapshot, collections, deliver, list, measure, observed, bundle, notifications, runtime,
+    objections, gateway } = lifecycleFixture(t);
   for (const scenario of [
     { key: 'keep', author: true, reviewer: true, incurrence: 'all-incurred' },
     { key: 'mixed', author: true, reviewer: true, incurrence: 'not-all-incurred' },
@@ -3492,13 +3494,25 @@ test('FR00-76 cancels with the current pending fee version, preserving it only b
     const author = f.read(changes, changeId);
     const proposal = { ...author, feeVersionId: feeId, expectedFeeVersion: 3, keepIncurredFee: scenario.author };
     f.seed(changes, changeId, proposal);
-    seedTrade(tradeId, { pendingFeeId: feeId, feeObjectionId: 'unchanged-fee-objection' });
+    const objectionId = 'fee-objection-' + scenario.key;
+    const objection = { _id: objectionId, tradeId, kind: 'fee', state: 'active', feeVersionId: feeId + '-effective', version: 2 };
+    f.seed(objections, objectionId, objection);
+    seedTrade(tradeId, { pendingFeeId: feeId, feeObjectionId: objectionId });
     f.seed(facts, tradeId, { ...f.read(facts, tradeId), feeState: 'pending' });
     const fee = { _id: feeId, version: 3, tradeId, stageTradeId: tradeId, state: 'pending', incurrence: scenario.incurrence,
-      stageId: 'service', serviceFen: 520, expenseFen: 100 };
+      stageId: 'service', approverId: 'applicant', serviceFen: 520, expenseFen: 100 };
     f.seed(fees, feeId, fee);
     const currentFee = { _id: feeId + '-effective', version: 2, tradeId, state: 'effective', serviceFen: 100 };
     f.seed(fees, currentFee._id, currentFee);
+    // PRD 06.04 eligibility oracle for the synthetic rows. There is no fee.decide handler in this candidate.
+    const eligibleForFeeDecision = (targetId, expectedVersion, actor) => {
+      const trade = f.read(trades, tradeId);
+      const feeVersion = f.read(fees, targetId);
+      return trade.pendingFeeId === targetId && feeVersion?.tradeId === tradeId && feeVersion.state === 'pending'
+        && feeVersion.version === expectedVersion && feeVersion.approverId === actor;
+    };
+    assert.equal(eligibleForFeeDecision(feeId, 3, 'applicant'), true);
+    assert.equal(eligibleForFeeDecision(feeId, 3, owner), false);
     const command = { protocolVersion: 1, requestId: scenario.key, operationKey: scenario.key, objectId: changeId,
       operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意', keepIncurredFee: scenario.reviewer } };
     const cancel = () => post('trade/decideChange', command, applicant);
@@ -3545,9 +3559,23 @@ test('FR00-76 cancels with the current pending fee version, preserving it only b
     const keep = scenario.key === 'keep';
     const stored = f.read(fees, feeId);
     assert.equal(f.read(trades, tradeId).pendingFeeId, keep ? feeId : null);
-    assert.equal(f.read(trades, tradeId).feeObjectionId, 'unchanged-fee-objection');
+    assert.equal(f.read(trades, tradeId).feeObjectionId, objectionId);
+    assert.deepEqual(f.read(objections, objectionId), objection);
     assert.deepEqual(f.read(fees, currentFee._id), currentFee);
     assert.deepEqual(stored, keep ? fee : { ...fee, state: 'closed', version: 4, closedAt: f.read(trades, tradeId).endedAt });
+    assert.equal(eligibleForFeeDecision(feeId, 3, 'applicant'), keep);
+    assert.equal(eligibleForFeeDecision(feeId, 4, 'applicant'), false);
+    assert.equal(eligibleForFeeDecision(currentFee._id, 2, 'applicant'), false);
+    if (scenario.key === 'mixed') {
+      const before = f.calls.length;
+      for (const expectedVersion of [3, 4]) {
+        const request = { ...command, operation: 'decide', objectId: feeId, expectedVersion, payload: { decision: '同意' } };
+        assert.equal((await gateway.http('POST', '/api/v1/fee/decide', JSON.stringify(request), applicant)).statusCode, 404);
+        assert.deepEqual(await gateway.cloud({ module: 'fee', request }, applicant), { transportError: 'ROUTE_NOT_FOUND' });
+      }
+      assert.equal(f.calls.length, before);
+      assert.deepEqual(snapshot(), confirmed);
+    }
     const events = f.all(outbox).filter(event => event.tradeId === tradeId && event.result === 'trade-cancelled');
     assert.equal(events.length, 2);
     for (const event of events) {

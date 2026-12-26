@@ -418,3 +418,14 @@ test('FR00-76 records the pending-fee evidence and state mapping boundary', () =
   assert.match(detail, /正式关闭映射.*待验/);
   assert.match(detail, /正常到期保留待处理费用/);
 });
+
+test('FR00-77 records fee-state options and the candidate verification boundary', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-77[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-77\]\(fr00-77-cancelled-fee-state-review\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-77-cancelled-fee-state-review.md'), 'utf8');
+  assert.match(detail, /正式状态映射和历史展示待确认/);
+  assert.match(detail, /实际候选尚无 `fee.decide` 和 `fee.history` 实现/);
+});
