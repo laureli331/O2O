@@ -7,7 +7,7 @@ import { persistNewRequestCommand } from '../../../../packages/shared/src/applic
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
 import { createCloudBaseRequestSelectionSubmit, type SelectionTransaction } from './request-selection-cloudbase-submit';
 import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } from './request-selection-cloudbase-records';
-import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
+import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
@@ -160,7 +160,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     try {
       if (mode === 'fee' || mode === 'feeQuery') {
         if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
-        return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee })(input, mode === 'feeQuery')
+        return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
+          notify: insertRepairFeeNotice })(input, mode === 'feeQuery')
           ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {

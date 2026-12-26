@@ -102,9 +102,23 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
 }
 
 const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
+const feeSummaries = { 'fee-approved': '费用方案已同意', 'fee-rejected': '费用方案已拒绝' } as const;
 type LifecycleResult = keyof typeof lifecycleSummaries;
 function lifecycleResult(value: unknown): value is LifecycleResult {
   return typeof value === 'string' && Object.hasOwn(lifecycleSummaries, value);
+}
+function feeResult(value: unknown): value is keyof typeof feeSummaries {
+  return typeof value === 'string' && Object.hasOwn(feeSummaries, value);
+}
+
+export async function insertRepairFeeNotice(tx: SelectionTransaction, source: { tradeId: string; objectId: string; round: number;
+  receiptId: string; feeId: string; recipientId: string; state: '已生效' | '拒绝'; version: number; at: number; requestId: string }) {
+  const result = source.state === '已生效' ? 'fee-approved' : 'fee-rejected';
+  const eventKey = stableKey('repair-fee', source.tradeId, source.receiptId, result, source.recipientId);
+  const id = stableKey('outbox', eventKey, source.recipientId, 'in-app');
+  await insert(tx, outbox, id, { tradeId: source.tradeId, objectId: source.objectId, round: source.round,
+    receiptId: source.receiptId, feeId: source.feeId, sourceVersion: source.version, requestId: source.requestId,
+    eventKey, recipientId: source.recipientId, channel: 'in-app', result, state: 'pending', createdAtMs: source.at });
 }
 
 export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trade: { _id: string; objectId: string; round: number },
@@ -115,10 +129,28 @@ export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trad
     sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs });
 }
 
-async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>) {
+async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>, feeReceiptCollection?: string) {
   const { tradeId, objectId, round, recipientId, result, sourceVersion, eventKey } = intent;
   if (!identifier(tradeId) || !identifier(objectId) || !identifier(recipientId) || !positive(round) || !positive(sourceVersion)
     || !identifier(eventKey) || intent.channel !== 'in-app' || stableKey('outbox', eventKey, recipientId, 'in-app') !== intent._id) return false;
+  if (feeResult(result)) {
+    if (!feeReceiptCollection || typeof intent.receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(intent.receiptId)
+      || !identifier(intent.feeId) || !identifier(intent.requestId) || !positive(intent.createdAtMs)
+      || eventKey !== stableKey('repair-fee', tradeId, intent.receiptId, result, recipientId)) return false;
+    const receipt = await read(tx, feeReceiptCollection, intent.receiptId,
+      { _id: true, operation: true, tradeId: true, objectId: true, requestId: true, accountId: true, decidedAt: true, value: true });
+    if (!receipt || receipt._id !== intent.receiptId || receipt.operation !== 'fee.decide' || receipt.tradeId !== tradeId
+      || receipt.objectId !== intent.feeId || receipt.requestId !== intent.requestId || receipt.decidedAt !== intent.createdAtMs
+      || !identifier(receipt.accountId) || typeof receipt.value !== 'object' || !receipt.value || !('version' in receipt.value)
+      || receipt.value.version !== sourceVersion || !('state' in receipt.value)
+      || receipt.value.state !== (result === 'fee-approved' ? '已生效' : '拒绝')) return false;
+    const trade = await read(tx, tradeCollection, tradeId);
+    if (!trade || trade._id !== tradeId || trade.contactAccessVersion !== 1 || trade.objectId !== objectId || trade.round !== round
+      || !identifier(trade.publisherAccountId) || !identifier(trade.applicantAccountId)
+      || trade.publisherAccountId === trade.applicantAccountId) return false;
+    const parties = [trade.publisherAccountId, trade.applicantAccountId];
+    return parties.includes(recipientId) && parties.includes(receipt.accountId);
+  }
   if (!lifecycleResult(result)) {
     return sourceVersion >= 2 && (result === 'selection-confirmed' || result === 'selected' || result === 'not-selected')
       && stableKey('selection-event', tradeId, sourceVersion, result) === eventKey;
@@ -133,17 +165,18 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
     return !!grant && grant.tradeId === tradeId && grant.viewerId === recipientId && grant.subjectId === subject
       && grant.scope === 'trade-contact' && positive(grant.contactVersion) && grant.contactVersion >= sourceVersion;
   }
-  return trade.version === sourceVersion && trade.state === (result === 'trade-ended' ? 'ended' : 'cancelled') && trade.endedAt === intent.createdAtMs;
+  return (trade.terminalVersion ?? trade.version) === sourceVersion && positive(trade.version) && trade.version >= sourceVersion
+    && trade.state === (result === 'trade-ended' ? 'ended' : 'cancelled') && trade.endedAt === intent.createdAtMs;
 }
 
 /** Internal consumer; the caller runs this in its own transaction over committed intents. */
-export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number) {
+export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number, feeReceiptCollection?: string) {
   if (!identifier(id) || !Number.isSafeInteger(deliveredAtMs) || deliveredAtMs < 0) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const intent = await read(tx, outbox, id);
   if (!intent) return 'not-found';
   if ('eventType' in intent) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const { tradeId, objectId, round, recipientId, result, state } = intent;
-  if (intent._id !== id || !await validNotice(tx, intent)) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
+  if (intent._id !== id || !await validNotice(tx, intent, feeReceiptCollection)) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
   const messageId = stableKey('notice', id);
   if (state === 'delivered') {
     const message = await read(tx, notices, messageId);
@@ -164,7 +197,7 @@ export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: 
 }
 
 /** Verify the delivered event and recipient before exposing a selection notice. */
-export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: string, account: string): Promise<InboxNotice | null> {
+export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: string, account: string, feeReceiptCollection?: string): Promise<InboxNotice | null> {
   if (!/^sel_notice_[a-f0-9]{64}$/.test(id)) return null;
   const n = await read(tx, notices, id);
   if (!n || n._id !== id || n.recipientId !== account || !identifier(n.intentId)
@@ -173,13 +206,13 @@ export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: 
   const i = await read(tx, outbox, n.intentId);
   if (!i || i._id !== n.intentId || 'eventType' in i || i.state !== 'delivered' || i.channel !== 'in-app'
     || i.recipientId !== account || i.objectId !== n.objectId || i.round !== n.round
-    || i.result !== n.result || !identifier(i.tradeId) || i.deliveredAtMs !== n.createdAtMs || !await validNotice(tx, i)
+    || i.result !== n.result || !identifier(i.tradeId) || i.deliveredAtMs !== n.createdAtMs || !await validNotice(tx, i, feeReceiptCollection)
     || n.tradeId !== (i.result === 'not-selected' ? undefined : i.tradeId)) return null;
   const version = n.version === undefined && n.readAtMs === null ? 1 : n.version;
   if (!((version === 1 && n.readAtMs === null)
     || (version === 2 && positive(n.readAtMs) && n.readAtMs >= n.createdAtMs))) return null;
-  const summaries = { ...lifecycleSummaries, 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
-  if (!lifecycleResult(i.result) && i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected') return null;
+  const summaries = { ...lifecycleSummaries, ...feeSummaries, 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
+  if (!lifecycleResult(i.result) && !feeResult(i.result) && i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected') return null;
   return { noticeId: id, version, template: i.result, summary: summaries[i.result],
     generatedAt: n.createdAtMs, ...(n.readAtMs === null ? {} : { readAt: n.readAtMs }) };
 }

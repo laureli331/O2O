@@ -69,7 +69,7 @@ export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatab
       });
     },
     async readVerified(tx, id, account) {
-      if (!isWithdrawalNoticeId(id)) return readVerifiedSelectionNotice(tx, id, account);
+      if (!isWithdrawalNoticeId(id)) return readVerifiedSelectionNotice(tx, id, account, c.collections.idempotency);
       let n;
       try { n = await readOwnRepairWithdrawalNotice(tx, id, account, withdrawal); }
       catch (error) {

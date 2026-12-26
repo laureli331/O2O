@@ -20,7 +20,7 @@ export interface RepairFeePorts<T> {
   readonly decodeCursor: (accountId: string, stageId: string, cursor: string) => unknown;
   readonly mayReadProof: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string) => Promise<boolean>;
   readonly readDecisionFacts: (tx: T, tradeId: string, feeId: string) => Promise<unknown>;
-  /** Applies the exact independent decision, updates the stage/settlement and records its notification in this transaction. */
+  /** Applies the exact independent decision and updates the stage and settlement in this transaction. */
   readonly applyDecision: (tx: T, input: { tradeId: string; tradeVersion: number; stageId: string; feeId: string;
     feeVersion: number; actor: string; decision: Decide['decision']; reason?: string; at: number; requestId: string }) => Promise<unknown>;
   readonly readSettlement: (tx: T, tradeId: string) => Promise<unknown>;
@@ -31,6 +31,8 @@ interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
   readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
   readonly createReceipt: (tx: T, id: string, row: object) => Promise<void>;
+  readonly notify: (tx: T, evidence: { tradeId: string; objectId: string; round: number; receiptId: string; feeId: string;
+    recipientId: string; state: '已生效' | '拒绝'; version: number; at: number; requestId: string }) => Promise<void>;
   readonly nowMilliseconds: () => number;
   readonly sha256: IdempotencySha256Utf8Hex;
 }
@@ -165,9 +167,16 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       || !row(settlementRow) || settlementRow.tradeId !== tradeId || settlementRow.termsId !== trade.termsId || !settlement) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
-    const value = { state: stateLabel[state], version, settlement };
+    if (!id(trade.objectId) || !positive(trade.round) || updated.trade.objectId !== trade.objectId || updated.trade.round !== trade.round) {
+      throw new Error('FEE_NOTICE_SOURCE_UNCONFIRMED');
+    }
+    const value = { state: approved ? '已生效' as const : '拒绝' as const, version, settlement };
     await p.createReceipt(tx, claim.documentId, { _id: claim.documentId, accountId: account, objectId,
-      tradeId, stageId: fee.stageId, operation: 'fee.decide', requestId, digest, value });
+      tradeId, stageId: fee.stageId, operation: 'fee.decide', requestId, digest, decidedAt: now, value });
+    for (const recipientId of [account, current.other]) {
+      await p.notify(tx, { tradeId, objectId: trade.objectId, round: trade.round, receiptId: claim.documentId, feeId: objectId,
+        recipientId, state: value.state, version, at: now, requestId });
+    }
     return { status: 'succeeded', requestId, value } as const;
   }
 

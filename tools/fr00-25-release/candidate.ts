@@ -223,9 +223,11 @@ export function bindWriteQueryCandidate(options: WriteQueryOptions) {
 export function bindNoticeCandidate(database: Database, options: {
   readonly readVerifiedInternalInvocation: (runtimeContext: unknown) => unknown;
   readonly nowMilliseconds: () => number;
+  readonly collections?: Pick<InboxConfiguration['collections'], 'idempotency'>;
 }) {
   const runAtomic = createCloudBasePrivateAddressBookTransactionRunner(database);
   return async (intentId: unknown, runtimeContext: unknown) => {
+    let feeReceipts: string | undefined;
     try {
       const invocation = options.readVerifiedInternalInvocation(runtimeContext);
       if (typeof invocation !== 'object' || invocation === null || Array.isArray(invocation)
@@ -233,6 +235,10 @@ export function bindNoticeCandidate(database: Database, options: {
         || !Object.hasOwn(invocation, 'scope') || !('scope' in invocation) || invocation.scope !== 'tx02-notice-consume') {
         return { status: 'rejected', code: 'unverified-invocation' } as const;
       }
+      const collection = options.collections?.idempotency;
+      if (Object.getOwnPropertyDescriptor(invocation, 'source')?.value === 'internal-job'
+        && Object.getOwnPropertyDescriptor(invocation, 'intentId')?.value === intentId && typeof collection === 'string'
+        && collection.length > 0 && collection.trim() === collection) feeReceipts = collection;
     } catch {
       return { status: 'rejected', code: 'unverified-invocation' } as const;
     }
@@ -240,7 +246,7 @@ export function bindNoticeCandidate(database: Database, options: {
       return { status: 'rejected', code: 'invalid-intent-id' } as const;
     }
     try {
-      return await runAtomic((tx) => deliverLocalSelectionNotice(tx, intentId, options.nowMilliseconds()));
+      return await runAtomic((tx) => deliverLocalSelectionNotice(tx, intentId, options.nowMilliseconds(), feeReceipts));
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) {
         return { status: 'unknown' } as const;

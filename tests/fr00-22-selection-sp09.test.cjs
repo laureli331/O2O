@@ -3596,10 +3596,11 @@ test('FR00-76 cancels with the current pending fee version, preserving it only b
   }
 });
 
-test('FR00-78 fee history and decisions use the real candidate gateway and current authorization', async t => {
-  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant, collections } = lifecycleFixture(t);
+test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice delivery in the candidate', async t => {
+  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant,
+    collections, output } = lifecycleFixture(t);
   const stages = 'synthetic_fee_stages', settlements = 'synthetic_fee_settlements', decisionFacts = 'synthetic_fee_decision_facts';
-  const evidence = 'synthetic_fee_proof_grants', notificationsForFee = 'synthetic_fee_decision_events';
+  const evidence = 'synthetic_fee_proof_grants';
   const cursors = new Map();
   const { tradeId, termsId } = await journey('fee78', false);
   const stageId = 'stage78';
@@ -3659,13 +3660,10 @@ test('FR00-78 fee history and decisions use the real candidate gateway and curre
         if ((await tx.collection(fees).doc(olderId).update({ state: 'superseded', version: 2 })).updated !== 1) return 0;
         if ((await tx.collection(settlements).doc(tradeId).update({ state: '待定', serviceFen: 100, expenseFen: 60, proofIds: ['internal-proof'] })).updated !== 1) return 0;
       }
-      const noticeId = 'event-' + feeId;
-      const receipt = requireSingleDocumentAddReceipt(await tx.collection(notificationsForFee).add({ _id: noticeId, tradeId }), 'transaction');
-      if (receipt.documentId !== noticeId) return 0;
       return 1;
     },
   };
-  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
   const send = (module, request, actor = applicant) => gateway.cloud({ module, request }, actor);
   const lookup = (actor = applicant) => send('operation', { protocolVersion: 1, requestId: 'lookup78', objectId: pendingId,
     operation: 'getResult', payload: { module: 'fee', originalOperation: 'decide', originalOperationKey: 'decide78' } }, actor);
@@ -3705,7 +3703,7 @@ test('FR00-78 fee history and decisions use the real candidate gateway and curre
   }
   f.seed(decisionFacts, pendingId, evidenceRow);
   const snapshot = () => [f.all(fees), f.all(trades), f.all(stages), f.all(settlements), f.all(collections.idempotency),
-    f.all(notificationsForFee), f.all(tables.controls)];
+    f.all(outbox), f.all(tables.controls)];
   const original = snapshot();
   for (const name of [settlements, stages]) {
     f.failUpdate(name, 0);
@@ -3713,12 +3711,16 @@ test('FR00-78 fee history and decisions use the real candidate gateway and curre
     assert.deepEqual(snapshot(), original);
     f.failUpdate(undefined);
   }
-  for (const name of [notificationsForFee, collections.idempotency]) {
+  for (const name of [outbox, collections.idempotency]) {
     f.failInsert(name);
     assert.equal((await send('fee', decision)).status, 'unknown');
     assert.deepEqual(snapshot(), original);
     f.failInsert(undefined);
   }
+  f.failInsert((name, row) => name === outbox && row.result === 'fee-approved' && row.recipientId === owner);
+  assert.equal((await send('fee', decision)).status, 'unknown');
+  assert.deepEqual(snapshot(), original);
+  f.failInsert(undefined);
   f.onCommit(() => { f.onCommit(undefined); return true; });
   const offset = f.calls.length;
   const response = await gateway.http('POST', '/api/v1/fee/decide', JSON.stringify(decision), applicant);
@@ -3736,7 +3738,7 @@ test('FR00-78 fee history and decisions use the real candidate gateway and curre
   assert.deepEqual(await send('fee', decision), recovered.value.original);
   assert.equal((await send('fee', { ...decision, payload: { decision: '拒绝' } })).error.code, 'OPERATION_KEY_CONFLICT');
   assert.equal((await lookup(invocation)).error.code, 'FEE_NOT_VISIBLE');
-  assert.equal(f.all(notificationsForFee).length, 1);
+  assert.equal(f.all(outbox).filter(event => event.result === 'fee-approved').length, 2);
   assert.doesNotMatch(JSON.stringify(f.all(collections.idempotency)), /proof-78|internal-proof|proofIds/);
   const rejectedId = 'reject78';
   f.seed(fees, rejectedId, { ...plan, revision: 4, state: 'pending', expiresAt: now() - 1 });
@@ -3748,10 +3750,91 @@ test('FR00-78 fee history and decisions use the real candidate gateway and curre
   f.seed(fees, rejectedId, { ...f.read(fees, rejectedId), expiresAt: now() });
   assert.deepEqual((await send('fee', reject)).value, { state: '拒绝', version: 2, settlement: { state: '异议中' } });
   assert.equal(f.read(stages, stageId).activeVersionId, pendingId);
+  const { bindLocalRuntime: bindConsumer } = require(join(output, 'fr00Tx02Notice25', 'index.js'));
+  const worker = bindConsumer(f.database, { collections, nowMilliseconds: now, readVerifiedInternalInvocation: value => value });
+  const dispatch = intentId => ({ source: 'internal-job', environmentId, scope: 'tx02-notice-consume', intentId });
+  const deliver = id => worker(id, dispatch(id));
+  const intents = f.all(outbox).filter(event => ['fee-approved', 'fee-rejected', 'trade-cancelled'].includes(event.result));
+  assert.equal(intents.length, 6);
+  for (const result of ['fee-approved', 'fee-rejected', 'trade-cancelled']) {
+    assert.deepEqual(intents.filter(row => row.result === result).map(row => row.recipientId).sort(), ['applicant', owner].sort());
+  }
+  const sample = intents.find(row => row.result === 'fee-approved');
+  assert.notEqual(await worker(sample._id, applicant), 'delivered');
+  for (const patch of [{ source: undefined }, { intentId: 'other' }, { environmentId: 'other' }]) {
+    assert.notEqual(await worker(sample._id, { ...dispatch(sample._id), ...patch }), 'delivered');
+  }
+  const missingMap = bindConsumer(f.database, { nowMilliseconds: now, readVerifiedInternalInvocation: value => value });
+  assert.notEqual(await missingMap(sample._id, dispatch(sample._id)), 'delivered');
+  const receipt = f.read(collections.idempotency, sample.receiptId);
+  for (const patch of [{ objectId: 'wrong-fee' }, { accountId: 'other' }, { value: { ...receipt.value, state: '拒绝' } }]) {
+    f.seed(collections.idempotency, receipt._id, { ...receipt, ...patch });
+    assert.notEqual(await deliver(sample._id), 'delivered');
+    assert.equal(f.read(outbox, sample._id).state, 'pending');
+  }
+  f.seed(collections.idempotency, receipt._id, receipt);
+  const oldTrade = f.read(trades, tradeId);
+  const cancellation = intents.find(row => row.result === 'trade-cancelled');
+  for (const patch of [{ terminalVersion: oldTrade.terminalVersion + 1 }, { endedAt: oldTrade.endedAt + 1 }, { state: 'active' }]) {
+    f.seed(trades, tradeId, { ...oldTrade, ...patch });
+    assert.notEqual(await deliver(cancellation._id), 'delivered');
+  }
+  f.seed(trades, tradeId, oldTrade);
+  for (const failure of ['notice', 'intent']) {
+    if (failure === 'notice') f.failInsert(notices);
+    else f.failUpdate(outbox, 0);
+    assert.notEqual(await deliver(sample._id), 'delivered');
+    assert.equal(f.read(outbox, sample._id).state, 'pending');
+    assert.equal(f.all(notices).length, 0);
+    f.failInsert(undefined);
+    f.failUpdate(undefined);
+  }
+  const deliveryOffset = f.calls.length;
+  assert.equal(await deliver(sample._id), 'delivered');
+  const deliveryCount = f.calls.length - deliveryOffset;
+  const replayOffset = f.calls.length;
+  assert.equal(await deliver(sample._id), 'replayed');
+  const replayCount = f.calls.length - replayOffset;
+  const competitor = intents.find(row => row.result === 'fee-rejected');
+  const competing = await Promise.all([deliver(competitor._id), deliver(competitor._id)]);
+  assert.ok(competing.includes('delivered'));
+  assert.equal(f.all(notices).filter(row => row.intentId === competitor._id).length, 1);
+  for (const row of intents.filter(row => row !== sample && row !== competitor)) assert.equal(await deliver(row._id), 'delivered');
+  const inbox = { protocolVersion: 1, requestId: 'inbox-79', objectId: 'me', operation: 'list', payload: {} };
+  const listOffset = f.calls.length;
+  const own = await send('notification', inbox, invocation);
+  const listCount = f.calls.length - listOffset;
+  const other = await send('notification', inbox);
+  for (const result of [own, other]) {
+    assert.equal(result.status, 'succeeded');
+    assert.deepEqual(result.value.items.map(row => row.template).sort(), ['fee-approved', 'fee-rejected', 'trade-cancelled']);
+  }
+  const ownNoticeId = own.value.items.find(row => row.template === 'fee-approved').noticeId;
+  assert.equal(other.value.items.some(row => row.noticeId === ownNoticeId), false);
+  const foreignRead = { ...inbox, objectId: ownNoticeId, operation: 'read', operationKey: 'foreign-79', expectedVersion: 1 };
+  assert.equal((await send('notification', foreignRead)).status, 'rejected');
+  assert.deepEqual((await send('notification', inbox, { ...invocation, openId: 'visitor' })).value.items, []);
+  assert.equal(f.calls.slice(deliveryOffset).some(c => [fees, evidence, settlements].includes(c.name)), false);
+  assert.doesNotMatch(JSON.stringify([own, other, f.all(notices), intents]), /proof-78|internal-proof|金额待核对|proofIds|expenseFen|serviceFen/);
+  assert.equal(f.all(notices).length, 6);
+  const cancelledResult = await send('operation', { protocolVersion: 1, objectId: cancelId, requestId: 'cancel-79-lookup',
+    operation: 'getResult', payload: { module: 'trade', originalOperation: 'decideChange', originalOperationKey: 'cancel78' } });
+  assert.equal(cancelledResult.value.original.value.state, 'approved');
+  const recoveryOffset = f.calls.length;
+  assert.deepEqual(await lookup(), recovered);
+  assert.equal(f.calls.slice(recoveryOffset).some(c => c.action === 'database.insertDocument' || c.action === 'database.modifyDocument'), false);
+  assert.equal(f.all(outbox).filter(row => ['fee-approved', 'fee-rejected'].includes(row.result)).length, 4);
+  assert.deepEqual({ deliveryCount, replayCount, listCount }, { deliveryCount: 7, replayCount: 6, listCount: 15 });
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-78-repair-fee.md'), 'utf8');
-  assert.deepEqual({ historyCount, decideCount, lookupCount }, { historyCount: 10, decideCount: 25, lookupCount: 7 });
-  for (const [label, count] of [['费用历史，单条方案', historyCount], ['同意当前待定费用', decideCount], ['费用决定原键查回', lookupCount]]) {
+  assert.deepEqual({ historyCount, lookupCount }, { historyCount: 10, lookupCount: 7 });
+  for (const [label, count] of [['费用历史，单条方案', historyCount], ['费用决定原键查回', lookupCount]]) {
     assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+  }
+  const noticeDoc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-79-repair-fee-notices.md'), 'utf8');
+  assert.equal(decideCount, 26);
+  for (const [label, count] of [['同意当前待定费用并生成双方意图', decideCount], ['单条费用通知投递', deliveryCount],
+    ['同一通知重复投递', replayCount], ['本人收件箱，三条通知', listCount]]) {
+    assert.ok(noticeDoc.includes(`| ${label} | ${count} |`), label);
   }
 });
 

@@ -153,7 +153,7 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
       }
     }
     const state = decision ? 'cancelled' : 'ended';
-    await p.updateTrade(tx, tradeId, { state, version: tradeVersion, endedAt: now, pendingCancelId: null, pendingExtensionId: null,
+    await p.updateTrade(tx, tradeId, { state, version: tradeVersion, terminalVersion: tradeVersion, endedAt: now, pendingCancelId: null, pendingExtensionId: null,
       ...(feeToClose ? { pendingFeeId: null } : {}) });
     for (const grant of grants) {
       if (grant.needsRevocation) await p.updateGrant(tx, grant.id, { state: 'revoked', revokedAt: now, reason: state });
@@ -245,7 +245,8 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
     const trade = await p.readTrade(tx, value.tradeId);
     if (!row(change) || change._id !== objectId || change.reviewerId !== actor || change.tradeId !== value.tradeId
       || change.state !== 'approved' || change.version !== value.version || !row(trade) || trade._id !== value.tradeId
-      || trade.state !== 'cancelled' || trade.version !== value.tradeVersion || trade.termsId !== value.termsId || trade.dueAt !== value.dueAt
+      || trade.state !== 'cancelled' || (trade.terminalVersion ?? trade.version) !== value.tradeVersion
+      || !positive(trade.version) || trade.version < value.tradeVersion || trade.termsId !== value.termsId || trade.dueAt !== value.dueAt
       || (trade.publisherAccountId !== actor && trade.applicantAccountId !== actor)) return null;
     return { changeId: objectId, state: 'approved', version: value.version, tradeVersion: value.tradeVersion, termsId: value.termsId, dueAt: value.dueAt };
   }
