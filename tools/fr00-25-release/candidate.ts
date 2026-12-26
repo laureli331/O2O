@@ -123,7 +123,8 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
     findBindingsForRead: query.findBindingsForRead }), fallback, repair);
-  return { ...gateway, expireTrade: publicRepair?.expireTrade, readRepairProof: publicRepair?.readRepairProof };
+  return { ...gateway, expireTrade: publicRepair?.expireTrade, readRepairProof: publicRepair?.readRepairProof,
+    uploadRepairProof: publicRepair?.uploadRepairProof, checkRepairProof: publicRepair?.checkRepairProof };
 }
 
 type WithdrawalNoticeOptions = {

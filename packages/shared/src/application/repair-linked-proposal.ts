@@ -5,10 +5,13 @@ import { isCnyFen } from '../contracts/money';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { hasVerifiedRepairTermsRevision } from './repair-trade-contact';
 import type { RepairFeePorts } from './repair-fee';
+import type { createRepairProofUpload } from './repair-proof-upload';
 
 type Proposal = NonNullable<ReturnType<typeof parseLinkedRepairProposal>>;
 type Withdrawal = NonNullable<ReturnType<typeof parseRepairProposalWithdrawal>>;
 type Row = Record<string, unknown>;
+/** A confirmed transaction rollback is required before reporting an invalid proof as rejected. */
+export class RepairProofRejected extends Error {}
 interface LinkedWithdrawalPorts<T> {
   /** Complete list for this trade, round and pending fee. Missing evidence must fail closed. */
   readonly readProofScope: (tx: T, feeId: string) => Promise<unknown>;
@@ -47,6 +50,7 @@ export interface RepairProposalNotice {
   readonly at: number;
 }
 interface Ports<T> extends AccountWriteControlStore<T>, Pick<RepairFeePorts<T>, 'readStage' | 'readFee' | 'readDecisionFacts' | 'readSettlement'> {
+  readonly bindProof?: ReturnType<typeof createRepairProofUpload<T>>['bind'];
   readonly proposal: LinkedProposalPorts<T>;
   readonly notify: (tx: T, source: RepairProposalNotice) => Promise<void>;
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
@@ -78,6 +82,11 @@ function matchesFee(fee: Row, proposal: Extract<Proposal, { operation: 'fee.prop
   return fee.serviceFen === proposal.serviceFen && fee.expenseFen === proposal.expenseFen
     && fee.name === proposal.name && fee.willingToAdvance === proposal.willingToAdvance
     && fee.advanceLimitFen === proposal.advanceLimitFen && JSON.stringify(fee.items) === JSON.stringify(proposal.items);
+}
+
+function hasProofs(items: unknown) {
+  return Array.isArray(items) && items.some(item => row(item) && item.proofIds !== undefined
+    && (!Array.isArray(item.proofIds) || item.proofIds.length > 0));
 }
 
 function matchesChange(change: Row, baseTermsId: string, content: string) {
@@ -118,6 +127,10 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
     || (stage.activeVersionId ?? null) !== (proposal.baseFeeVersionId ?? null))) return null;
   await claimAccountWriteControl(tx, actor, p);
   await claimAccountWriteControl(tx, reviewer, p);
+  const withProofs = !isChange && hasProofs(proposal.items);
+  if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, true, false)) {
+    throw new RepairProofRejected();
+  }
   if (await p.proposal.createFirst(tx, { proposal, actor, reviewer, at: now, proposalId }) !== 1) {
     throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
   }
@@ -139,6 +152,7 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
     || created.linkedChangeId != null || created.feeVersionId != null || created.expectedFeeVersion != null
     || (isChange ? !matchesChange(created, proposal.baseTermsId, proposal.content) || created.receivedAt !== now
       : created.kind === 'content' || created.stageId !== stageId || !matchesFee(created, proposal) || !row(nextStage) || !row(stage)
+        || (withProofs && !positive(created.revision))
         || nextStage._id !== stage._id || nextStage.tradeId !== tradeId || nextStage.activeVersionId !== stage.activeVersionId)
     || !id(terms._id) || JSON.stringify(await p.readTerms(tx, terms._id)) !== JSON.stringify(terms)) {
     throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
@@ -146,7 +160,7 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
   const value = isChange ? { changeId: proposalId, version: 1, state: '待确认' }
     : { stageId: proposal.stageId, feeVersionId: proposalId, version: 1, serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen };
   await recordProposal(p, tx, proposal, trade, actor, reviewer, now, receiptId, digest, proposalId, value.version,
-    { standalone: true, ...value });
+    { standalone: true, ...value, ...(withProofs ? { proofDigest: p.sha256(JSON.stringify(proposal.items)) } : {}) });
   return value;
 }
 
@@ -241,7 +255,8 @@ async function withdrawalScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row,
       || proposal.receivedAt !== source.proposedAt || proposal.objectionId != null || proposal.imageIds != null) return null;
     return { facts, terms, source };
   }
-  if (!Array.isArray(proposal.items) || proposal.items.some(item => !row(item) || item.proofIds != null)) return null;
+  if (!Array.isArray(proposal.items) || proposal.items.some(item => !row(item)) || hasProofs(proposal.items)
+    || source.proofDigest !== undefined) return null;
   const agreement = await feeAgreement(p, tx, trade, proposal, facts.otherStagesFen);
   return agreement && { facts, terms, source, ...agreement };
 }
@@ -294,6 +309,18 @@ export async function proofGrants<T>(ports: LinkedWithdrawalPorts<T>, tx: T, tra
     grants.push({ id: key, version: grant.version, grant });
   }
   return { proof, grants };
+}
+
+export function matchesUploadedProofs(fee: Row, evidence: NonNullable<Awaited<ReturnType<typeof proofGrants>>>) {
+  const { proof, grants } = evidence;
+  if (!Array.isArray(fee.items) || !id(fee._id)) return false;
+  const ids = fee.items.flatMap(item => row(item) && Array.isArray(item.proofIds) ? item.proofIds : []);
+  return ids.length > 0 && ids.every(id) && new Set(ids).size === ids.length
+    && proof._id === fee._id && JSON.stringify(proof.fileIds) === JSON.stringify(ids)
+    && grants.length === 2 && grants.every(({ grant, id: key }, index) => key === fee._id + '_proof_' + index
+      && grant.viewerId === (index === 0 ? fee.authorId : fee.approverId) && grant.state === '生效'
+      && grant.round === proof.round && grant.proofId === undefined && grant.requestId == null
+      && positive(grant.contactVersion) && positive(grant.grantedAt));
 }
 
 async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, actor: string, reviewer: string,
@@ -350,6 +377,9 @@ async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, act
     || binding.serviceFen !== fee.serviceFen || binding.expenseFen !== fee.expenseFen) return null;
   const evidence = await proofGrants(ports, tx, trade, feeId, actor, reviewer);
   if (!evidence) return null;
+  if (feeSource.proofDigest !== undefined || evidence.proof.fileIds !== undefined) {
+    if (feeSource.proofDigest !== p.sha256(JSON.stringify(fee.items)) || !matchesUploadedProofs(fee, evidence)) return null;
+  }
   return { ports, change, fee, changeId, feeId, decision, facts, terms, agreement, first, binding, ...evidence };
 }
 
@@ -543,6 +573,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const facts = await p.proposal.readFacts(tx, tradeId);
       if (!terms || !currentScope(facts, trade, actor, reviewer)) return reject('PROPOSAL_FACTS_UNCONFIRMED');
       const isChange = proposal.operation === 'trade.proposeChange';
+      if (!isChange && hasProofs(proposal.items) && (!p.bindProof || !proposal.stageId)) return reject('PROPOSAL_STALE');
       if (isChange ? !proposal.linkedFeeVersionId : !proposal.linkedChangeId) {
         const value = await createFirst(p, tx, proposal, trade, terms, facts, actor, reviewer, now, claim.documentId, digest);
         return value ? { status: 'succeeded', requestId, value } as const : reject('PROPOSAL_STALE');
@@ -571,6 +602,17 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       } else if (stage !== null) return reject('PROPOSAL_STALE');
       await claimAccountWriteControl(tx, actor, p);
       await claimAccountWriteControl(tx, reviewer, p);
+      const items = isChange ? opposite.items : proposal.items;
+      const withProofs = hasProofs(items);
+      if (isChange && (withProofs || p.bindProof)) {
+        const source = await proposalSource(p, tx, feeId, false, trade, actor, now);
+        if (!source || (withProofs ? source.proofDigest !== p.sha256(JSON.stringify(items)) : source.proofDigest !== undefined)) {
+          throw new RepairProofRejected();
+        }
+      }
+      if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, feeId, items, !isChange, true)) {
+        throw new RepairProofRejected();
+      }
       if (await p.proposal.bind(tx, { proposal, actor, reviewer, at: now, baseTermsId: trade.termsId,
         previousVersion: opposite.version, changeId, feeId, stageId }) !== 1) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
       const updated = await p.readTrade(tx, tradeId);
@@ -588,6 +630,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
         || !matchesChange(change, trade.termsId, content) || change.feeVersionId !== feeId || change.expectedFeeVersion !== feeVersion
         || !pending(fee, feeId, tradeId, actor, reviewer, now) || fee.version !== feeVersion || fee.linkedChangeId !== changeId
         || fee.stageId !== stageId || fee.serviceFen !== serviceFen || fee.expenseFen !== expenseFen
+        || (withProofs && (!positive(fee.revision) || (isChange && fee.revision !== opposite.revision)))
         || (isChange ? fee.expiresAt !== opposite.expiresAt || fee.name !== opposite.name || fee.willingToAdvance !== opposite.willingToAdvance
           || fee.advanceLimitFen !== opposite.advanceLimitFen || JSON.stringify(fee.items) !== JSON.stringify(opposite.items)
           : change.receivedAt !== opposite.receivedAt || change.expiresAt !== opposite.expiresAt || !matchesFee(fee, proposal))
@@ -598,7 +641,8 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
         || decision.linkedChangeId !== changeId || decision.linkedChangeVersion !== changeVersion) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
       await recordProposal(p, tx, proposal, trade, actor, reviewer, now, claim.documentId, digest,
         isChange ? changeId : feeId, isChange ? changeVersion : feeVersion,
-        { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen });
+        { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen,
+          ...(!isChange && withProofs ? { proofDigest: p.sha256(JSON.stringify(items)) } : {}) });
       const value = isChange ? { changeId, version: changeVersion, state: '待确认' }
         : { stageId, feeVersionId: feeId, version: feeVersion, serviceFen, expenseFen };
       return { status: 'succeeded', requestId, value } as const;

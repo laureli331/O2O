@@ -47,6 +47,28 @@ function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.
 function version(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 function only(v: Record<string, unknown>, fields: readonly string[]) { return Object.keys(v).every(k => fields.includes(k)); }
 
+export const repairProofMaxBytes = 5 * 1024 * 1024;
+
+export function parseRepairFileCommand(input: unknown) {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const { requestId, objectId, operation, expectedVersion, operationKey, payload } = parsed.value;
+    if (!id(requestId) || !id(objectId) || !record(payload)) return null;
+    const base = { requestId, objectId, operationKey };
+    if (operation === 'complete' && version(expectedVersion) && Object.keys(payload).length === 0) {
+      return { ...base, operation: 'file.complete', expectedVersion } as const;
+    }
+    if (operation !== 'prepare' || objectId !== 'me' || expectedVersion !== undefined
+      || !only(payload, ['purpose', 'mime', 'sizeBytes', 'target']) || payload.purpose !== '交易凭据'
+      || (payload.mime !== 'image/jpeg' && payload.mime !== 'image/png')
+      || !version(payload.sizeBytes) || payload.sizeBytes > repairProofMaxBytes
+      || !record(payload.target) || !only(payload.target, ['type', 'id'])
+      || payload.target.type !== 'trades' || !id(payload.target.id)) return null;
+    return { ...base, operation: 'file.prepare', tradeId: payload.target.id, sizeBytes: payload.sizeBytes, mime: payload.mime } as const;
+  } catch { return null; }
+}
+
 export function parseRepairFileAccessQuery(input: unknown) {
   try {
     const q = copyData(input);
@@ -128,14 +150,24 @@ export function parseLinkedRepairProposal(input: unknown) {
     const limit = payload.willingToAdvance ? parseCnyFen(payload.advanceLimitYuan) : undefined;
     if (!stage.ok || (limit && !limit.ok) || (!payload.willingToAdvance && payload.advanceLimitYuan !== undefined)) return null;
     const items = [];
+    const proofs = new Set<string>();
     let serviceFen = 0, expenseFen = 0;
     for (const line of payload.items) {
-      if (!record(line) || !only(line, ['name', 'kind', 'amountYuan', 'note']) || (line.kind !== '服务费' && line.kind !== '实际支出')) return null;
+      if (!record(line) || !only(line, ['name', 'kind', 'amountYuan', 'note', 'proofIds']) || (line.kind !== '服务费' && line.kind !== '实际支出')) return null;
+      const proofIds = line.proofIds;
+      if (proofIds !== undefined) {
+        if (line.kind !== '实际支出' || !Array.isArray(proofIds) || proofIds.length > 3 || !proofIds.every(id)) return null;
+        for (const proof of proofIds) {
+          if (proofs.has(proof)) return null;
+          proofs.add(proof);
+        }
+      }
       const name = validateFeeItemName(line.name), amount = parseFeeItemAmount(line.amountYuan), note = validateFeeItemNote(line.note);
       if (!name.ok || !amount.ok || !note.ok) return null;
       if (line.kind === '服务费') serviceFen += amount.value;
       else expenseFen += amount.value;
-      items.push({ lineNo: items.length + 1, name: name.value, kind: line.kind, amountFen: amount.value, ...(note.value ? { note: note.value } : {}) });
+      items.push({ lineNo: items.length + 1, name: name.value, kind: line.kind, amountFen: amount.value,
+        ...(note.value ? { note: note.value } : {}), ...(proofIds !== undefined ? { proofIds } : {}) });
     }
     if (!isCnyFen(serviceFen + expenseFen)) return null;
     return { ...base, operation: 'fee.propose', linkedChangeId: payload.linkedChangeId, stageId: payload.stageId,

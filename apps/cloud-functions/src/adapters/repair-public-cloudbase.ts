@@ -1,4 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
 import { createRepairProofAccess, type RepairProofFiles } from '../../../../packages/shared/src/application/repair-proof-access';
 import { createRepairPublicGateway, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
@@ -14,7 +15,7 @@ import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifec
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
-import { createLinkedRepairProposal, createRepairProposalWithdrawal, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
+import { createLinkedRepairProposal, createRepairProposalWithdrawal, RepairProofRejected, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
@@ -26,6 +27,7 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
     readonly proofFiles?: Pick<RepairProofFiles<SelectionTransaction>, 'readFile'> & {
+      readonly upload?: Omit<RepairProofUpload<SelectionTransaction>, 'readFile' | 'readPrivateFile' | 'digestBytes'>;
       readonly openReadStream: Parameters<typeof createBoundedPrivateFileReader>[0];
     };
   };
@@ -42,6 +44,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
   const files = trusted.proofFiles;
+  const upload = files?.upload;
+  if (upload !== undefined && (!upload || ![upload.createFile, upload.updateFile, upload.createGrant, upload.createScope,
+    upload.enqueueCheck, upload.readCheck, upload.putPrivate, upload.inspect].every(fn => typeof fn === 'function'))) {
+    throw new Error('REPAIR_PROOF_INVALID_CONFIGURATION');
+  }
   const grants = fee?.proposal?.linkedWithdrawal;
   if (files !== undefined && (!files || !grants || !lifecycle || typeof files.readFile !== 'function'
     || typeof files.openReadStream !== 'function')) throw new Error('REPAIR_PROOF_INVALID_CONFIGURATION');
@@ -132,13 +139,37 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     };
     return { resolveAccount, identityPorts };
   }
-  function proofService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
-    if (!key || !fee || !files || !grants || !lifecycle) return null;
+  function proofPorts(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    if (!key || !files || !grants) return null;
     const sign = (message: string) => createHmac('sha256', key).update(message).digest('hex');
-    return createRepairProofAccess({ ...common, ...fee, resolveAccount, grants, readChange: lifecycle.readChange,
-      files: { readFile: files.readFile, readPrivateFile: createBoundedPrivateFileReader(files.openReadStream) },
+    return { ...common, ...accounts.writeControl, resolveAccount, grants,
+      files: { readFile: files.readFile, readPrivateFile: createBoundedPrivateFileReader(files.openReadStream),
+        digestBytes: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex') },
       ticketLifetimeMs: 60_000, sign,
-      verify: (message, signature) => timingSafeEqual(Buffer.from(sign(message), 'hex'), Buffer.from(signature, 'hex')) });
+      verify: (message: string, signature: string) => timingSafeEqual(Buffer.from(sign(message), 'hex'), Buffer.from(signature, 'hex')) };
+  }
+  function proofService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    const ports = proofPorts(resolveAccount);
+    return ports && fee && lifecycle ? createRepairProofAccess({ ...ports, ...fee, readChange: lifecycle.readChange }) : null;
+  }
+  function uploadService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    const ports = proofPorts(resolveAccount);
+    return ports && upload ? createRepairProofUpload({ ...ports, files: { ...upload, ...ports.files } }) : null;
+  }
+  async function uploadRepairProof(input: unknown, context: unknown) {
+    try {
+      const account = accountResolver(context);
+      return account ? await uploadService(account.resolveAccount)?.upload(input) ?? false : false;
+    } catch { return false; }
+  }
+  async function checkRepairProof(fileId: unknown, context: unknown) {
+    if (!lifecycle || typeof fileId !== 'string' || !fileId || fileId.trim() !== fileId) return false;
+    try {
+      const job = lifecycle.readVerifiedInternalInvocation(context);
+      if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.checkMedia'
+        || data(job, 'environmentId') !== config.expectedEnvironmentId || data(job, 'fileId') !== fileId) return false;
+      return await uploadService(async () => null)?.checkMedia(fileId) ?? false;
+    } catch { return false; }
   }
   async function readRepairProof(input: unknown, context: unknown) {
     try {
@@ -199,6 +230,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     });
     try {
       if (mode === 'file') {
+        const operation = data(input, 'operation');
+        if (operation !== 'getAccess') {
+          return await uploadService(resolveAccount)?.execute(input, operation === 'getResult')
+            ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+        }
         const value = await proofService(resolveAccount)?.issue(input);
         return value ? { status: 'succeeded', requestId, value } as const
           : rejectRepairPublic(requestId, 'forbidden', 'FILE_ACCESS_DENIED');
@@ -212,7 +248,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           if (!fee.proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           const service = action === 'withdraw' || action === 'withdrawChange' ? createRepairProposalWithdrawal : createLinkedRepairProposal;
           return await service({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-            proposal: fee.proposal, readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
+            proposal: fee.proposal, bindProof: uploadService(resolveAccount)?.bind,
+            readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
             ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
         }
         return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
@@ -252,7 +289,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return await gateway[mode](input);
     }
     catch (error) {
-      if (mode === 'file') return rejectRepairPublic(requestId, 'forbidden', 'FILE_ACCESS_DENIED');
+      if (error instanceof RepairProofRejected) return rejectRepairPublic(requestId, 'business-rejected', 'FILE_NOT_READY');
+      if (mode === 'file' && data(input, 'operation') === 'getAccess') return rejectRepairPublic(requestId, 'forbidden', 'FILE_ACCESS_DENIED');
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN) {
         return { status: 'unknown', requestId } as const;
       }
@@ -260,7 +298,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     }
   }
   return { submit: (input: unknown, context: unknown) => handle('submit', input, context),
-    file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof,
+    file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),
     lifecycle: (input: unknown, context: unknown) => handle('lifecycle', input, context),

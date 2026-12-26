@@ -1,11 +1,12 @@
-import { parseRepairFileAccessQuery } from '../contracts/repair-public-command';
+import { parseRepairFileAccessQuery, repairProofMaxBytes } from '../contracts/repair-public-command';
 import type { RepairFeePorts } from './repair-fee';
-import { proofGrants, type LinkedProposalPorts } from './repair-linked-proposal';
+import { matchesUploadedProofs, proofGrants, type LinkedProposalPorts } from './repair-linked-proposal';
 import { contactVersion, selectedRepairTrade, type ContactReadPorts } from './repair-trade-contact';
 
 type Row = Record<string, unknown>;
 type Target = { fileId: string; feeId: string };
 export interface RepairProofFiles<T> {
+  readonly digestBytes?: (bytes: Uint8Array) => string;
   /** Metadata joined to the original fee item and trade round by the trusted repository. */
   readonly readFile: (tx: T, fileId: string) => Promise<unknown>;
   readonly readPrivateFile: (storageRef: string, maxBytes: number) => Promise<Uint8Array | null>;
@@ -82,16 +83,21 @@ export function createRepairProofAccess<T>(p: Ports<T>) {
       || file.tradeId !== fee.tradeId || file.round !== trade.round || file.feeVersionId !== feeId
       || (file.ownerId !== publisher && file.ownerId !== applicant) || file.purpose !== '交易凭据'
       || file.visibility !== '按对象授权' || file.state !== '可用' || file.safetyState !== '通过' || file.deletedAt != null
-      || (file.mime !== 'image/jpeg' && file.mime !== 'image/png') || !positive(file.sizeBytes) || file.sizeBytes > 5 * 1024 * 1024) return null;
+      || (file.mime !== 'image/jpeg' && file.mime !== 'image/png') || !positive(file.sizeBytes) || file.sizeBytes > repairProofMaxBytes) return null;
+    if (file.contentDigest !== undefined || evidence.proof.fileIds !== undefined || file.storageRef === 'private/' + fileId) {
+      if (!id(file.contentDigest) || !/^[a-f0-9]{64}$/.test(file.contentDigest) || !p.files.digestBytes
+        || file.ownerId !== fee.authorId || file.storageRef !== 'private/' + fileId || file.version !== 4
+        || !matchesUploadedProofs(fee, evidence)) return null;
+    }
     const now = p.nowMilliseconds();
     const until = Math.min(trade.dueAt + 1, deadline(fee.expiresAt), deadline(file.expiresAt), deadline(grant.expiresAt));
     if (!positive(now) || !positive(grant.grantedAt) || grant.grantedAt < trade.confirmedAt
       || grant.grantedAt > now || now >= until) return null;
     const scope = JSON.stringify([account, viewerVersion, subject, subjectVersion, fee.tradeId, trade.round,
       fee.stageId, feeId, fee.version, fee.revision, grant._id, grant.version, grant.grantedAt,
-      fileId, file.version, file.ownerId, file.storageRef, file.mime, file.sizeBytes]);
+      fileId, file.version, file.ownerId, file.storageRef, file.mime, file.sizeBytes, file.contentDigest]);
     return { scope, now, until, storageRef: file.storageRef, sizeBytes: file.sizeBytes, tradeId: fee.tradeId,
-      version: fee.version, revision: fee.revision };
+      version: fee.version, revision: fee.revision, contentDigest: file.contentDigest };
   }
 
   async function current(target: Target) {
@@ -135,6 +141,7 @@ export function createRepairProofAccess<T>(p: Ports<T>) {
       if (!access) return null;
       const bytes = await p.files.readPrivateFile(access.storageRef, access.sizeBytes);
       if (!(bytes instanceof Uint8Array) || bytes.byteLength !== access.sizeBytes) return null;
+      if (access.contentDigest !== undefined && p.files.digestBytes?.(bytes) !== access.contentDigest) return null;
       // Storage may overlap withdrawal, expiry, a binding change or a file replacement.
       return (await verify())?.scope === access.scope ? bytes : null;
     },

@@ -3839,15 +3839,23 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   }
 });
 
-function linkedProposalFixture(t, proofScope) {
+function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const setup = lifecycleFixture(t);
   const { f, fees, changes, trades, bundle, runtime, notifications, now, applicant, output, collections, termsCollection } = setup;
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
   const proposalFacts = 'synthetic_proposal_facts';
   const add = async (tx, name, data) => requireSingleDocumentAddReceipt(await tx.collection(name).add(data), 'transaction').documentId === data._id;
   const feeFields = proposal => ({ serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen,
+    ...(enableUpload ? { revision: 2 } : {}),
     items: proposal.items, name: proposal.name, willingToAdvance: proposal.willingToAdvance,
     ...(proposal.willingToAdvance ? { advanceLimitFen: proposal.advanceLimitFen } : {}) });
+  const addFee = async (tx, row) => {
+    if (!await add(tx, fees, row)) return false;
+    if (!enableUpload) return true;
+    const stage = await readCloudBaseTransactionDocument(tx, stages, row.stageId);
+    const historyIds = [row._id, ...(stage.historyIds ?? [])];
+    return (await tx.collection(stages).doc(row.stageId).update({ historyIds })).updated === 1;
+  };
   const fee = {
     proposal: {
       readFacts: (tx, id) => readCloudBaseTransactionDocument(tx, proposalFacts, id),
@@ -3858,7 +3866,7 @@ function linkedProposalFixture(t, proofScope) {
         const created = isChange
           ? await add(tx, changes, { ...row, reviewerId: reviewer, kind: 'content', receivedAt: at,
             baseTermsId: proposal.baseTermsId, proposal: { content: proposal.content } })
-          : await add(tx, fees, { ...row, approverId: reviewer, stageId: proposal.stageId, ...feeFields(proposal) });
+          : await addFee(tx, { ...row, approverId: reviewer, stageId: proposal.stageId, ...feeFields(proposal) });
         if (!created) return 0;
         const pendingFeeId = isChange ? null : proposalId;
         const version = proposal.expectedVersion + 1;
@@ -3903,7 +3911,7 @@ function linkedProposalFixture(t, proofScope) {
         const feeVersion = contentFirst ? 1 : previousVersion + 1;
         if (contentFirst) {
           if ((await tx.collection(changes).doc(changeId).update({ feeVersionId: feeId, expectedFeeVersion: feeVersion, version: changeVersion })).updated !== 1) return 0;
-          if (!await add(tx, fees, { _id: feeId, tradeId, stageId, version: feeVersion, authorId: actor, approverId: reviewer,
+          if (!await addFee(tx, { _id: feeId, tradeId, stageId, version: feeVersion, authorId: actor, approverId: reviewer,
             state: 'pending', linkedChangeId: changeId, ...feeFields(proposal) })) return 0;
         } else {
           if ((await tx.collection(fees).doc(feeId).update({ linkedChangeId: changeId, version: feeVersion })).updated !== 1) return 0;
@@ -3953,9 +3961,32 @@ function linkedProposalFixture(t, proofScope) {
     },
   };
   const files = 'synthetic_fr87_files';
+  const jobs = 'synthetic_fr88_check_jobs';
+  const objects = new Map();
+  const upload = {
+    createFile: async (tx, row) => Number(await add(tx, files, row)),
+    async updateFile(tx, id, version, patch) {
+      const current = await readCloudBaseTransactionDocument(tx, files, id);
+      return current?.version === version ? (await tx.collection(files).doc(id).update(patch)).updated : 0;
+    },
+    createGrant: async (tx, row) => Number(await add(tx, grants, row)),
+    createScope: async (tx, row) => Number(await add(tx, proofScope, row)),
+    enqueueCheck: async (tx, row) => Number(await add(tx, jobs, row)),
+    readCheck: (tx, id) => readCloudBaseTransactionDocument(tx, jobs, id),
+    async putPrivate(ref, bytes) {
+      if (objects.has(ref)) return 0;
+      objects.set(ref, Buffer.from(bytes));
+      return 1;
+    },
+    async inspect(bytes) {
+      const mime = Buffer.from(bytes).subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) ? 'image/png' : 'unknown';
+      return { mime, contentDigest: require('node:crypto').createHash('sha256').update(bytes).digest('hex'), safetyState: '通过' };
+    },
+  };
   const proofFiles = {
     readFile: (tx, id) => readCloudBaseTransactionDocument(tx, files, id),
-    openReadStream: async () => null,
+    openReadStream: async ref => objects.has(ref) ? require('node:stream').Readable.from([objects.get(ref)]) : null,
+    ...(enableUpload ? { upload } : {}),
   };
   const bind = (ports = {}) => bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 },
     { ...runtime, publicRepair: { ...runtime.publicRepair, fee, ...ports } });
@@ -3972,7 +4003,7 @@ function linkedProposalFixture(t, proofScope) {
   const visitor = { ...invocation, openId: 'visitor' };
   const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
   return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list,
-    bind, files, proofFiles };
+    bind, files, proofFiles, jobs, objects };
 }
 
 test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
@@ -4520,6 +4551,12 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
 test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped grants and delivers one notice', async t => {
   const { verifyLinkedWithdrawal, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
+});
+
+test('FR00-88 candidate uploads and binds proof files through both proposal orders and revokes access', async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyProofUpload } = require('./helpers/fr00-88-proof-upload.cjs');
+  await verifyProofUpload({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox, environmentId, proofScope });
 });
 
 test('FR00-87 candidate issues and rechecks scoped proof tickets across linked withdrawals', async t => {
