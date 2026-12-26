@@ -103,7 +103,10 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
 }
 
 const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
-const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案' } as const;
+const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案',
+  'change-withdrawn': '对方撤回履约内容变更', 'fee-withdrawn': '对方撤回费用方案' } as const;
+const proposalEvents = { 'trade.proposeChange': 'change-proposed', 'fee.propose': 'fee-proposed',
+  'trade.withdrawChange': 'change-withdrawn', 'fee.withdraw': 'fee-withdrawn' } as const;
 const feeSummaries = { 'fee-approved': '费用方案已同意', 'fee-rejected': '费用方案已拒绝' } as const;
 type LifecycleResult = keyof typeof lifecycleSummaries;
 function lifecycleResult(value: unknown): value is LifecycleResult {
@@ -118,7 +121,7 @@ function proposalResult(value: unknown): value is keyof typeof proposalSummaries
 }
 
 export async function insertRepairProposalNotice(tx: SelectionTransaction, source: RepairProposalNotice) {
-  const result = source.operation === 'trade.proposeChange' ? 'change-proposed' : 'fee-proposed';
+  const result = proposalEvents[source.operation];
   const eventKey = stableKey('repair-proposal', source.proposalId, source.version, result);
   const id = stableKey('outbox', eventKey, source.recipientId, 'in-app');
   await insert(tx, outbox, id, { tradeId: source.tradeId, objectId: source.objectId, round: source.round,
@@ -150,21 +153,32 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
     || !identifier(eventKey) || intent.channel !== 'in-app' || stableKey('outbox', eventKey, recipientId, 'in-app') !== intent._id) return false;
   if (proposalResult(result)) {
     const { receiptId, proposalId, requestId, createdAtMs } = intent;
-    const isChange = result === 'change-proposed';
+    const withdrawn = result === 'change-withdrawn' || result === 'fee-withdrawn';
+    const isChange = result === 'change-proposed' || result === 'change-withdrawn';
     if (!repairReceiptCollection || typeof receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(receiptId)
-      || proposalId !== receiptId + (isChange ? '_change' : '_fee') || sourceVersion !== 1
+      || !identifier(proposalId) || sourceVersion !== (withdrawn ? 2 : 1)
       || !identifier(requestId) || !positive(createdAtMs)
       || eventKey !== stableKey('repair-proposal', proposalId, sourceVersion, result)) return false;
     const receipt = await read(tx, repairReceiptCollection, receiptId, {
       _id: true, operation: true, objectId: true, accountId: true, requestId: true, proposedAt: true, tradeVersion: true,
+      tradeId: true, withdrawnAt: true, value: true,
       standalone: true, changeId: true, version: true, feeVersionId: true, changeVersion: true, feeId: true, feeVersion: true,
     });
-    if (!receipt || receipt._id !== receiptId || receipt.objectId !== tradeId || receipt.requestId !== requestId
-      || receipt.proposedAt !== createdAtMs || !positive(receipt.tradeVersion)
-      || receipt.operation !== (isChange ? 'trade.proposeChange' : 'fee.propose')) return false;
-    const sourceId = isChange ? receipt.changeId : receipt.standalone === true ? receipt.feeVersionId : receipt.feeId;
-    const version = receipt.standalone === true ? receipt.version : isChange ? receipt.changeVersion : receipt.feeVersion;
-    if (sourceId !== proposalId || version !== sourceVersion || (receipt.standalone !== true && receipt.standalone !== undefined)) return false;
+    if (!receipt || receipt._id !== receiptId || receipt.requestId !== requestId || !positive(receipt.tradeVersion)) return false;
+    if (withdrawn) {
+      const value = receipt.value;
+      if (receipt.operation !== (isChange ? 'trade.withdrawChange' : 'fee.withdraw') || receipt.objectId !== proposalId
+        || receipt.tradeId !== tradeId || receipt.withdrawnAt !== createdAtMs || typeof value !== 'object' || !value
+        || !('state' in value) || value.state !== '撤回' || !('version' in value) || value.version !== sourceVersion
+        || (isChange ? !('tradeVersion' in value) || value.tradeVersion !== receipt.tradeVersion : 'tradeVersion' in value)) return false;
+    } else {
+      if (receipt.objectId !== tradeId || receipt.proposedAt !== createdAtMs
+        || receipt.operation !== (isChange ? 'trade.proposeChange' : 'fee.propose')
+        || proposalId !== receiptId + (isChange ? '_change' : '_fee')) return false;
+      const sourceId = isChange ? receipt.changeId : receipt.standalone === true ? receipt.feeVersionId : receipt.feeId;
+      const version = receipt.standalone === true ? receipt.version : isChange ? receipt.changeVersion : receipt.feeVersion;
+      if (sourceId !== proposalId || version !== sourceVersion || (receipt.standalone !== true && receipt.standalone !== undefined)) return false;
+    }
     const trade = await read(tx, tradeCollection, tradeId, { _id: true, contactAccessVersion: true, objectId: true,
       round: true, version: true, publisherAccountId: true, applicantAccountId: true });
     if (!trade || trade._id !== tradeId || trade.contactAccessVersion !== 1 || trade.objectId !== objectId || trade.round !== round

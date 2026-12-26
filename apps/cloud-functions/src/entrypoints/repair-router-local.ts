@@ -160,17 +160,19 @@ function feeOperation(path: string) {
   if (path === '/api/v1/fee/decide') return 'decide';
   if (path === '/api/v1/fee/history') return 'history';
   if (path === '/api/v1/fee/propose') return 'propose';
+  if (path === '/api/v1/fee/withdraw') return 'withdraw';
   if (path === '/api/v1/trade/proposeChange') return 'proposeChange';
+  if (path === '/api/v1/trade/withdrawChange') return 'withdrawChange';
   return null;
 }
 function feeRoute(module: unknown, request: unknown) {
-  return record(request) && ((module === 'fee' && ['decide', 'history', 'propose'].some(operation => own(request, 'operation') === operation))
-    || (module === 'trade' && own(request, 'operation') === 'proposeChange'));
+  return record(request) && ((module === 'fee' && ['decide', 'history', 'propose', 'withdraw'].some(operation => own(request, 'operation') === operation))
+    || (module === 'trade' && ['proposeChange', 'withdrawChange'].some(operation => own(request, 'operation') === operation)));
 }
 function feeQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return (q?.payload.module === 'fee' && ['decide', 'propose'].includes(q.payload.originalOperation))
-    || (q?.payload.module === 'trade' && q.payload.originalOperation === 'proposeChange');
+  return (q?.payload.module === 'fee' && ['decide', 'propose', 'withdraw'].includes(q.payload.originalOperation))
+    || (q?.payload.module === 'trade' && ['proposeChange', 'withdrawChange'].includes(q.payload.originalOperation));
 }
 function lifecycleQuery(input: unknown) {
   const q = parseOperationResultQuery(input);

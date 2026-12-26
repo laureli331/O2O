@@ -77,6 +77,20 @@ export function parseRepairLifecycleCommand(input: unknown) {
   } catch { return null; }
 }
 
+export function parseRepairProposalWithdrawal(input: unknown) {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const { requestId, objectId, operation, expectedVersion, operationKey, payload } = parsed.value;
+    if (!id(requestId) || !id(objectId) || !version(expectedVersion) || expectedVersion >= Number.MAX_SAFE_INTEGER
+      || !record(payload) || Object.keys(payload).length !== 0) return null;
+    const base = { requestId, objectId, expectedVersion, operationKey };
+    if (operation === 'withdrawChange') return { ...base, operation: 'trade.withdrawChange' } as const;
+    if (operation === 'withdraw') return { ...base, operation: 'fee.withdraw' } as const;
+    return null;
+  } catch { return null; }
+}
+
 export function parseLinkedRepairProposal(input: unknown) {
   try {
     const parsed = parseCommandEnvelope(copyData(input));

@@ -499,3 +499,15 @@ test('FR00-83 records directional proposal notices and preserves the release gat
   assert.match(detail, /首项和第二项的通知源版本均为 1.*不另发首项通知/);
   assert.match(detail, /原键只读查回.*同载荷重放不新增通知/);
 });
+
+test('FR00-84 records independent withdrawal and keeps linked closure and release gates pending', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-84[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /清空待定指针.*保留原生效条款.*已绑定两项拒绝单边撤回.*联动关闭状态待核定/);
+  assert.match(section, /正式映射、真实 PG 并发和真机路径待验.*FR00-84\]\(fr00-84-repair-proposal-withdrawal\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-84-repair-proposal-withdrawal.md'), 'utf8');
+  assert.match(detail, /费用撤回通知是本地沿用 N03 和 FR00-83 对方通知规则的选择/);
+  assert.match(detail, /旧发起和撤回回执仍可恢复/);
+});

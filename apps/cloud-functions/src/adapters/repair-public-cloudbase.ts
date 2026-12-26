@@ -11,7 +11,7 @@ import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifec
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
-import { createLinkedRepairProposal, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
+import { createLinkedRepairProposal, createRepairProposalWithdrawal, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
@@ -36,7 +36,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
   if (fee?.proposal !== undefined && (!lifecycle || typeof fee.proposal?.readFacts !== 'function' || typeof fee.proposal?.bind !== 'function'
-    || (fee.proposal.createFirst !== undefined && typeof fee.proposal.createFirst !== 'function'))) {
+    || (fee.proposal.createFirst !== undefined && typeof fee.proposal.createFirst !== 'function')
+    || (fee.proposal.withdrawFirst !== undefined && typeof fee.proposal.withdrawFirst !== 'function'))) {
     throw new Error('REPAIR_PROPOSAL_INVALID_CONFIGURATION');
   }
   if (fee !== undefined && (!fee || ![fee.readStage, fee.readFee, fee.listFeeVersions, fee.encodeCursor, fee.decodeCursor,
@@ -167,9 +168,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         const operation = data(input, 'operation');
         const original = mode === 'feeQuery' ? parseOperationResultQuery(input)?.payload.originalOperation : undefined;
-        if (operation === 'propose' || operation === 'proposeChange' || original === 'propose' || original === 'proposeChange') {
+        const action = original ?? operation;
+        if (action === 'withdraw' || action === 'withdrawChange' || action === 'propose' || action === 'proposeChange') {
           if (!fee.proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
-          return await createLinkedRepairProposal({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
+          const service = action === 'withdraw' || action === 'withdrawChange' ? createRepairProposalWithdrawal : createLinkedRepairProposal;
+          return await service({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
             proposal: fee.proposal, readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
             ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
         }

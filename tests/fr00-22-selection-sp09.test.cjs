@@ -3842,12 +3842,11 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   }
 });
 
-test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
-  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant, output,
-    collections, termsCollection } = lifecycleFixture(t);
+function linkedProposalFixture(t) {
+  const setup = lifecycleFixture(t);
+  const { f, fees, changes, trades, bundle, runtime, notifications, now, applicant, output, collections, termsCollection } = setup;
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
   const proposalFacts = 'synthetic_proposal_facts';
-  const observed = {};
   const add = async (tx, name, data) => requireSingleDocumentAddReceipt(await tx.collection(name).add(data), 'transaction').documentId === data._id;
   const feeFields = proposal => ({ serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen,
     items: proposal.items, name: proposal.name, willingToAdvance: proposal.willingToAdvance,
@@ -3869,6 +3868,17 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
         if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId, version })).updated !== 1) return 0;
         return (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: version, pendingFeeId,
           pendingChangeId: isChange ? proposalId : null, counterpartVersion: 1 })).updated;
+      },
+      async withdrawFirst(tx, { operation, proposalId, proposalVersion, tradeId, tradeVersion, actor, at }) {
+        const name = operation === 'trade.withdrawChange' ? changes : fees;
+        const proposal = await readCloudBaseTransactionDocument(tx, name, proposalId);
+        const trade = await readCloudBaseTransactionDocument(tx, trades, tradeId);
+        if (proposal.version !== proposalVersion || proposal.state !== 'pending' || proposal.authorId !== actor
+          || proposal.tradeId !== tradeId || trade.version !== tradeVersion) return 0;
+        if ((await tx.collection(name).doc(proposalId).update({ version: proposalVersion + 1, state: 'withdrawn', withdrawnAt: at })).updated !== 1) return 0;
+        if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1 })).updated !== 1) return 0;
+        return (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: tradeVersion + 1, pendingFeeId: null,
+          pendingChangeId: null, counterpartVersion: null })).updated;
       },
       async bind(tx, binding) {
         const { proposal, actor, reviewer, at, baseTermsId, previousVersion, changeId, feeId, stageId } = binding;
@@ -3933,6 +3943,13 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
   const deliver = id => worker(id, dispatch(id));
   const visitor = { ...invocation, openId: 'visitor' };
   const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
+  return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list };
+}
+
+test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
+  const { f, gateway, journey, pending, seedTrade, facts, fees, changes, trades, now, applicant, collections, termsCollection, stages,
+    settlements, decisionFacts, proposalFacts, send, lookup, worker, unmapped, dispatch, deliver, visitor, list } = linkedProposalFixture(t);
+  const observed = {};
   const firstCalls = {}, deliveryCalls = {};
   for (const scenario of ['approve-expire', 'approve-cancel', 'reject', 'fee-first', 'content-first',
     '82-fee-approve', '82-fee-reject', '82-content-approve', '82-content-reject']) {
@@ -4255,6 +4272,16 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
     const oldSelection = await lookup('trade', roundId, 'selectApplicant', 'select-' + scenario, invocation);
     assert.equal(oldSelection.value.original.value.termsId, termsId);
     const apply = () => send('fee', command, reviewer);
+    const rejectWithdrawals = async () => {
+      const before = snap();
+      for (const [module, objectId, name] of [['trade', changeId, changes], ['fee', feeId, fees]]) {
+        const request = { protocolVersion: 1, requestId: 'withdraw-84', operationKey: 'withdraw-84', objectId,
+          operation: module === 'trade' ? 'withdrawChange' : 'withdraw', expectedVersion: f.read(name, objectId).version, payload: {} };
+        assert.equal((await send(module, request, author)).status, 'rejected');
+      }
+      assert.deepEqual(snap(), before);
+    };
+    if (independent) await rejectWithdrawals();
     if (independent) {
       const before = snap();
       assert.equal((await send('fee', command, author)).status, 'rejected');
@@ -4355,6 +4382,7 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
     }
     assert.deepEqual(snap(), committed);
     const results = f.all(outbox).filter(row => row.tradeId === tradeId && row.result === (approve ? 'fee-approved' : 'fee-rejected'));
+    if (independent) await rejectWithdrawals();
     assert.deepEqual(results.map(row => row.recipientId).sort(), [owner, 'applicant'].sort());
     if (independent) {
       const id = secondIntent._id;
@@ -4458,6 +4486,180 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-80-repair-linked-content-fee.md'), 'utf8');
   for (const [label, count] of [['同意联动内容及费用', observed['approve-expire']], ['拒绝联动变更', observed.reject],
     ['费用决定原键查回', observed.lookup]]) assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+});
+
+test('FR00-84 independent proposal withdrawal keeps the active agreement and both historical receipts', async t => {
+  const { f, gateway, journey, applicant, visitor, trades, changes, fees, stages, settlements, termsCollection,
+    proposalFacts, collections, send, lookup, deliver, list, now } = linkedProposalFixture(t);
+  const calls = {};
+  for (const module of ['trade', 'fee']) {
+    const isChange = module === 'trade';
+    const name = isChange ? changes : fees;
+    const operation = isChange ? 'withdrawChange' : 'withdraw';
+    const propose = isChange ? 'proposeChange' : 'propose';
+    for (const author of [invocation, applicant]) {
+      const reviewer = author === invocation ? applicant : invocation;
+      const actor = author === invocation ? owner : 'applicant';
+      const recipient = author === invocation ? 'applicant' : owner;
+      const { tradeId, termsId } = await journey('84-' + module + actor);
+      const stageId = 'stage-' + tradeId;
+      const activeVersionId = 'active-' + tradeId;
+      f.seed(stages, stageId, { tradeId, activeVersionId });
+      f.seed(fees, activeVersionId, { tradeId, stageId, version: 1, state: 'effective', serviceFen: 50, expenseFen: 0 });
+      f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', serviceFen: 50 });
+      const trade = f.read(trades, tradeId);
+      const scope = { _id: tradeId, complete: true, allowed: true, withdrawalSafe: true, kind: 'ordinary', actor, reviewer: recipient,
+        tradeId, tradeVersion: trade.version, termsId, counterpartVersion: null, pendingChangeId: null, pendingFeeId: null, otherStagesFen: 0 };
+      f.seed(proposalFacts, tradeId, scope);
+      const original = () => [f.read(termsCollection, termsId), f.read(fees, activeVersionId), f.read(stages, stageId),
+        f.read(settlements, tradeId), f.all(grants).filter(grant => grant.tradeId === tradeId)];
+      const initial = original();
+      const snapshot = () => [f.businessState(), f.all(changes), f.all(fees), f.all(termsCollection), f.all(stages), f.all(settlements),
+        f.all(proposalFacts), f.all(collections.idempotency), f.all(tables.controls), f.all(outbox), f.all(notices)];
+      const history = [];
+      for (const cycle of [1, 2]) {
+        const key = '84-' + module + actor + cycle;
+        const proposal = { protocolVersion: 1, objectId: tradeId, operation: propose, requestId: key, operationKey: key,
+          expectedVersion: f.read(trades, tradeId).version, payload: isChange ? { baseTermsId: termsId, proposal: { content: '履约文本' + cycle } }
+            : { stageId, baseFeeVersionId: activeVersionId, name: '工时', willingToAdvance: false,
+              items: [{ kind: '服务费', name: '人工', amountYuan: cycle + '.00' }] } };
+        const proposed = await send(module, proposal, author);
+        assert.equal(proposed.status, 'succeeded');
+        const objectId = proposed.value.changeId ?? proposed.value.feeVersionId;
+        const request = { protocolVersion: 1, objectId, operation, requestId: key + '-withdraw', operationKey: key,
+          expectedVersion: proposed.value.version, payload: {} };
+        const withdraw = (input = request, caller = author) => send(module, input, caller);
+        const recover = caller => lookup(module, objectId, operation, key, caller);
+        const post = async (path, input) => JSON.parse((await gateway.http('POST', '/api/v1/' + path, JSON.stringify(input), author)).body);
+        const pending = f.read(name, objectId);
+        const facts = f.read(proposalFacts, tradeId);
+        const pendingTrade = f.read(trades, tradeId);
+        const before = snapshot();
+        for (const caller of [reviewer, visitor]) {
+          assert.equal((await withdraw(request, caller)).status, 'rejected');
+          assert.equal((await recover(caller)).status, 'rejected');
+        }
+        for (const patch of [{ expectedVersion: 2 }, { expectedVersion: undefined }, { payload: { actor } },
+          { payload: [] }, { objectId: tradeId }, { operationKey: '' }]) {
+          assert.equal((await withdraw({ ...request, ...patch })).status, 'rejected');
+        }
+        assert.equal((await withdraw({ ...request, expectedVersion: 2 })).error.code, isChange ? 'CHANGE_CLOSED' : 'FEE_ALREADY_DECIDED');
+        assert.equal((await recover(author)).status, 'unknown');
+        assert.deepEqual(snapshot(), before);
+        if (cycle === 1) {
+          for (const patch of [{ allowed: false }, { complete: false }, { withdrawalSafe: false }, { withdrawalSafe: undefined },
+            { kind: 'first-supplement' }, { tradeVersion: trade.version }, { actor: recipient }, { termsId: 'other' },
+            { counterpartVersion: 2 }, { pendingFeeId: 'other' }, { pendingChangeId: 'other' }]) {
+            f.seed(proposalFacts, tradeId, { ...facts, ...patch });
+            assert.equal((await withdraw()).status, 'rejected');
+          }
+          f.seed(proposalFacts, tradeId, facts);
+          for (const patch of [{ tradeId: 'other' }, { authorId: recipient }, { expiresAt: now() }, { state: 'rejected' },
+            { linkedChangeId: 'other' }, { feeVersionId: 'other' }, ...(isChange ? [{ baseTermsId: 'other' }, { imageIds: ['proof'] }]
+              : [{ stageId: 'other' }, { items: [{ ...pending.items[0], proofIds: ['proof'] }] }])]) {
+            f.seed(name, objectId, { ...pending, ...patch });
+            assert.equal((await withdraw()).status, 'rejected');
+          }
+          f.seed(name, objectId, pending);
+          for (const patch of [{ contactAccessVersion: 2 }, { state: 'ended' }, { pendingFeeId: 'other' }, { termsId: 'other' }]) {
+            f.seed(trades, tradeId, { ...pendingTrade, ...patch });
+            assert.equal((await withdraw()).status, 'rejected');
+          }
+          f.seed(trades, tradeId, pendingTrade);
+          assert.deepEqual(snapshot(), before);
+          for (const collection of [tables.controls, name, trades, proposalFacts]) {
+            f.failUpdate(collection, 0);
+            assert.equal((await withdraw()).status, 'unknown');
+            f.failUpdate(undefined);
+            assert.deepEqual(snapshot(), before);
+          }
+          for (const collection of [collections.idempotency, outbox]) {
+            f.failInsert(collection);
+            assert.equal((await withdraw()).status, 'unknown');
+            f.failInsert(undefined);
+            assert.deepEqual(snapshot(), before);
+          }
+          for (const collection of [name, trades, proposalFacts, termsCollection, collections.idempotency, ...(isChange ? [] : [stages, settlements, fees])]) {
+            f.setReadOverride((table, id, stored) => table === collection && stored && (collection !== fees || id === activeVersionId) && f.calls.some(call =>
+              call.transactionId === f.calls.at(-1).transactionId && call.name === proposalFacts && call.action === 'database.modifyDocument')
+              ? { ...stored, tradeId: 'other' } : stored);
+            assert.equal((await withdraw()).status, 'unknown');
+            f.setReadOverride(undefined);
+            assert.deepEqual(snapshot(), before);
+          }
+          const paused = latch(), resume = latch();
+          f.onCommit(async () => { f.onCommit(undefined); paused.release(); await resume.waiting; });
+          const losing = withdraw({ ...request, operationKey: key + '-competing' });
+          await Promise.race([paused.waiting, losing.then(() => assert.fail('withdrawal did not reach commit'))]);
+          const offset = f.calls.length;
+          assert.equal((await post(module + '/' + operation, request)).status, 'succeeded');
+          calls[module] = f.calls.length - offset;
+          resume.release();
+          assert.equal((await losing).status, 'unknown');
+          assert.equal((await lookup(module, objectId, operation, key + '-competing', author)).status, 'unknown');
+        } else {
+          f.onCommit(() => { f.onCommit(undefined); return true; });
+          assert.equal((await withdraw()).status, 'unknown');
+        }
+        const offset = f.calls.length;
+        const result = (await recover(author)).value.original;
+        calls.lookup = f.calls.length - offset;
+        assert.equal(f.calls.slice(offset).some(call => ['database.insertDocument', 'database.modifyDocument'].includes(call.action)), false);
+        const tradeVersion = pendingTrade.version + 1;
+        assert.deepEqual(result, { status: 'succeeded', requestId: request.requestId,
+          value: { state: '撤回', version: 2, ...(isChange ? { tradeVersion } : {}) } });
+        assert.deepEqual(f.read(name, objectId), { ...pending, version: 2, state: 'withdrawn', withdrawnAt: now() });
+        assert.deepEqual(f.read(trades, tradeId), { ...pendingTrade, pendingFeeId: null, version: tradeVersion });
+        assert.deepEqual(f.read(proposalFacts, tradeId), { ...scope, tradeVersion });
+        assert.deepEqual(original(), initial);
+        const events = f.all(outbox).filter(event => event.proposalId === objectId);
+        assert.deepEqual(events.map(event => [event.result, event.sourceVersion, event.recipientId]), [
+          [isChange ? 'change-proposed' : 'fee-proposed', 1, recipient], [isChange ? 'change-withdrawn' : 'fee-withdrawn', 2, recipient]]);
+        history.push({ proposal, proposed, request, result, events });
+        const committed = snapshot();
+        assert.deepEqual(await withdraw({ ...request, requestId: 'retry' }), result);
+        assert.equal((await withdraw({ ...request, expectedVersion: 2 })).error.code, 'OPERATION_KEY_CONFLICT');
+        assert.equal((await withdraw({ ...request, operationKey: 'new', expectedVersion: 2 })).status, 'rejected');
+        assert.deepEqual((await post('operation/getResult', { protocolVersion: 1, requestId: 'query', operation: 'getResult', objectId,
+          payload: { module, originalOperation: operation, originalOperationKey: key } })).value.original, result);
+        assert.deepEqual(snapshot(), committed);
+      }
+      for (const entry of history) {
+        assert.deepEqual((await lookup(module, tradeId, propose, entry.proposal.operationKey, author)).value.original, entry.proposed);
+        assert.deepEqual((await lookup(module, entry.request.objectId, operation, entry.request.operationKey, author)).value.original, entry.result);
+        assert.deepEqual(await send(module, entry.proposal, author), entry.proposed);
+        const [first, withdrawn] = entry.events;
+        const receipt = f.read(collections.idempotency, withdrawn.receiptId);
+        for (const patch of [{ accountId: recipient }, { objectId: 'other' }, { tradeId: 'other' }, { operation: 'fee.decide' },
+          { withdrawnAt: now() + 1 }, { value: { ...receipt.value, state: '拒绝' } }]) {
+          f.seed(collections.idempotency, receipt._id, { ...receipt, ...patch });
+          assert.notEqual(await deliver(withdrawn._id), 'delivered');
+        }
+        f.seed(collections.idempotency, receipt._id, receipt);
+        for (const event of [withdrawn, first]) {
+          assert.equal(await deliver(event._id), 'delivered');
+          assert.equal(await deliver(event._id), 'replayed');
+          const message = f.all(notices).find(row => row.intentId === event._id);
+          const visible = box => box.value.items.find(item => item.noticeId === message._id);
+          const notice = visible(await list(reviewer));
+          assert.equal(notice.template, event.result);
+          assert.equal(visible(await list(author)), undefined);
+          assert.equal(visible(await list(visitor)), undefined);
+          const read = { protocolVersion: 1, requestId: 'read-84', objectId: notice.noticeId, operation: 'read',
+            operationKey: 'read-84', expectedVersion: 1, payload: {} };
+          assert.equal((await send('notification', read, author)).status, 'rejected');
+          assert.equal((await send('notification', read, reviewer)).status, 'succeeded');
+          assert.equal(await deliver(event._id), 'replayed');
+          assert.equal(visible(await list(reviewer)).version, 2);
+        }
+      }
+    }
+  }
+  assert.deepEqual(calls, { trade: 27, fee: 33, lookup: 6 });
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-84-repair-proposal-withdrawal.md'), 'utf8');
+  for (const [label, count] of [['内容撤回', calls.trade], ['费用撤回', calls.fee], ['撤回原键查回', calls.lookup]]) {
+    assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+  }
 });
 
 test('FR00-75 cancellation requires the other party and the current proposal, then rolls back or revokes atomically', async t => {
