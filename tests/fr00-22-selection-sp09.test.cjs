@@ -36,6 +36,11 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
     export * from './packages/shared/src/application/resolve-account-identity.ts';
+    export * from './packages/shared/src/application/repair-linked-proposal.ts';
+    export * from './packages/shared/src/application/repair-proof-access.ts';
+    export * from './packages/shared/src/application/repair-proof-upload.ts';
+    export * from './packages/shared/src/application/repair-fee.ts';
+    export * from './apps/cloud-functions/src/adapters/bounded-private-file-reader.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -3846,13 +3851,13 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const proposalFacts = 'synthetic_proposal_facts';
   const add = async (tx, name, data) => requireSingleDocumentAddReceipt(await tx.collection(name).add(data), 'transaction').documentId === data._id;
   const feeFields = proposal => ({ serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen,
-    ...(enableUpload ? { revision: 2 } : {}),
     items: proposal.items, name: proposal.name, willingToAdvance: proposal.willingToAdvance,
     ...(proposal.willingToAdvance ? { advanceLimitFen: proposal.advanceLimitFen } : {}) });
   const addFee = async (tx, row) => {
+    const stage = enableUpload && await readCloudBaseTransactionDocument(tx, stages, row.stageId);
+    if (enableUpload) row = { ...row, revision: 1 + (stage.historyIds?.length ?? 1) };
     if (!await add(tx, fees, row)) return false;
     if (!enableUpload) return true;
-    const stage = await readCloudBaseTransactionDocument(tx, stages, row.stageId);
     const historyIds = [row._id, ...(stage.historyIds ?? [])];
     return (await tx.collection(stages).doc(row.stageId).update({ historyIds })).updated === 1;
   };
@@ -4003,7 +4008,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const visitor = { ...invocation, openId: 'visitor' };
   const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
   return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list,
-    bind, files, proofFiles, jobs, objects };
+    bind, files, proofFiles, jobs, objects, fee };
 }
 
 test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
@@ -4551,6 +4556,13 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
 test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped grants and delivers one notice', async t => {
   const { verifyLinkedWithdrawal, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
+});
+
+test('FR00-89 standalone proof proposal and simulated grants, withdrawal and binding races', async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyStandaloneProof } = require('./helpers/fr00-89-standalone-proof.cjs');
+  await verifyStandaloneProof({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch, services: loaded.exports });
 });
 
 test('FR00-88 candidate uploads and binds proof files through both proposal orders and revokes access', async t => {

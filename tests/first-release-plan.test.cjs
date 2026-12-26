@@ -3,6 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-89 distinguishes standalone proof experiments from candidate behavior', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-89[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /4 组夹具试验.*提交即双向授权.*绑定复用授权并换票.*待确认.*候选仍拒绝独立读取、撤回.*决定事实.*待验/);
+  assert.match(section, /FR00-89\]\(fr00-89-standalone-proof\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+});
+
 test('FR00-88 records proof upload, binding and remaining acceptance gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-88[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
