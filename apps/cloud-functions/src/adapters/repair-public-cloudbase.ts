@@ -35,6 +35,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     lifecycle.readAccountScope, lifecycle.verifyPhone, lifecycle.updatePhone, lifecycle.readVerifiedInternalInvocation].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
   }
+  if (lifecycle?.cancellationFee !== undefined && (typeof lifecycle.cancellationFee?.read !== 'function'
+    || typeof lifecycle.cancellationFee?.close !== 'function')) throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
   if (!repair.collections.applicationRevisions || c.demands !== localTx02SelectionCollections.demands
     || c.applications !== localTx02SelectionCollections.applications || !/^wx[0-9a-f]{16}$/.test(config.expectedWechatAppId)
     || !config.expectedEnvironmentId?.trim() || typeof config.readVerifiedInvocation !== 'function'

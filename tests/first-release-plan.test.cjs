@@ -407,3 +407,14 @@ test('FR00-75 records lifecycle authority, account scope and external proof limi
   assert.match(detail, /完整交易范围和所有当前有效的被查看方授权 ID/);
   assert.match(detail, /不能随数据库事务回滚/);
 });
+
+test('FR00-76 records the pending-fee evidence and state mapping boundary', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-76[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-76\]\(fr00-76-repair-cancellation-fee\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-76-repair-cancellation-fee.md'), 'utf8');
+  assert.match(detail, /正式关闭映射.*待验/);
+  assert.match(detail, /正常到期保留待处理费用/);
+});

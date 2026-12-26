@@ -3293,6 +3293,7 @@ function lifecycleFixture(t) {
   const setup = publicRepairFixture(t);
   const { f, config, bundle, notifications, contacts, contactVersions, publish } = setup;
   const trades = 'sp08_selection_trades', changes = 'synthetic_changes', facts = 'synthetic_lifecycle', scopes = 'synthetic_account_scope';
+  const fees = 'synthetic_cancellation_fees';
   const applicant = { ...invocation, openId: 'provider' };
   const now = config.time.nowMilliseconds;
   const proofs = [];
@@ -3301,6 +3302,14 @@ function lifecycleFixture(t) {
     readLifecycle: (tx, id) => readCloudBaseTransactionDocument(tx, facts, id),
     readChange: (tx, id) => readCloudBaseTransactionDocument(tx, changes, id),
     readAccountScope: (tx, id) => readCloudBaseTransactionDocument(tx, scopes, id),
+    cancellationFee: {
+      read: (tx, id) => readCloudBaseTransactionDocument(tx, fees, id),
+      async close(tx, id, tradeId, version, at) {
+        const fee = await lifecycle.cancellationFee.read(tx, id);
+        if (fee?.version !== version || fee.tradeId !== tradeId || fee.state !== 'pending') return 0;
+        return (await tx.collection(fees).doc(id).update({ state: 'closed', version: version + 1, closedAt: at })).updated;
+      },
+    },
     async updateChange(tx, id, version, state, decidedAt) {
       const current = await lifecycle.readChange(tx, id);
       if (current?.version !== version || current.state !== 'pending') return 0;
@@ -3376,7 +3385,7 @@ function lifecycleFixture(t) {
     seedTrade(tradeId, { [kind === 'cancel' ? 'pendingCancelId' : 'pendingExtensionId']: id });
     return id;
   };
-  const snapshot = () => [f.businessState(), f.all(changes), f.all(contacts), f.all(contactVersions), f.all(setup.collections.idempotency), f.all(tables.controls)];
+  const snapshot = () => [f.businessState(), f.all(changes), f.all(fees), f.all(contacts), f.all(contactVersions), f.all(setup.collections.idempotency), f.all(tables.controls)];
   const assertRollback = async run => {
     const before = snapshot();
     const result = await run();
@@ -3396,7 +3405,7 @@ function lifecycleFixture(t) {
       }
     }
   };
-  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, facts, scopes, proofs, now,
+  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, fees, facts, scopes, proofs, now,
     applicant, journey, pending, seedTrade, snapshot, terminal, assertRollback };
 }
 
@@ -3464,6 +3473,97 @@ test('FR00-75 internal expiry waits for the effective deadline, then revokes gra
   assert.deepEqual((await list({ ...invocation, openId: 'visitor' })).value.items, []);
   assertLifecycleTrace(observed, { expire: ['正常结束，含待定取消和延期', 30], repeat: ['重复到期扫描', 3],
     delivery: ['结束通知投递', 6], redelivery: ['结束通知重复投递', 5], list: ['本人列表，单条通知', 7] });
+});
+
+test('FR00-76 cancels with the current pending fee version, preserving it only by mutual confirmation', async t => {
+  const { f, journey, pending, seedTrade, facts, fees, changes, trades, post, applicant, query,
+    terminal, assertRollback, snapshot, collections, deliver, list, measure, observed, bundle, notifications, runtime } = lifecycleFixture(t);
+  for (const scenario of [
+    { key: 'keep', author: true, reviewer: true, incurrence: 'all-incurred' },
+    { key: 'mixed', author: true, reviewer: true, incurrence: 'not-all-incurred' },
+    { key: 'disagree', author: true, reviewer: false, incurrence: 'all-incurred' },
+    { key: 'missing-opinion', reviewer: true, incurrence: 'all-incurred' },
+    { key: 'missing-reply-opinion', author: true, incurrence: 'all-incurred' },
+    { key: 'unconfirmed', author: true, reviewer: true, incurrence: 'unconfirmed' },
+  ]) {
+    const { tradeId } = await journey(scenario.key);
+    const changeId = pending(tradeId, 'cancel');
+    const feeId = 'fee-' + scenario.key;
+    const author = f.read(changes, changeId);
+    const proposal = { ...author, feeVersionId: feeId, expectedFeeVersion: 3, keepIncurredFee: scenario.author };
+    f.seed(changes, changeId, proposal);
+    seedTrade(tradeId, { pendingFeeId: feeId, feeObjectionId: 'unchanged-fee-objection' });
+    f.seed(facts, tradeId, { ...f.read(facts, tradeId), feeState: 'pending' });
+    const fee = { _id: feeId, version: 3, tradeId, stageTradeId: tradeId, state: 'pending', incurrence: scenario.incurrence,
+      stageId: 'service', serviceFen: 520, expenseFen: 100 };
+    f.seed(fees, feeId, fee);
+    const currentFee = { _id: feeId + '-effective', version: 2, tradeId, state: 'effective', serviceFen: 100 };
+    f.seed(fees, currentFee._id, currentFee);
+    const command = { protocolVersion: 1, requestId: scenario.key, operationKey: scenario.key, objectId: changeId,
+      operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意', keepIncurredFee: scenario.reviewer } };
+    const cancel = () => post('trade/decideChange', command, applicant);
+    if (scenario.key === 'mixed') {
+      const lifecycle = { ...runtime.publicRepair.lifecycle, cancellationFee: undefined };
+      const alternative = { ...runtime, publicRepair: { ...runtime.publicRepair, lifecycle } };
+      const unavailable = bundle.bindLocalRuntime(f.database, notifications, alternative);
+      await assertRollback(() => unavailable.cloud({ module: 'trade', request: command }, applicant));
+      assert.throws(() => bundle.bindLocalRuntime(f.database, notifications, { ...alternative, publicRepair: {
+        ...alternative.publicRepair, lifecycle: { ...lifecycle, cancellationFee: { read: async () => null } },
+      } }), /REPAIR_LIFECYCLE_INVALID_CONFIGURATION/);
+      for (const edit of [{ version: 4 }, { tradeId: 'other-trade' }, { stageTradeId: 'other-trade' },
+        { state: 'effective' }, { incurrence: undefined }]) {
+        f.seed(fees, feeId, { ...fee, ...edit });
+        await assertRollback(cancel);
+      }
+      f.seed(fees, feeId, fee);
+      for (const edit of [{ feeVersionId: 'other-fee' }, { expectedFeeVersion: undefined }]) {
+        f.seed(changes, changeId, { ...proposal, ...edit });
+        await assertRollback(cancel);
+      }
+      f.seed(changes, changeId, proposal);
+      f.failUpdate(fees, 0);
+      await assertRollback(cancel);
+      f.failUpdate(undefined);
+      f.setReadOverride((name, id, stored) => name === fees && id === feeId && stored?.state === 'closed' ? { ...stored, version: 3 } : stored);
+      await assertRollback(cancel);
+      f.setReadOverride(undefined);
+      for (const name of [outbox, collections.idempotency]) {
+        f.failInsert(name);
+        await assertRollback(cancel);
+        f.failInsert(undefined);
+      }
+      f.onCommit(() => { f.onCommit(undefined); return true; });
+    }
+    const result = await measure(scenario.key, cancel);
+    assert.equal(result.status, scenario.key === 'mixed' ? 'unknown' : 'succeeded');
+    const original = await measure('lookup', () => query('trade', command, applicant));
+    assert.equal(original.value.original.value.state, 'approved');
+    const confirmed = snapshot();
+    assert.deepEqual(await cancel(), original.value.original);
+    assert.deepEqual(snapshot(), confirmed);
+    await terminal(tradeId, 'cancelled');
+    const keep = scenario.key === 'keep';
+    const stored = f.read(fees, feeId);
+    assert.equal(f.read(trades, tradeId).pendingFeeId, keep ? feeId : null);
+    assert.equal(f.read(trades, tradeId).feeObjectionId, 'unchanged-fee-objection');
+    assert.deepEqual(f.read(fees, currentFee._id), currentFee);
+    assert.deepEqual(stored, keep ? fee : { ...fee, state: 'closed', version: 4, closedAt: f.read(trades, tradeId).endedAt });
+    const events = f.all(outbox).filter(event => event.tradeId === tradeId && event.result === 'trade-cancelled');
+    assert.equal(events.length, 2);
+    for (const event of events) {
+      assert.equal(await deliver(event._id), 'delivered');
+      assert.equal(await deliver(event._id), 'replayed');
+    }
+  }
+  const inbox = await list(applicant);
+  assert.equal(inbox.value.items.filter(item => item.template === 'trade-cancelled').length, 6);
+  assert.deepEqual(observed, { keep: 33, lookup: 6, mixed: 36, disagree: 36, 'missing-opinion': 36,
+    'missing-reply-opinion': 36, unconfirmed: 36 });
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-76-repair-cancellation-fee.md'), 'utf8');
+  for (const [label, count] of [['双方同意保留，整份费用已发生', observed.keep],
+    ['取消并关闭待定方案', observed.mixed], ['取消原键查回', observed.lookup]]) {
+    assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+  }
 });
 
 test('FR00-75 cancellation requires the other party and the current proposal, then rolls back or revokes atomically', async t => {
@@ -3556,7 +3656,7 @@ test('FR00-75 verified phone changes cover the account scope, never revive grant
     operation: 'bindPhone', expectedVersion: 1, payload: { phoneCode: 'proof-75' } };
   const bind = (request = command, caller = invocation) => post('account/bindPhone', request, caller);
   const bindCode = code => bind({ ...command, payload: { phoneCode: code } });
-  for (const field of Object.keys(runtime.publicRepair.lifecycle)) {
+  for (const field of Object.keys(runtime.publicRepair.lifecycle).filter(field => field !== 'cancellationFee')) {
     const lifecycle = { ...runtime.publicRepair.lifecycle, [field]: undefined };
     assert.throws(() => bundle.bindLocalRuntime(f.database, notifications, { ...runtime,
       publicRepair: { ...runtime.publicRepair, lifecycle } }), /REPAIR_LIFECYCLE_INVALID_CONFIGURATION/);

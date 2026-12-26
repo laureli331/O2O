@@ -21,6 +21,11 @@ export interface RepairLifecycleFacts<T> {
   readonly readAccountScope: (tx: T, accountId: string) => Promise<unknown>;
   readonly verifyPhone: (tx: T, accountId: string, code: string) => Promise<unknown>;
   readonly updatePhone: (tx: T, accountId: string, version: number, contactVersion: number, phone: string, verifiedAt: number) => Promise<unknown>;
+  readonly cancellationFee?: {
+    readonly read: (tx: T, feeId: string) => Promise<unknown>;
+    /** Close the exact pending version and preserve its history in this transaction. */
+    readonly close: (tx: T, feeId: string, tradeId: string, version: number, at: number) => Promise<unknown>;
+  };
 }
 
 interface Ports<T> extends ContactReadPorts<T>, AccountWriteControlStore<T>, RepairLifecycleFacts<T> {
@@ -94,7 +99,7 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
     if (!current) return null;
     const { trade, parties, facts, grants } = current;
     const tradeVersion = next(current.version);
-    if (!tradeVersion || (decision ? facts.feeState !== 'none' || now > current.dueAt
+    if (!tradeVersion || (decision ? now > current.dueAt
       : facts.protected || now <= Number(facts.effectiveDeadline) || trade.openObjectionId !== undefined)) return null;
     if (decision && trade.openObjectionId !== undefined && !await permittedFields(p, tx, trade, decision.actor, now)) return null;
     const changes = [];
@@ -108,19 +113,47 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
         || !id(change.authorId) || ![parties.publisherAccountId, parties.applicantAccountId].includes(change.authorId)
         || !id(change.reviewerId) || ![parties.publisherAccountId, parties.applicantAccountId].includes(change.reviewerId)
         || change.authorId === change.reviewerId) return null;
-      changes.push({ id: changeId, version: change.version, kind, reviewer: change.reviewerId, expiresAt: change.expiresAt });
+      changes.push({ id: changeId, version: change.version, kind, reviewer: change.reviewerId, expiresAt: change.expiresAt,
+        feeId: change.feeVersionId, feeVersion: change.expectedFeeVersion, keepIncurredFee: change.keepIncurredFee });
     }
     const cancel = changes.find(c => c.kind === 'cancel');
     if (decision && (!cancel || cancel.id !== decision.command.objectId || cancel.version !== decision.command.expectedVersion
       || cancel.reviewer !== decision.actor || (cancel.expiresAt !== undefined && (!positive(cancel.expiresAt) || now >= cancel.expiresAt)))) return null;
+    let feeToClose: { id: string; version: number } | undefined;
+    if (decision && cancel) {
+      if (facts.feeState === 'pending') {
+        const feeId = trade.pendingFeeId;
+        if (!id(feeId) || cancel.feeId !== feeId || !positive(cancel.feeVersion) || !p.cancellationFee
+          || (cancel.keepIncurredFee !== undefined && typeof cancel.keepIncurredFee !== 'boolean')) return null;
+        const fee = await p.cancellationFee.read(tx, feeId);
+        if (!row(fee) || fee._id !== feeId || fee.tradeId !== tradeId || fee.stageTradeId !== tradeId
+          || fee.state !== 'pending' || fee.version !== cancel.feeVersion
+          || (fee.incurrence !== 'all-incurred' && fee.incurrence !== 'not-all-incurred' && fee.incurrence !== 'unconfirmed')) return null;
+        const keep = cancel.keepIncurredFee === true && decision.command.operation === 'trade.decideChange'
+          && decision.command.keepIncurredFee === true && fee.incurrence === 'all-incurred';
+        if (!keep) {
+          if (!next(fee.version)) return null;
+          feeToClose = { id: feeId, version: cancel.feeVersion };
+        }
+      } else if (cancel.feeId !== undefined || cancel.feeVersion !== undefined) return null;
+    }
     for (const account of [parties.publisherAccountId, parties.applicantAccountId]) await claimAccountWriteControl(tx, account, p);
+    if (feeToClose && p.cancellationFee) {
+      if (await p.cancellationFee.close(tx, feeToClose.id, tradeId, feeToClose.version, now) !== 1) {
+        throw new Error('REPAIR_FEE_CLOSURE_UNCONFIRMED');
+      }
+      const closed = await p.cancellationFee.read(tx, feeToClose.id);
+      if (!row(closed) || closed._id !== feeToClose.id || closed.tradeId !== tradeId || closed.stageTradeId !== tradeId
+        || closed.state !== 'closed' || closed.version !== feeToClose.version + 1) throw new Error('REPAIR_FEE_CLOSURE_UNCONFIRMED');
+    }
     for (const change of changes) {
       if (await p.updateChange(tx, change.id, change.version, decision && change === cancel ? 'approved' : 'closed', now) !== 1) {
         throw new Error('REPAIR_CHANGE_UNCONFIRMED');
       }
     }
     const state = decision ? 'cancelled' : 'ended';
-    await p.updateTrade(tx, tradeId, { state, version: tradeVersion, endedAt: now, pendingCancelId: null, pendingExtensionId: null });
+    await p.updateTrade(tx, tradeId, { state, version: tradeVersion, endedAt: now, pendingCancelId: null, pendingExtensionId: null,
+      ...(feeToClose ? { pendingFeeId: null } : {}) });
     for (const grant of grants) {
       if (grant.needsRevocation) await p.updateGrant(tx, grant.id, { state: 'revoked', revokedAt: now, reason: state });
     }
