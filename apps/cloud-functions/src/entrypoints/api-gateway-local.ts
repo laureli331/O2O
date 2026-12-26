@@ -18,7 +18,11 @@ export interface GatewayFallback {
 export function createLocalApiGateway(router: NotificationRouter, fallback?: GatewayFallback, repair?: ReturnType<typeof createLocalRepairRouter>) {
   return {
     async http(method: string, path: string, body: string, context: unknown): Promise<GatewayHttpResponse> {
-      if (repair?.ownsHttp(path, body)) return repair.http(method, path, body, context);
+      if (repair?.ownsHttp(path, body)) {
+        const result = await repair.http(method, path, body, context);
+        if (result) return result;
+        return fallback ? fallback.http(method, path, body, context) : transport(404, 'NOT_FOUND');
+      }
       const route = resolveNotificationHttpRoute(path);
       if (!route) return fallback ? fallback.http(method, path, body, context) : transport(404, 'NOT_FOUND');
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
@@ -36,7 +40,11 @@ export function createLocalApiGateway(router: NotificationRouter, fallback?: Gat
       return result ? response(result) : transport(400, 'INVALID_REQUEST_ENVELOPE');
     },
     async cloud(event: unknown, context: unknown): Promise<unknown> {
-      if (repair?.ownsCloud(event)) return repair.cloud(event, context);
+      if (repair?.ownsCloud(event)) {
+        const result = await repair.cloud(event, context);
+        if (result !== undefined) return result;
+        return fallback ? fallback.cloud(event, context) : { transportError: 'ROUTE_NOT_FOUND' };
+      }
       // Preserve legacy envelopes for routes owned by other modules.
       if (!record(event)) return fallback ? fallback.cloud(event, context) : { transportError: 'ROUTE_NOT_FOUND' };
       let moduleField;

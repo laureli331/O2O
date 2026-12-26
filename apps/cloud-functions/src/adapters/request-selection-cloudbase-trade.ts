@@ -16,7 +16,8 @@ export function createCloudBaseRequestSelectionTradeInsert(collection: string, s
   return async (transaction: TransactionWithAdd, trade: SelectedTrade): Promise<string> => {
     const key = createRequestSelectionRoundDocumentId(trade.objectId, trade.round, sha256Utf8Hex);
     if (!key.ok) throw new Error('SELECTION_INVALID_TRADE_KEY');
-    const result: unknown = await transaction.collection(collection).add({ ...trade, _id: key.documentId });
+    const result: unknown = await transaction.collection(collection).add({ ...trade, _id: key.documentId,
+      ...(trade.roundId ? { version: 1 } : {}) });
     const receipt = requireSingleDocumentAddReceipt(result, 'transaction');
     if (receipt.documentId !== key.documentId) throw new Error('SELECTION_TRADE_UNCONFIRMED');
     return key.documentId;

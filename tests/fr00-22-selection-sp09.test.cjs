@@ -205,7 +205,7 @@ function fixture(context, demandKind, settings = {}) {
     const [row] = params.data.map((value) => EJSON.parse(value));
     assert.equal(session.writes.has(key(name, row._id)) || records.has(key(name, row._id)), false, 'create-only document');
     session.writes.set(key(name, row._id), row);
-    if (name === failInsert) return { data: { insertedIds: ['incorrect-document-id'] }, requestId };
+    if (name === failInsert || (typeof failInsert === 'function' && failInsert(name, row))) return { data: { insertedIds: ['incorrect-document-id'] }, requestId };
     return { data: { insertedIds: [row._id] }, requestId };
   };
 
@@ -2685,4 +2685,181 @@ test('FR00-71 bundled gateway runs the local repair journey and public withdrawa
   assert.doesNotMatch(JSON.stringify(recovered), /合成地址|openId|accountId|digest/);
   assert.deepEqual(observed, { publish: 13, publishQuery: 4, apply: 17, applyQuery: 4, withdraw: 16,
     withdrawQuery: 6, list: 12, read: 17, readQuery: 12, select: 33, selectQuery: 5 });
+});
+
+test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
+  const f = fixture(t, 'repair');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
+    require('node:fs').mkdtempSync(join(require('node:os').tmpdir(), 'o2o-fr00-72-')));
+  const bundle = require(join(output, 'fr00RepairApiGateway71', 'index.js'));
+  const termsCollection = 'synthetic_fr72_terms', profiles = 'synthetic_fr72_profiles', policies = 'synthetic_fr72_policies';
+  const catalog = 'synthetic_fr72_catalog';
+  const reviews = 'synthetic_fr72_reviews';
+  f.seed(catalog, 'community-1', { name: '幸福社区' }); f.seed(catalog, 'category-1', { name: '家电' });
+  f.seed(reviews, 'review-1', { accountId: owner, title: '社区服务', description: '请帮忙处理', imageIds: [], state: 'approved' });
+  f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', active: true });
+  f.seed(policies, 'applicant:policy-1', { accountId: 'applicant', policyId: 'policy-1', kind: 'repair', active: true,
+    configurationVersion: '2026-12-11', revision: 1, approvedBy: 'synthetic-operator', basis: '服务费',
+    effectiveAt: Date.parse('2026-12-01T00:00:00Z'), expiresAt: null, rateBps: 500, capFen: null });
+  const trusted = {
+    async catalog(tx, account, form) {
+      if (account !== owner) return null;
+      const community = await readCloudBaseTransactionDocument(tx, catalog, form.communityId);
+      const category = await readCloudBaseTransactionDocument(tx, catalog, form.categoryId);
+      return community && category ? { communityId: community._id, categoryId: category._id,
+        communityName: community.name, categoryName: category.name } : null;
+    },
+    profile: (tx, _account, id) => readCloudBaseTransactionDocument(tx, profiles, id),
+    policy: (tx, account, id) => readCloudBaseTransactionDocument(tx, policies, account + ':' + id),
+    async createTerms(tx, input) {
+      const row = { _id: 'terms_' + input.tradeId, ...input, version: 1, revision: 1 };
+      const added = requireSingleDocumentAddReceipt(await tx.collection(termsCollection).add(row), 'transaction');
+      assert.equal(added.documentId, row._id);
+      return row;
+    },
+    readTerms: (tx, id) => readCloudBaseTransactionDocument(tx, termsCollection, id),
+  };
+  const collections = { demands, applications, applicationRevisions: repair.collections.applicationRevisions,
+    revisions: repair.collections.revisions, rounds: repair.collections.rounds, outbox, notices,
+    idempotency: f.gatewayConfig.collections.idempotency };
+  const notifications = { collections, nowMilliseconds: f.gatewayConfig.time.nowMilliseconds,
+    cursorKey: 'synthetic-test-key-32-bytes-or-more', pageSize: 1, scanLimit: 10,
+    readVerifiedInvocation: v => v, findBindingsForRead: f.readBinding };
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...f.gatewayConfig,
+    repair: { ...f.gatewayConfig.repair, async resolvePublicationFacts(tx, account, plan) {
+      const review = await readCloudBaseTransactionDocument(tx, reviews, 'review-1');
+      if (!review || review.accountId !== account || review.state !== 'approved' || review.title !== plan.publicText.title
+        || review.description !== plan.publicText.description || JSON.stringify(review.imageIds) !== JSON.stringify(plan.imageAssetIds)) return null;
+      return f.gatewayConfig.repair.resolvePublicationFacts(tx, account, plan);
+    } },
+    readVerifiedInvocation: v => v, publicRepair: trusted }, {
+    async http() { return { statusCode: 207, headers: { 'Content-Type': 'application/json' }, body: '{}' }; },
+    async cloud(event) { return { legacy: event }; },
+  });
+  const post = async (path, command, caller = invocation) => {
+    const response = await gateway.http('POST', path, JSON.stringify(command), caller);
+    return { code: response.statusCode, body: JSON.parse(response.body) };
+  };
+  const lookup = (objectId, module, originalOperation, originalOperationKey, caller = invocation) => gateway.cloud({ module: 'operation',
+    request: { protocolVersion: 1, requestId: 'query-72', objectId, operation: 'getResult',
+      payload: { module, originalOperation, originalOperationKey } } }, caller);
+  const observed = {};
+  const measure = async (name, run) => { const start = f.calls.length; const result = await run(); observed[name] = f.calls.length - start; return result; };
+  const publish = { protocolVersion: 1, requestId: 'pub-72', operationKey: 'pub-key', objectId: 'me', operation: 'publish',
+    payload: { form: { kind: '维修', title: '社区服务', description: '请帮忙处理', communityId: 'community-1', categoryId: 'category-1',
+      imageIds: [], time: { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } } } };
+  const before = f.businessState();
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, payload: { ...publish.payload, privateData: {} } })).code, 400);
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, payload: {} })).code, 400);
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, payload: { form: { ...publish.payload.form, categoryId: 'wrong' } } })).body.status, 'rejected');
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, operationKey: 'unreviewed',
+    payload: { form: { ...publish.payload.form, title: '未核验' } } })).body.status, 'unknown');
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, operationKey: 'unreviewed-image',
+    payload: { form: { ...publish.payload.form, imageIds: ['unknown-asset'] } } })).body.status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await measure('publish', () => post('/api/v1/demand/publish', publish))).body.status, 'unknown');
+  const published = await measure('publishQuery', () => lookup('me', 'demand', 'publish', 'pub-key'));
+  assert.equal(published.value.original.requestId, 'pub-72');
+  assert.deepEqual(await lookup('me', 'demand', 'publish', 'pub-key', { ...invocation, openId: 'provider' }),
+    { status: 'unknown', requestId: 'query-72' });
+  assert.equal((await post('/api/v1/demand/publish', { ...publish, requestId: 'retry', payload: { form: { ...publish.payload.form, title: '不同' } } })).body.status, 'rejected');
+  const result = published.value.original.value;
+  const another = await post('/api/v1/demand/publish', { ...publish, requestId: 'another-publish', operationKey: 'another-key' });
+  assert.equal(another.body.status, 'succeeded');
+  const applicant = { ...invocation, openId: 'provider' };
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const apply = { protocolVersion: 1, requestId: 'apply-72', operationKey: 'apply-key', objectId: result.roundId,
+    operation: 'submit', expectedVersion: result.roundVersion, payload: { revisionId: result.revisionId, timeVersion: 1,
+      priceVersion: 1, profileId: 'profile-1', terms: { note: '合成备注', estimateYuan: '12.30' } } };
+  assert.equal((await post('/api/v1/application/submit', apply, invocation)).body.status, 'rejected');
+  const beforeWrongRound = f.businessState();
+  assert.equal((await post('/api/v1/application/submit', { ...apply, objectId: another.body.value.roundId }, applicant)).body.status, 'rejected');
+  assert.deepEqual(f.businessState(), beforeWrongRound);
+  assert.equal((await post('/api/v1/application/submit', { ...apply, expectedVersion: 2 }, applicant)).body.status, 'rejected');
+  assert.equal((await post('/api/v1/application/submit', { ...apply, objectId: 'wrong-round' }, applicant)).body.status, 'unknown');
+  assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, revisionId: 'wrong' } }, applicant)).body.status, 'rejected');
+  assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, priceVersion: 2 } }, applicant)).body.status, 'rejected');
+  assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, profileId: 'wrong' } }, applicant)).body.status, 'rejected');
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await measure('submit', () => post('/api/v1/application/submit', apply, applicant))).body.status, 'unknown');
+  const applyOffset = f.calls.length;
+  const applied = await measure('submitQuery', () => lookup(result.roundId, 'application', 'submit', 'apply-key', applicant));
+  assert.equal(applied.value.original.requestId, 'apply-72');
+  assert.deepEqual(await lookup(result.roundId, 'application', 'submit', 'apply-key'), { status: 'unknown', requestId: 'query-72' });
+  assert.equal(f.calls.slice(applyOffset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, profileId: 'other-profile' } }, applicant)).body.status, 'rejected');
+  const a = applied.value.original.value;
+  const select = { protocolVersion: 1, requestId: 'select-72', operationKey: 'select-key', objectId: result.roundId,
+    operation: 'selectApplicant', expectedVersion: result.roundVersion, payload: { demandVersion: result.version,
+      applicationId: a.applicationId, applicationVersion: a.version, applicationRevisionId: a.applicationRevisionId,
+      timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  const snapshot = f.businessState();
+  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.status, 'rejected'); // no acknowledgement
+  assert.deepEqual(f.businessState(), snapshot);
+  const withdrawal = { protocolVersion: 1, requestId: 'withdraw-72', operationKey: 'withdraw-key', objectId: a.applicationId,
+    operation: 'withdraw', expectedVersion: a.version, payload: { roundId: result.roundId } };
+  assert.equal((await post('/api/v1/application/withdraw', withdrawal, applicant)).body.status, 'succeeded');
+  const reapply = { ...apply, requestId: 'reapply-72', operationKey: 'reapply-key', payload: { ...apply.payload, policyId: 'policy-1', acknowledged: true } };
+  assert.equal((await post('/api/v1/application/submit', { ...reapply, payload: { ...reapply.payload, policyId: 'wrong-policy' } }, applicant)).body.status, 'rejected');
+  const reapplied = await measure('reapply', () => post('/api/v1/application/submit', reapply, applicant));
+  assert.equal(reapplied.body.status, 'succeeded');
+  const current = reapplied.body.value;
+  assert.equal(current.applicationId, a.applicationId); assert.equal(current.version, 3);
+  assert.deepEqual(await lookup(result.roundId, 'application', 'submit', 'apply-key', applicant), applied);
+  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.status, 'rejected');
+  const fresh = { ...select, payload: { ...select.payload, applicationVersion: current.version, applicationRevisionId: current.applicationRevisionId } };
+  for (const change of [{ demandVersion: 2 }, { timeVersion: 2 }, { priceVersion: 2 }, { policyId: 'wrong-policy' }]) {
+    assert.equal((await post('/api/v1/trade/selectApplicant', { ...fresh, payload: { ...fresh.payload, ...change } })).body.status, 'rejected');
+  }
+  const policy = f.read(policies, 'applicant:policy-1');
+  for (const change of [{ active: false }, { expiresAt: Date.parse('2026-12-20T00:00:00Z') },
+    { effectiveAt: Date.parse('2026-12-22T00:00:00Z') }, { rateBps: 501 }, { approvedBy: '' }]) {
+    f.seed(policies, 'applicant:policy-1', { ...policy, ...change });
+    assert.equal((await post('/api/v1/trade/selectApplicant', fresh)).body.status, 'rejected');
+  }
+  f.seed(policies, 'applicant:policy-1', policy);
+  assert.equal((await post('/api/v1/trade/selectApplicant', fresh, applicant)).body.status, 'rejected');
+  f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', active: false });
+  assert.equal((await post('/api/v1/trade/selectApplicant', fresh)).body.status, 'rejected');
+  f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', active: true });
+  const beforeSelect = f.businessState();
+  for (const failure of [name => name === termsCollection, (name, row) => name === collections.idempotency && row.operation === 'trade.selectApplicant']) {
+    f.failInsert(failure);
+    assert.equal((await post('/api/v1/trade/selectApplicant', fresh)).body.status, 'unknown');
+    assert.deepEqual(f.businessState(), beforeSelect); assert.equal(f.all(termsCollection).length, 0);
+  }
+  f.failInsert(undefined);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await measure('select', () => post('/api/v1/trade/selectApplicant', fresh))).body.status, 'unknown');
+  const offset = f.calls.length;
+  const selected = await measure('selectQuery', () => lookup(result.roundId, 'trade', 'selectApplicant', 'select-key'));
+  assert.equal(selected.value.original.requestId, 'select-72');
+  assert.equal(selected.value.original.value.version, 1);
+  assert.equal(f.read(termsCollection, selected.value.original.value.termsId).version, 1);
+  assert.deepEqual(await lookup(result.roundId, 'trade', 'selectApplicant', 'select-key', applicant),
+    { status: 'unknown', requestId: 'query-72' });
+  assert.equal(f.calls.slice(offset).some(c => ['database.modifyDocument', 'database.insertDocument'].includes(c.action)), false);
+  assert.equal((await post('/api/v1/trade/selectApplicant', { ...fresh, requestId: 'retry-select' })).body.requestId, 'select-72');
+  assert.equal((await post('/api/v1/trade/selectApplicant', { ...fresh, payload: { ...fresh.payload, policyId: 'different' } })).body.status, 'rejected');
+  const termsId = selected.value.original.value.termsId;
+  const tradeId = selected.value.original.value.tradeId;
+  f.seed('sp08_selection_trades', tradeId, { ...f.read('sp08_selection_trades', tradeId), version: 2 });
+  assert.deepEqual(await lookup(result.roundId, 'trade', 'selectApplicant', 'select-key'), selected);
+  f.seed(termsCollection, termsId, { ...f.read(termsCollection, termsId), demandRevisionId: 'wrong' });
+  assert.deepEqual(await lookup(result.roundId, 'trade', 'selectApplicant', 'select-key'), { status: 'unknown', requestId: 'query-72' });
+  assert.doesNotMatch(JSON.stringify(selected), /合成备注|profile-1|openId|accountId/);
+  assert.deepEqual(await gateway.cloud({ module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } }, invocation),
+    { legacy: { module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } } });
+  assert.deepEqual(observed, { publish: 22, publishQuery: 7, submit: 31, submitQuery: 11, reapply: 32, select: 53, selectQuery: 12 });
+  const detail = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-72-public-repair-gateway.md'), 'utf8');
+  for (const row of [
+    `| 发布 | ${observed.publish} | ${observed.publishQuery} |`,
+    `| 首次申请 | ${observed.submit} | ${observed.submitQuery} |`,
+    `| 重申 | ${observed.reapply} | 未单独计数 |`,
+    `| 选人 | ${observed.select} | ${observed.selectQuery} |`,
+  ]) {
+    assert.ok(detail.includes(row), row);
+  }
 });

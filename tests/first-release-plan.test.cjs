@@ -359,3 +359,15 @@ test('FR00-71 distinguishes local repair routes from unverified PRD mappings and
   assert.match(detail, /撤回正式查回额外读取申请和历史版本/);
   assert.match(detail, /真实网络请求、SDK 内部重试、费用、部署和清理上限未证/);
 });
+
+test('FR00-72 records public repair routes and the local trust and budget limits', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-72[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-72\]\(fr00-72-public-repair-gateway\.md\)/);
+  assert.match(section, /A3-03 保持 HOLD/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-72-public-repair-gateway.md'), 'utf8');
+  assert.match(detail, /缺标准可申请/);
+  assert.match(detail, /同一|共用事务/);
+  assert.match(detail, /真实网络子请求、重试、费用及清理上限尚未证明/);
+});

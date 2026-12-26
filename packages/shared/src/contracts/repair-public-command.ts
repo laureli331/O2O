@@ -1,0 +1,95 @@
+import { parseCommandEnvelope } from './command';
+import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
+import { validateRepairOtherPublicText } from './repair-other-public-text';
+import { validatePublicImageCount } from './public-image-count';
+import { parseCnyFen } from './money';
+
+export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'trade.selectApplicant';
+export interface RepairPublicForm {
+  readonly kind: '维修'; readonly title: string; readonly description: string; readonly communityId: string;
+  readonly categoryId: string; readonly landmark?: string; readonly imageIds: readonly string[];
+  readonly time: { readonly startDateTime: string; readonly endDateTime: string };
+}
+type Base = { readonly protocolVersion: 1; readonly requestId: string; readonly objectId: string; readonly operationKey: string };
+export type RepairPublicCommand =
+  | (Base & { readonly operation: 'demand.publish'; readonly payload: { readonly form: RepairPublicForm } })
+  | (Base & { readonly operation: 'application.submit'; readonly expectedVersion: number; readonly payload: {
+    readonly revisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly profileId: string;
+    readonly terms: { readonly note?: string; readonly estimateYuan?: string }; readonly policyId?: string; readonly acknowledged?: boolean } })
+  | (Base & { readonly operation: 'trade.selectApplicant'; readonly expectedVersion: number; readonly payload: {
+    readonly demandVersion: number; readonly applicationId: string; readonly applicationVersion: number;
+    readonly applicationRevisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly policyId: string } });
+
+/** The transport is data only. Reject accessors, cycles and unexpected fields before interpretation. */
+function copyData(input: unknown, depth = 0): unknown {
+  if (depth > 6) throw new Error('INVALID_DATA');
+  if (input === null || typeof input === 'string' || typeof input === 'boolean' || (typeof input === 'number' && Number.isFinite(input))) return input;
+  if (typeof input !== 'object' || input === null) throw new Error('INVALID_DATA');
+  const keys = Object.keys(input);
+  if (keys.length > 64) throw new Error('INVALID_DATA');
+  if (Array.isArray(input)) {
+    if (keys.length !== input.length || keys.some((key, i) => key !== String(i))) throw new Error('INVALID_DATA');
+    return keys.map(key => { const d = Object.getOwnPropertyDescriptor(input, key); if (!d || !('value' in d)) throw new Error('INVALID_DATA'); return copyData(d.value, depth + 1); });
+  }
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of keys) {
+    const d = Object.getOwnPropertyDescriptor(input, key);
+    if (!d || !('value' in d)) throw new Error('INVALID_DATA');
+    output[key] = copyData(d.value, depth + 1);
+  }
+  return output;
+}
+function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
+function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.trim() === v; }
+function version(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
+function only(v: Record<string, unknown>, fields: readonly string[]) { return Object.keys(v).every(k => fields.includes(k)); }
+
+/** Repair-only subset. Private addresses, drafts, adoptions and unverified media extensions are not accepted. */
+export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const e = parsed.value; const p = e.payload;
+    if (!id(e.requestId) || !id(e.objectId) || !record(p)) return null;
+    const base = { protocolVersion: 1 as const, requestId: e.requestId, objectId: e.objectId, operationKey: e.operationKey };
+    if (e.operation === 'publish') {
+      if (e.objectId !== 'me' || e.expectedVersion !== undefined || !only(p, ['form']) || !record(p.form)) return null;
+      const f = p.form;
+      if (!only(f, ['kind', 'title', 'description', 'communityId', 'categoryId', 'landmark', 'imageIds', 'time']) || f.kind !== '维修'
+        || !id(f.communityId) || !id(f.categoryId) || !record(f.time) || !only(f.time, ['startDateTime', 'endDateTime'])) return null;
+      const title = validateRepairOtherPublicText('title', f.title), description = validateRepairOtherPublicText('description', f.description);
+      const landmark = validateRepairOtherPublicText('landmark', f.landmark ?? '');
+      const time = validateBeijingServiceTimeRange(f.time);
+      const images = f.imageIds ?? [];
+      if (!title.ok || !description.ok || !landmark.ok || !time.ok || !Array.isArray(images)
+        || !validatePublicImageCount(images.length).ok || !images.every(id) || new Set(images).size !== images.length) return null;
+      return { ...base, operation: 'demand.publish', payload: { form: { kind: '维修', title: title.value, description: description.value,
+        communityId: f.communityId, categoryId: f.categoryId, ...(f.landmark === undefined ? {} : { landmark: landmark.value }),
+        imageIds: [...images], time: { startDateTime: time.startDateTime, endDateTime: time.endDateTime } } } };
+    }
+    if (!version(e.expectedVersion)) return null;
+    if (e.operation === 'submit') {
+      if (!only(p, ['revisionId', 'timeVersion', 'priceVersion', 'profileId', 'terms', 'policyId', 'acknowledged'])
+        || !id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !id(p.profileId) || !record(p.terms)
+        || !only(p.terms, ['note', 'estimateYuan']) || (p.terms.note !== undefined && (typeof p.terms.note !== 'string' || Array.from(p.terms.note).length > 300))
+        || (p.terms.estimateYuan !== undefined && !parseCnyFen(p.terms.estimateYuan).ok)
+        || (p.policyId !== undefined && !id(p.policyId)) || (p.acknowledged !== undefined && typeof p.acknowledged !== 'boolean')
+        || (p.acknowledged === true && !id(p.policyId))) return null;
+      return { ...base, operation: 'application.submit', expectedVersion: e.expectedVersion, payload: {
+        revisionId: p.revisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion, profileId: p.profileId,
+        terms: { ...(p.terms.note === undefined ? {} : { note: p.terms.note as string }),
+          ...(p.terms.estimateYuan === undefined ? {} : { estimateYuan: p.terms.estimateYuan as string }) },
+        ...(p.policyId === undefined ? {} : { policyId: p.policyId as string }),
+        ...(p.acknowledged === undefined ? {} : { acknowledged: p.acknowledged as boolean }) } };
+    }
+    if (e.operation === 'selectApplicant') {
+      if (!only(p, ['demandVersion', 'applicationId', 'applicationVersion', 'applicationRevisionId', 'timeVersion', 'priceVersion', 'policyId'])
+        || !version(p.demandVersion) || !id(p.applicationId) || !version(p.applicationVersion) || !id(p.applicationRevisionId)
+        || !version(p.timeVersion) || !version(p.priceVersion) || !id(p.policyId)) return null;
+      return { ...base, operation: 'trade.selectApplicant', expectedVersion: e.expectedVersion, payload: {
+        demandVersion: p.demandVersion, applicationId: p.applicationId, applicationVersion: p.applicationVersion,
+        applicationRevisionId: p.applicationRevisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion, policyId: p.policyId } };
+    }
+    return null;
+  } catch { return null; }
+}

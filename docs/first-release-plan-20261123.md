@@ -614,6 +614,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 本地构建串通维修发布、申请、撤回、重申、选人及独立通知投递、列表、已读和原键查回。正式撤回及其 01.08 查询已接入候选，其他维修写入仍使用隔离的内部命令，PRD 完整映射待验证。合成 SDK 轨迹及身份、费用和权限缺口见 [FR00-71](fr00-71-repair-gateway.md)。实际运行身份、ACL、审核、PG 事务与预算未获验证。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
 
+#### FR00-72 维修公开路由本地候选
+
+公开发布、申请、选人与 01.08 原键查回接入本地候选，复用现有事务并保留内部命令。可信目录、审核、资料、标准及交易条款须显式注入，缺失拒绝。合成轨迹及正式映射、权限和预算缺口见 [FR00-72](fr00-72-public-repair-gateway.md)。真实 PG、网关和身份未验证，OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)
