@@ -58,5 +58,6 @@ test('维修调度交接保留验收边界和独立首项的两条路径', () =>
   assert.match(completed, /FR00-82\]\(fr00-82-repair-first-proposal\.md\)/);
   assert.match(completed, /trade\.proposeChange` → `fee\.propose` 和 `fee\.propose` → `trade\.proposeChange/);
   assert.match(completed, /首项独立提交并查回.*fee\.decide.*整笔回滚.*决定后首项原键恢复/);
-  assert.match(handoff, /后续验收[\s\S]*提案发起通知、凭据、新阶段落库、首次补费、地址和时限变更另行验收/);
+  assert.match(handoff, /提案发起通知本地通过.*FR00-83\]\(fr00-83-repair-proposal-notices\.md\).*交易对方.*延迟消费.*双方费用结果通知保留/);
+  assert.match(handoff, /后续验收[\s\S]*凭据、新阶段落库、首次补费、地址和时限变更另行验收/);
 });

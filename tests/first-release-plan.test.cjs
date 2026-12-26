@@ -487,3 +487,15 @@ test('FR00-82 records independent proposal recovery and limits local evidence to
   assert.match(detail, /首项在绑定和决定后均可恢复/);
   assert.match(detail, /真实 PG 并发和真机路径待验/);
 });
+
+test('FR00-83 records directional proposal notices and preserves the release gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-83[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /仅通知交易对方.*双方费用结果通知.*正式映射、真实 PG 并发和真机路径待验/);
+  assert.match(section, /FR00-83\]\(fr00-83-repair-proposal-notices\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-83-repair-proposal-notices.md'), 'utf8');
+  assert.match(detail, /首项和第二项的通知源版本均为 1.*不另发首项通知/);
+  assert.match(detail, /原键只读查回.*同载荷重放不新增通知/);
+});

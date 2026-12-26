@@ -7,7 +7,7 @@ import { persistNewRequestCommand } from '../../../../packages/shared/src/applic
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
 import { createCloudBaseRequestSelectionSubmit, type SelectionTransaction } from './request-selection-cloudbase-submit';
 import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } from './request-selection-cloudbase-records';
-import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
+import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, insertRepairProposalNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
@@ -170,7 +170,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         if (operation === 'propose' || operation === 'proposeChange' || original === 'propose' || original === 'proposeChange') {
           if (!fee.proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           return await createLinkedRepairProposal({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-            proposal: fee.proposal, readChange: lifecycle.readChange })(input, mode === 'feeQuery')
+            proposal: fee.proposal, readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
             ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
         }
         return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,

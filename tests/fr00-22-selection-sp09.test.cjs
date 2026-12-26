@@ -3842,8 +3842,8 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   }
 });
 
-test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the same versions atomically', async t => {
-  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant,
+test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
+  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant, output,
     collections, termsCollection } = lifecycleFixture(t);
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
   const proposalFacts = 'synthetic_proposal_facts';
@@ -3921,16 +3921,27 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
         ? { termsId, state: '待定', serviceFen: 100 } : { state: '待定' })).updated;
     },
   };
-  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 }, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
   const send = (module, request, caller = applicant) => gateway.cloud({ module, request }, caller);
   const lookup = (module, objectId, operation, originalOperationKey, caller = applicant) => send('operation',
     { protocolVersion: 1, requestId: 'lookup80', objectId, operation: 'getResult',
       payload: { module, originalOperation: operation, originalOperationKey } }, caller);
-  const firstCalls = {};
+  const { bindLocalRuntime: bindConsumer } = require(join(output, 'fr00Tx02Notice25', 'index.js'));
+  const worker = bindConsumer(f.database, { collections, nowMilliseconds: now, readVerifiedInternalInvocation: value => value });
+  const unmapped = bindConsumer(f.database, { nowMilliseconds: now, readVerifiedInternalInvocation: value => value });
+  const dispatch = intentId => ({ source: 'internal-job', environmentId, scope: 'tx02-notice-consume', intentId });
+  const deliver = id => worker(id, dispatch(id));
+  const visitor = { ...invocation, openId: 'visitor' };
+  const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
+  const firstCalls = {}, deliveryCalls = {};
   for (const scenario of ['approve-expire', 'approve-cancel', 'reject', 'fee-first', 'content-first',
     '82-fee-approve', '82-fee-reject', '82-content-approve', '82-content-reject']) {
     const independent = scenario.startsWith('82-');
     const approve = !scenario.endsWith('reject');
+    const providerStarts = independent && !approve;
+    const author = providerStarts ? applicant : invocation;
+    const reviewer = providerStarts ? invocation : applicant;
+    const recipient = providerStarts ? owner : 'applicant';
     const selected = await journey(scenario);
     const { tradeId, termsId, roundId } = selected;
     const trade = f.read(trades, tradeId);
@@ -3946,10 +3957,10 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
     f.seed(stages, stageId, { tradeId, activeVersionId });
     if (independent) f.seed(fees, activeVersionId, { tradeId, stageId, version: 1, state: 'effective', serviceFen: 50, expenseFen: 0 });
     f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', ...(independent ? { serviceFen: 50 } : {}) });
-    let proposalCommand, proposalResult, recoverFirst;
+    let proposalCommand, proposalResult, recoverFirst, firstIntent, secondIntent;
     const initialFee = { tradeId, stageId, state: 'pending', version: 3, authorId: owner, approverId: 'applicant', serviceFen: 100, expenseFen: 0 };
     const snap = () => [f.businessState(), f.all(changes), f.all(fees), f.all(termsCollection), f.all(decisionFacts),
-      f.all(settlements), f.all(stages), f.all(proposalFacts), f.all(collections.idempotency), f.all(tables.controls)];
+      f.all(settlements), f.all(stages), f.all(proposalFacts), f.all(collections.idempotency), f.all(tables.controls), f.all(outbox), f.all(notices)];
     if (independent) {
       const feeFirst = scenario.startsWith('82-fee');
       const firstModule = feeFirst ? 'fee' : 'trade';
@@ -3957,19 +3968,20 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       const changePayload = { baseTermsId: termsId, proposal: change.proposal };
       const feePayload = { stageId, baseFeeVersionId: activeVersionId, name: '工时', willingToAdvance: true, advanceLimitYuan: '0',
         items: [{ kind: '服务费', name: '人工', amountYuan: '1.00' }] };
-      const evidence = { tradeId, tradeVersion: trade.version, termsId, actor: owner, reviewer: 'applicant',
+      const evidence = { tradeId, tradeVersion: trade.version, termsId, actor: providerStarts ? 'applicant' : owner, reviewer: recipient,
         complete: true, allowed: true, kind: 'ordinary', counterpartVersion: null, pendingFeeId: null, pendingChangeId: null, otherStagesFen: 0 };
       f.seed(proposalFacts, tradeId, evidence);
       const first = { protocolVersion: 1, objectId: tradeId, operation: feeFirst ? 'propose' : 'proposeChange',
         requestId: scenario + '-first', operationKey: scenario + '-first', expectedVersion: trade.version,
         payload: feeFirst ? feePayload : changePayload };
-      const submit = (command = first) => send(firstModule, command, invocation);
+      const submit = (command = first) => send(firstModule, command, author);
       const queryFirst = caller => lookup(firstModule, tradeId, first.operation, first.operationKey, caller);
       const before = snap();
       assert.equal(trade.pendingFeeId, undefined);
       assert.equal(f.all(changes).filter(row => row.tradeId === tradeId).length, 0);
       assert.equal(f.all(fees).filter(row => row.tradeId === tradeId && row.state === 'pending').length, 0);
-      assert.equal((await send(firstModule, first)).status, 'rejected');
+      assert.equal((await send(firstModule, first, reviewer)).status, 'rejected');
+      assert.equal((await send(firstModule, first, visitor)).status, 'rejected');
       assert.equal((await submit({ ...first, expectedVersion: trade.version + 1 })).status, 'rejected');
       for (const patch of [{ complete: false }, { allowed: false }, { kind: 'first-supplement' }, { actor: 'other' },
         { tradeId: 'other' }, { pendingChangeId: 'another' }, { pendingFeeId: 'another' }, { counterpartVersion: 1 }]) {
@@ -3993,7 +4005,7 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
         f.setReadOverride(undefined);
       }
       assert.deepEqual(snap(), before);
-      for (const name of [feeFirst ? fees : changes, collections.idempotency]) {
+      for (const name of [feeFirst ? fees : changes, collections.idempotency, outbox]) {
         f.failInsert(name);
         assert.equal((await submit()).status, 'unknown');
         assert.deepEqual(snap(), before);
@@ -4023,7 +4035,7 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
         resume.release();
         assert.equal(winner.status, 'succeeded');
         assert.equal((await competing).status, 'unknown');
-        assert.equal((await lookup(firstModule, tradeId, first.operation, contender.operationKey, invocation)).status, 'unknown');
+        assert.equal((await lookup(firstModule, tradeId, first.operation, contender.operationKey, author)).status, 'unknown');
         assert.equal(f.all(feeFirst ? fees : changes).filter(row => row.tradeId === tradeId && row.state === 'pending').length, 1);
       } else {
         f.onCommit(() => { f.onCommit(undefined); return true; });
@@ -4032,18 +4044,41 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
         firstCalls[firstModule] = f.calls.length - offset;
       }
       const lookupOffset = f.calls.length;
-      const firstResult = (await queryFirst(invocation)).value.original;
+      const firstResult = (await queryFirst(author)).value.original;
+      assert.equal(f.calls.slice(lookupOffset).some(c => ['database.insertDocument', 'database.modifyDocument'].includes(c.action)), false);
       firstCalls.lookup = f.calls.length - lookupOffset;
       assert.equal(firstResult.value.version, 1);
       if (feeFirst) feeId = firstResult.value.feeVersionId;
       else changeId = firstResult.value.changeId;
       const firstRow = f.read(feeFirst ? fees : changes, feeFirst ? feeId : changeId);
+      const intents = () => f.all(outbox).filter(row => row.tradeId === tradeId && ['change-proposed', 'fee-proposed'].includes(row.result));
+      const checkIntent = (event, request, result) => {
+        const receipt = f.read(collections.idempotency, event.receiptId);
+        assert.equal(receipt.requestId, request.requestId);
+        assert.equal(receipt.proposedAt, event.createdAtMs);
+        assert.equal(event.proposalId, result.value.feeVersionId ?? result.value.changeId);
+        assert.equal(event.result, request.operation === 'propose' ? 'fee-proposed' : 'change-proposed');
+        assert.equal(event.sourceVersion, 1);
+        assert.equal(event.recipientId, recipient);
+        assert.equal(event.channel, 'in-app');
+        assert.equal(event.eventKey, 'sel_repair-proposal_' + fixtureHash(['repair-proposal', 1, event.proposalId, 1, event.result]));
+        assert.equal(event._id, 'sel_outbox_' + fixtureHash(['outbox', 1, event.eventKey, recipient, 'in-app']));
+        assert.equal(event.state, 'pending');
+      };
+      assert.equal(intents().length, 1);
+      firstIntent = intents()[0];
+      checkIntent(firstIntent, first, firstResult);
+      assert.notEqual(await unmapped(firstIntent._id, dispatch(firstIntent._id)), 'delivered');
+      if (approve && feeFirst) {
+        assert.equal(await deliver(firstIntent._id), 'delivered');
+        assert.equal((await list(reviewer)).value.items.find(item => item.template === 'fee-proposed').version, 1);
+      }
       assert.equal(firstRow.state, 'pending');
       assert.equal(firstRow.linkedChangeId ?? firstRow.feeVersionId, undefined);
       if (feeFirst) {
         assert.equal(firstRow.advanceLimitFen, 0);
         assert.equal((await send('fee', { ...first, operation: 'decide', objectId: feeId, operationKey: 'early',
-          expectedVersion: firstRow.version, payload: { decision: '同意' } })).status, 'rejected');
+          expectedVersion: firstRow.version, payload: { decision: '同意' } }, reviewer)).status, 'rejected');
       }
       const current = f.read(trades, tradeId);
       assert.equal(current.version, trade.version + 1);
@@ -4058,25 +4093,26 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       verifyOriginal();
       recoverFirst = async () => {
         const committed = snap();
-        assert.deepEqual((await queryFirst(invocation)).value.original, firstResult);
+        assert.deepEqual((await queryFirst(author)).value.original, firstResult);
         assert.deepEqual(await submit({ ...first, requestId: 'retry' }), firstResult);
         assert.equal((await submit({ ...first, expectedVersion: current.version })).error.code, 'OPERATION_KEY_CONFLICT');
-        assert.equal((await queryFirst(applicant)).status, 'unknown');
+        assert.equal((await queryFirst(reviewer)).status, 'unknown');
         assert.deepEqual(snap(), committed);
       };
       await recoverFirst();
       for (const patch of [{ tradeId: 'other' }, { authorId: 'other' }, { version: 0 }]) {
         f.setReadOverride((name, id, stored) => name === (feeFirst ? fees : changes) && id === firstRow._id ? { ...stored, ...patch } : stored);
-        assert.equal((await queryFirst(invocation)).error.code, 'RESULT_NOT_VISIBLE');
+        assert.equal((await queryFirst(author)).error.code, 'RESULT_NOT_VISIBLE');
         f.setReadOverride(undefined);
       }
       assert.equal((await submit({ ...first, operationKey: 'duplicate', expectedVersion: current.version })).status, 'rejected');
       const linkField = feeFirst ? 'linkedFeeVersionId' : 'linkedChangeId';
       proposalCommand = { ...first, operation: feeFirst ? 'proposeChange' : 'propose', requestId: scenario, operationKey: scenario,
         expectedVersion: current.version, payload: { ...(feeFirst ? changePayload : feePayload), [linkField]: feeFirst ? feeId : changeId } };
-      const bind = (command = proposalCommand) => send(secondModule, command, invocation);
+      const bind = (command = proposalCommand) => send(secondModule, command, author);
       const unbound = snap();
-      assert.equal((await send(secondModule, proposalCommand)).status, 'rejected');
+      assert.equal((await send(secondModule, proposalCommand, reviewer)).status, 'rejected');
+      assert.equal((await send(secondModule, proposalCommand, visitor)).status, 'rejected');
       assert.equal((await bind({ ...proposalCommand, expectedVersion: trade.version })).status, 'rejected');
       assert.equal((await bind({ ...proposalCommand, payload: { ...proposalCommand.payload, [linkField]: 'other' } })).status, 'rejected');
       for (const patch of [{ tradeId: 'other' }, { authorId: 'other' }, { version: 2 }]) {
@@ -4092,7 +4128,7 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       assert.equal((await bind()).status, 'rejected');
       f.seed(proposalFacts, tradeId, factsBefore);
       assert.deepEqual(snap(), unbound);
-      for (const name of [feeFirst ? changes : fees, decisionFacts, collections.idempotency]) {
+      for (const name of [feeFirst ? changes : fees, decisionFacts, collections.idempotency, outbox]) {
         f.failInsert(name);
         assert.equal((await bind()).status, 'unknown');
         assert.deepEqual(snap(), unbound);
@@ -4106,7 +4142,25 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       }
       f.onCommit(() => { f.onCommit(undefined); return true; });
       assert.equal((await bind()).status, 'unknown');
-      proposalResult = (await lookup(secondModule, tradeId, proposalCommand.operation, scenario, invocation)).value.original;
+      const bindLookupOffset = f.calls.length;
+      proposalResult = (await lookup(secondModule, tradeId, proposalCommand.operation, scenario, author)).value.original;
+      assert.equal(f.calls.slice(bindLookupOffset).some(c => ['database.insertDocument', 'database.modifyDocument'].includes(c.action)), false);
+      assert.equal(intents().length, 2);
+      assert.deepEqual(intents()[0], approve && feeFirst
+        ? { ...firstIntent, state: 'delivered', deliveredAtMs: now() } : firstIntent);
+      secondIntent = intents()[1];
+      checkIntent(secondIntent, proposalCommand, proposalResult);
+      assert.notEqual(firstIntent.eventKey, secondIntent.eventKey);
+      if (approve && !feeFirst) {
+        const start = f.calls.length;
+        assert.equal(await deliver(firstIntent._id), 'delivered');
+        deliveryCalls.delivery = f.calls.length - start;
+        const replay = f.calls.length;
+        assert.equal(await deliver(firstIntent._id), 'replayed');
+        deliveryCalls.replay = f.calls.length - replay;
+        const message = f.all(notices).find(row => row.intentId === firstIntent._id);
+        assert.ok((await list(reviewer)).value.items.some(item => item.noticeId === message._id));
+      }
       assert.deepEqual(await bind(), proposalResult);
       assert.equal((await bind({ ...proposalCommand, expectedVersion: trade.version })).error.code, 'OPERATION_KEY_CONFLICT');
       if (feeFirst) changeId = proposalResult.value.changeId;
@@ -4167,7 +4221,7 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       assert.equal((await propose()).status, 'unknown');
       observed[scenario] = f.calls.length - offset;
       const lookupOffset = f.calls.length;
-      const recovered = await lookup(module, tradeId, proposalCommand.operation, scenario, invocation);
+      const recovered = await lookup(module, tradeId, proposalCommand.operation, scenario, author);
       observed.proposalLookup = f.calls.length - lookupOffset;
       proposalResult = recovered.value.original;
       assert.deepEqual(await propose(), proposalResult);
@@ -4200,13 +4254,13 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
     assert.equal(initialContact.status, 'succeeded');
     const oldSelection = await lookup('trade', roundId, 'selectApplicant', 'select-' + scenario, invocation);
     assert.equal(oldSelection.value.original.value.termsId, termsId);
-    const apply = () => send('fee', command);
+    const apply = () => send('fee', command, reviewer);
     if (independent) {
       const before = snap();
-      assert.equal((await send('fee', command, invocation)).status, 'rejected');
+      assert.equal((await send('fee', command, author)).status, 'rejected');
       for (const patch of [{ expectedVersion: command.expectedVersion + 1 }, { payload: { decision: command.payload.decision } },
         { payload: { ...command.payload, linkedChangeVersion: command.payload.linkedChangeVersion + 1 } }]) {
-        assert.equal((await send('fee', { ...command, ...patch })).status, 'rejected');
+        assert.equal((await send('fee', { ...command, ...patch }, reviewer)).status, 'rejected');
       }
       assert.deepEqual(snap(), before);
       for (const name of [fees, changes, trades, settlements, ...(approve ? [stages] : [])]) {
@@ -4289,19 +4343,92 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
     assert.deepEqual(await send('trade', contact), initialContact);
     assert.deepEqual(await lookup('trade', roundId, 'selectApplicant', 'select-' + scenario, invocation), oldSelection);
     const queryStart = f.calls.length;
-    const recovered = await lookup('fee', feeId, 'decide', scenario);
+    const recovered = await lookup('fee', feeId, 'decide', scenario, reviewer);
     observed.lookup = f.calls.length - queryStart;
     assert.equal(recovered.value.original.value.state, approve ? '已生效' : '拒绝');
     const committed = snap();
     assert.deepEqual(await apply(), recovered.value.original);
     if (proposalCommand) {
       const module = proposalCommand.operation === 'propose' ? 'fee' : 'trade';
-      assert.deepEqual(await send(module, proposalCommand, invocation), proposalResult);
-      assert.deepEqual((await lookup(module, tradeId, proposalCommand.operation, scenario, invocation)).value.original, proposalResult);
+      assert.deepEqual(await send(module, proposalCommand, author), proposalResult);
+      assert.deepEqual((await lookup(module, tradeId, proposalCommand.operation, scenario, author)).value.original, proposalResult);
     }
     assert.deepEqual(snap(), committed);
     const results = f.all(outbox).filter(row => row.tradeId === tradeId && row.result === (approve ? 'fee-approved' : 'fee-rejected'));
     assert.deepEqual(results.map(row => row.recipientId).sort(), [owner, 'applicant'].sort());
+    if (independent) {
+      const id = secondIntent._id;
+      const receipt = f.read(collections.idempotency, secondIntent.receiptId);
+      const { proposedAt, ...legacy } = receipt;
+      f.seed(collections.idempotency, receipt._id, legacy);
+      assert.deepEqual((await lookup(proposalCommand.operation === 'propose' ? 'fee' : 'trade', tradeId,
+        proposalCommand.operation, scenario, author)).value.original, proposalResult);
+      const offset = f.calls.length;
+      assert.notEqual(await deliver(id), 'delivered');
+      f.seed(collections.idempotency, receipt._id, { ...legacy, proposedAt });
+      const beforeDelivery = snap();
+      assert.notEqual(await worker(id, author), 'delivered');
+      for (const patch of [{ source: undefined }, { intentId: 'other' }, { environmentId: 'other' }]) {
+        assert.notEqual(await worker(id, { ...dispatch(id), ...patch }), 'delivered');
+      }
+      const versionField = secondIntent.result === 'fee-proposed' ? 'feeVersion' : 'changeVersion';
+      for (const patch of [{ accountId: recipient }, { accountId: 'other' }, { objectId: 'other' }, { operation: 'fee.decide' },
+        { requestId: 'other' }, { proposedAt: now() + 1 }, { tradeVersion: after.version + 1 }, { [versionField]: 2 }]) {
+        f.seed(collections.idempotency, receipt._id, { ...receipt, ...patch });
+        assert.notEqual(await deliver(id), 'delivered');
+      }
+      f.seed(collections.idempotency, receipt._id, receipt);
+      for (const patch of [{ recipientId: receipt.accountId }, { recipientId: 'other' }, { sourceVersion: 2 },
+        { proposalId: 'other' }, { receiptId: firstIntent.receiptId }, { round: trade.round + 1 }]) {
+        f.seed(outbox, id, { ...secondIntent, ...patch });
+        assert.notEqual(await deliver(id), 'delivered');
+      }
+      f.seed(outbox, id, secondIntent);
+      f.failInsert(notices);
+      assert.notEqual(await deliver(id), 'delivered');
+      f.failInsert(undefined);
+      f.failUpdate(outbox, 0);
+      assert.notEqual(await deliver(id), 'delivered');
+      f.failUpdate(undefined);
+      assert.deepEqual(snap(), beforeDelivery);
+      assert.equal(await deliver(firstIntent._id), approve ? 'replayed' : 'delivered');
+      const competing = await Promise.all([deliver(id), deliver(id)]);
+      assert.ok(competing.includes('delivered'));
+      for (const event of [firstIntent, secondIntent, ...results]) {
+        if (results.includes(event)) assert.equal(await deliver(event._id), 'delivered');
+        assert.equal(await deliver(event._id), 'replayed');
+        assert.equal(f.all(notices).filter(row => row.intentId === event._id).length, 1);
+      }
+      const messages = f.all(notices).filter(row => row.tradeId === tradeId);
+      f.seed(collections.idempotency, receipt._id, { ...receipt, accountId: 'other' });
+      assert.notEqual((await list(reviewer)).status, 'succeeded');
+      f.seed(collections.idempotency, receipt._id, receipt);
+      const inbox = (await list(reviewer)).value;
+      const own = (await list(author)).value;
+      const visible = (box, event) => box.items.find(row => row.noticeId === messages.find(m => m.intentId === event._id)._id);
+      assert.ok(visible(inbox, results.find(row => row.recipientId === recipient)));
+      assert.ok(visible(own, results.find(row => row.recipientId !== recipient)));
+      assert.deepEqual((await list(visitor)).value.items, []);
+      for (const event of [firstIntent, secondIntent]) {
+        const notice = visible(inbox, event);
+        assert.equal(visible(own, event), undefined);
+        assert.equal(notice.template, event.result);
+        assert.equal(notice.summary, event.result === 'fee-proposed' ? '对方提出费用方案' : '对方提出履约内容变更');
+        assert.equal(notice.version, 1);
+        const read = { protocolVersion: 1, requestId: 'read-83', objectId: notice.noticeId, operation: 'read',
+          operationKey: 'read-83', expectedVersion: 1, payload: {} };
+        for (const caller of [author, visitor]) assert.equal((await send('notification', read, caller)).status, 'rejected');
+        const marked = await send('notification', read, reviewer);
+        assert.deepEqual(marked.value, { version: 2, readAt: now() });
+        assert.deepEqual(await send('notification', read, reviewer), marked);
+        assert.equal(await deliver(event._id), 'replayed');
+        assert.equal(visible((await list(reviewer)).value, event).version, 2);
+      }
+      assert.equal((await list(reviewer)).value.unreadCount, inbox.unreadCount - 2);
+      assert.equal(f.calls.slice(offset).some(c => [fees, changes, stages, settlements, termsCollection].includes(c.name)), false);
+      assert.doesNotMatch(JSON.stringify([inbox, own, messages, firstIntent, secondIntent]),
+        /已协商履约文本|人工|工时|合成详址|00000000001|serviceFen|expenseFen|proofIds|advanceLimitFen/);
+    }
     if (scenario === 'approve-cancel') {
       const cancelId = pending(tradeId, 'cancel');
       const cancelled = await send('trade', { protocolVersion: 1, objectId: cancelId, requestId: 'cancel80', operation: 'decideChange',
@@ -4317,15 +4444,17 @@ test('FR00-80, FR00-81 and FR00-82 bundled proposals create, bind and decide the
       f.setClock(trade.confirmedAt);
     }
   }
-  assert.deepEqual(firstCalls, { trade: 21, fee: 24, lookup: 6 });
-  const firstDoc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-82-repair-first-proposal.md'), 'utf8');
+  assert.deepEqual(firstCalls, { trade: 22, fee: 25, lookup: 6 });
+  assert.deepEqual(deliveryCalls, { delivery: 7, replay: 6 });
+  const noticeDoc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-83-repair-proposal-notices.md'), 'utf8');
   for (const [label, count] of [['独立创建内容提案', firstCalls.trade], ['独立创建费用提案', firstCalls.fee],
-    ['首项原键查回', firstCalls.lookup]]) assert.ok(firstDoc.includes(`| ${label} | ${count} |`), label);
+    ['首项原键查回', firstCalls.lookup], ['提案通知投递', deliveryCalls.delivery], ['提案通知重复投递', deliveryCalls.replay]]) {
+    assert.ok(noticeDoc.includes(`| ${label} | ${count} |`), label);
+  }
   assert.deepEqual(observed, { 'approve-expire': 33, lookup: 7, 'approve-cancel': 33, reject: 30,
-    'fee-first': 25, 'content-first': 25, proposalLookup: 7 });
-  const proposalDoc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-81-repair-linked-proposal.md'), 'utf8');
+    'fee-first': 26, 'content-first': 26, proposalLookup: 7 });
   for (const [label, count] of [['已有费用，发起内容提案', observed['fee-first']], ['已有内容，发起费用提案', observed['content-first']],
-    ['提案原键查回', observed.proposalLookup]]) assert.ok(proposalDoc.includes(`| ${label} | ${count} |`), label);
+    ['提案原键查回', observed.proposalLookup]]) assert.ok(noticeDoc.includes(`| ${label} | ${count} |`), label);
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-80-repair-linked-content-fee.md'), 'utf8');
   for (const [label, count] of [['同意联动内容及费用', observed['approve-expire']], ['拒绝联动变更', observed.reject],
     ['费用决定原键查回', observed.lookup]]) assert.ok(doc.includes(`| ${label} | ${count} |`), label);

@@ -17,8 +17,21 @@ export interface LinkedProposalPorts<T> {
   readonly bind: (tx: T, binding: { proposal: Proposal; actor: string; reviewer: string; at: number; baseTermsId: string;
     previousVersion: number; changeId: string; feeId: string; stageId: string }) => Promise<unknown>;
 }
+export interface RepairProposalNotice {
+  readonly operation: Proposal['operation'];
+  readonly tradeId: string;
+  readonly objectId: string;
+  readonly round: number;
+  readonly receiptId: string;
+  readonly proposalId: string;
+  readonly version: number;
+  readonly recipientId: string;
+  readonly requestId: string;
+  readonly at: number;
+}
 interface Ports<T> extends AccountWriteControlStore<T>, Pick<RepairFeePorts<T>, 'readStage' | 'readFee' | 'readDecisionFacts'> {
   readonly proposal: LinkedProposalPorts<T>;
+  readonly notify: (tx: T, source: RepairProposalNotice) => Promise<void>;
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
@@ -64,6 +77,16 @@ async function validStage<T>(p: Ports<T>, tx: T, stage: Row, stageId: string, tr
     && active.state === 'effective' && positive(active.version);
 }
 
+async function recordProposal<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row, actor: string, reviewer: string,
+  at: number, receiptId: string, digest: string, proposalId: string, version: number, result: object) {
+  if (!id(trade.objectId) || !positive(trade.round)) throw new Error('PROPOSAL_NOTICE_SOURCE_INVALID');
+  const { operation, requestId, objectId: tradeId } = proposal;
+  await p.createReceipt(tx, receiptId, { _id: receiptId, accountId: actor, objectId: tradeId, operation, requestId,
+    digest, tradeVersion: proposal.expectedVersion + 1, proposedAt: at, ...result });
+  await p.notify(tx, { tradeId, objectId: trade.objectId, round: trade.round, receiptId, proposalId, version,
+    operation, requestId, recipientId: reviewer, at });
+}
+
 async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row, terms: Row, facts: Row & { otherStagesFen: number },
   actor: string, reviewer: string, now: number, receiptId: string, digest: string) {
   const tradeId = proposal.objectId;
@@ -105,8 +128,8 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
   }
   const value = isChange ? { changeId: proposalId, version: 1, state: '待确认' }
     : { stageId: proposal.stageId, feeVersionId: proposalId, version: 1, serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen };
-  await p.createReceipt(tx, receiptId, { _id: receiptId, accountId: actor, objectId: tradeId, operation: proposal.operation,
-    requestId: proposal.requestId, digest, tradeVersion: version, standalone: true, ...value });
+  await recordProposal(p, tx, proposal, trade, actor, reviewer, now, receiptId, digest, proposalId, value.version,
+    { standalone: true, ...value });
   return value;
 }
 
@@ -229,6 +252,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const feeVersion = isChange ? opposite.version + 1 : 1;
       if (!row(updated) || updated._id !== tradeId || updated.version !== trade.version + 1 || updated.pendingFeeId !== feeId
         || updated.termsId !== trade.termsId || updated.dueAt !== trade.dueAt || updated.state !== trade.state
+        || updated.objectId !== trade.objectId || updated.round !== trade.round || updated.contactAccessVersion !== trade.contactAccessVersion
         || updated.publisherAccountId !== trade.publisherAccountId || updated.applicantAccountId !== trade.applicantAccountId
         || !pending(change, changeId, tradeId, actor, reviewer, now) || change.version !== changeVersion
         || !matchesChange(change, trade.termsId, content) || change.feeVersionId !== feeId || change.expectedFeeVersion !== feeVersion
@@ -242,8 +266,9 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
         || !row(decision) || decision.tradeId !== tradeId || decision.tradeVersion !== updated.version || decision.termsId !== trade.termsId
         || decision.kind !== 'linked-content' || decision.complete !== true || decision.feeId !== feeId || decision.feeVersion !== feeVersion
         || decision.linkedChangeId !== changeId || decision.linkedChangeVersion !== changeVersion) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
-      await p.createReceipt(tx, claim.documentId, { _id: claim.documentId, operation, accountId: actor, objectId: tradeId,
-        requestId, digest, tradeVersion: updated.version, changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen });
+      await recordProposal(p, tx, proposal, trade, actor, reviewer, now, claim.documentId, digest,
+        isChange ? changeId : feeId, isChange ? changeVersion : feeVersion,
+        { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen });
       const value = isChange ? { changeId, version: changeVersion, state: '待确认' }
         : { stageId, feeVersionId: feeId, version: feeVersion, serviceFen, expenseFen };
       return { status: 'succeeded', requestId, value } as const;

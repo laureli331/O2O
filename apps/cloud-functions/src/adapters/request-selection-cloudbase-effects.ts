@@ -4,6 +4,7 @@ import { readCloudBaseTransactionDocument as read, type CloudBaseDocumentReadPor
 import { localTx02SelectionCollections } from './request-selection-cloudbase-records';
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
+import type { RepairProposalNotice } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import type { InboxNotice } from '../../../../packages/shared/src/application/notification-inbox';
 import type { RepairAuthorization } from '../../../../packages/shared/src/application/repair-trade-contact';
 
@@ -102,6 +103,7 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
 }
 
 const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
+const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案' } as const;
 const feeSummaries = { 'fee-approved': '费用方案已同意', 'fee-rejected': '费用方案已拒绝' } as const;
 type LifecycleResult = keyof typeof lifecycleSummaries;
 function lifecycleResult(value: unknown): value is LifecycleResult {
@@ -109,6 +111,19 @@ function lifecycleResult(value: unknown): value is LifecycleResult {
 }
 function feeResult(value: unknown): value is keyof typeof feeSummaries {
   return typeof value === 'string' && Object.hasOwn(feeSummaries, value);
+}
+
+function proposalResult(value: unknown): value is keyof typeof proposalSummaries {
+  return typeof value === 'string' && Object.hasOwn(proposalSummaries, value);
+}
+
+export async function insertRepairProposalNotice(tx: SelectionTransaction, source: RepairProposalNotice) {
+  const result = source.operation === 'trade.proposeChange' ? 'change-proposed' : 'fee-proposed';
+  const eventKey = stableKey('repair-proposal', source.proposalId, source.version, result);
+  const id = stableKey('outbox', eventKey, source.recipientId, 'in-app');
+  await insert(tx, outbox, id, { tradeId: source.tradeId, objectId: source.objectId, round: source.round,
+    receiptId: source.receiptId, proposalId: source.proposalId, sourceVersion: source.version, requestId: source.requestId,
+    eventKey, recipientId: source.recipientId, channel: 'in-app', result, state: 'pending', createdAtMs: source.at });
 }
 
 export async function insertRepairFeeNotice(tx: SelectionTransaction, source: { tradeId: string; objectId: string; round: number;
@@ -129,15 +144,39 @@ export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trad
     sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs });
 }
 
-async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>, feeReceiptCollection?: string) {
+async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>, repairReceiptCollection?: string) {
   const { tradeId, objectId, round, recipientId, result, sourceVersion, eventKey } = intent;
   if (!identifier(tradeId) || !identifier(objectId) || !identifier(recipientId) || !positive(round) || !positive(sourceVersion)
     || !identifier(eventKey) || intent.channel !== 'in-app' || stableKey('outbox', eventKey, recipientId, 'in-app') !== intent._id) return false;
+  if (proposalResult(result)) {
+    const { receiptId, proposalId, requestId, createdAtMs } = intent;
+    const isChange = result === 'change-proposed';
+    if (!repairReceiptCollection || typeof receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(receiptId)
+      || proposalId !== receiptId + (isChange ? '_change' : '_fee') || sourceVersion !== 1
+      || !identifier(requestId) || !positive(createdAtMs)
+      || eventKey !== stableKey('repair-proposal', proposalId, sourceVersion, result)) return false;
+    const receipt = await read(tx, repairReceiptCollection, receiptId, {
+      _id: true, operation: true, objectId: true, accountId: true, requestId: true, proposedAt: true, tradeVersion: true,
+      standalone: true, changeId: true, version: true, feeVersionId: true, changeVersion: true, feeId: true, feeVersion: true,
+    });
+    if (!receipt || receipt._id !== receiptId || receipt.objectId !== tradeId || receipt.requestId !== requestId
+      || receipt.proposedAt !== createdAtMs || !positive(receipt.tradeVersion)
+      || receipt.operation !== (isChange ? 'trade.proposeChange' : 'fee.propose')) return false;
+    const sourceId = isChange ? receipt.changeId : receipt.standalone === true ? receipt.feeVersionId : receipt.feeId;
+    const version = receipt.standalone === true ? receipt.version : isChange ? receipt.changeVersion : receipt.feeVersion;
+    if (sourceId !== proposalId || version !== sourceVersion || (receipt.standalone !== true && receipt.standalone !== undefined)) return false;
+    const trade = await read(tx, tradeCollection, tradeId, { _id: true, contactAccessVersion: true, objectId: true,
+      round: true, version: true, publisherAccountId: true, applicantAccountId: true });
+    if (!trade || trade._id !== tradeId || trade.contactAccessVersion !== 1 || trade.objectId !== objectId || trade.round !== round
+      || !positive(trade.version) || trade.version < receipt.tradeVersion || receipt.accountId === recipientId) return false;
+    return (trade.publisherAccountId === receipt.accountId && trade.applicantAccountId === recipientId)
+      || (trade.applicantAccountId === receipt.accountId && trade.publisherAccountId === recipientId);
+  }
   if (feeResult(result)) {
-    if (!feeReceiptCollection || typeof intent.receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(intent.receiptId)
+    if (!repairReceiptCollection || typeof intent.receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(intent.receiptId)
       || !identifier(intent.feeId) || !identifier(intent.requestId) || !positive(intent.createdAtMs)
       || eventKey !== stableKey('repair-fee', tradeId, intent.receiptId, result, recipientId)) return false;
-    const receipt = await read(tx, feeReceiptCollection, intent.receiptId,
+    const receipt = await read(tx, repairReceiptCollection, intent.receiptId,
       { _id: true, operation: true, tradeId: true, objectId: true, requestId: true, accountId: true, decidedAt: true, value: true });
     if (!receipt || receipt._id !== intent.receiptId || receipt.operation !== 'fee.decide' || receipt.tradeId !== tradeId
       || receipt.objectId !== intent.feeId || receipt.requestId !== intent.requestId || receipt.decidedAt !== intent.createdAtMs
@@ -170,13 +209,13 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
 }
 
 /** Internal consumer; the caller runs this in its own transaction over committed intents. */
-export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number, feeReceiptCollection?: string) {
+export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number, repairReceiptCollection?: string) {
   if (!identifier(id) || !Number.isSafeInteger(deliveredAtMs) || deliveredAtMs < 0) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const intent = await read(tx, outbox, id);
   if (!intent) return 'not-found';
   if ('eventType' in intent) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const { tradeId, objectId, round, recipientId, result, state } = intent;
-  if (intent._id !== id || !await validNotice(tx, intent, feeReceiptCollection)) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
+  if (intent._id !== id || !await validNotice(tx, intent, repairReceiptCollection)) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
   const messageId = stableKey('notice', id);
   if (state === 'delivered') {
     const message = await read(tx, notices, messageId);
@@ -197,7 +236,7 @@ export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: 
 }
 
 /** Verify the delivered event and recipient before exposing a selection notice. */
-export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: string, account: string, feeReceiptCollection?: string): Promise<InboxNotice | null> {
+export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: string, account: string, repairReceiptCollection?: string): Promise<InboxNotice | null> {
   if (!/^sel_notice_[a-f0-9]{64}$/.test(id)) return null;
   const n = await read(tx, notices, id);
   if (!n || n._id !== id || n.recipientId !== account || !identifier(n.intentId)
@@ -206,13 +245,13 @@ export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: 
   const i = await read(tx, outbox, n.intentId);
   if (!i || i._id !== n.intentId || 'eventType' in i || i.state !== 'delivered' || i.channel !== 'in-app'
     || i.recipientId !== account || i.objectId !== n.objectId || i.round !== n.round
-    || i.result !== n.result || !identifier(i.tradeId) || i.deliveredAtMs !== n.createdAtMs || !await validNotice(tx, i, feeReceiptCollection)
+    || i.result !== n.result || !identifier(i.tradeId) || i.deliveredAtMs !== n.createdAtMs || !await validNotice(tx, i, repairReceiptCollection)
     || n.tradeId !== (i.result === 'not-selected' ? undefined : i.tradeId)) return null;
   const version = n.version === undefined && n.readAtMs === null ? 1 : n.version;
   if (!((version === 1 && n.readAtMs === null)
     || (version === 2 && positive(n.readAtMs) && n.readAtMs >= n.createdAtMs))) return null;
-  const summaries = { ...lifecycleSummaries, ...feeSummaries, 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
-  if (!lifecycleResult(i.result) && !feeResult(i.result) && i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected') return null;
+  const summaries = { ...lifecycleSummaries, ...feeSummaries, ...proposalSummaries, 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
+  if (!lifecycleResult(i.result) && !feeResult(i.result) && !proposalResult(i.result) && i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected') return null;
   return { noticeId: id, version, template: i.result, summary: summaries[i.result],
     generatedAt: n.createdAtMs, ...(n.readAtMs === null ? {} : { readAt: n.readAtMs }) };
 }
