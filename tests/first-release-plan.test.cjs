@@ -511,3 +511,14 @@ test('FR00-84 records independent withdrawal and keeps linked closure and releas
   assert.match(detail, /费用撤回通知是本地沿用 N03 和 FR00-83 对方通知规则的选择/);
   assert.match(detail, /旧发起和撤回回执仍可恢复/);
 });
+
+test('FR00-85 records a test-only proposal pending confirmation', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-85[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /待用户确认.*仅测试夹具.*候选仍拒绝已绑定撤回.*正式映射、真实 PG 并发和真机路径待验/);
+  assert.match(section, /FR00-85\]\(fr00-85-repair-linked-withdrawal\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-85-repair-linked-withdrawal.md'), 'utf8');
+  assert.match(detail, /首项从绑定后的 2 升至 3，第二项从 1 升至 2/);
+  assert.match(detail, /缺少完整清单、所列授权缺行、范围或归属异常时整笔拒绝/);
+  assert.match(detail, /8 组通过[\s\S]*12 组通过[\s\S]*首项及绑定原始回执通过候选查回和重放/);
+});

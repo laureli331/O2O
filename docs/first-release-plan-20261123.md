@@ -666,6 +666,10 @@ Node20.19.3 实际执行以下命令，76 项通过，0 失败。该组测试同
 
 原发起人按提案 ID 和版本撤回纯履约文本或既有阶段普通费用。双方角色、两入口、撤回重提、原键查回、回滚及模拟并发通过合成回归。清空待定指针，保留原生效条款、费用、发起回执和通知。已绑定两项拒绝单边撤回，联动关闭状态待核定。正式映射、真实 PG 并发和真机路径待验。见 [FR00-84](fr00-84-repair-proposal-withdrawal.md)。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
 
+#### FR00-85 维修联动撤回映射提案
+
+两入口同笔撤回内容与费用、保留历史、撤销当次失效凭据授权及对方通知待用户确认。仅测试夹具验证 8 组撤回和 12 组交错提交，候选仍拒绝已绑定撤回。正式映射、真实 PG 并发和真机路径待验。见 [FR00-85](fr00-85-repair-linked-withdrawal.md)。OPPO B 挂起，A3-03 保持 HOLD，12/31 检查点不变。
+
 #### F04 私密附件的小程序传输候选
 
 - HTTP 云函数：官方 wx.cloud.callHTTPFunction 文档列出 HTTP 状态码、响应头和 ArrayBuffer，最低小程序基础库为 3.15.1。现有本机 QuickStart 的开发工具配置是 2.20.1，该值不代表正式 Taro 小程序或目标真机的运行版本。接入前须确认正式端最低兼容版本、当前请求的可信身份、HTTP 云函数访问私有存储的凭据方式，以及禁止缓存响应头和二进制字节的实际透传。微信支付集成示例的平台身份注入只能作为该集成证据。 [HTTP 云函数调用](https://docs.cloudbase.net/cloud-function/function-calls/) · [HTTP 云函数编写](https://docs.cloudbase.net/cloud-function/develop/how-to-writing-functions-code)

@@ -33,6 +33,9 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/request-application-command.ts';
     export * from './packages/shared/src/contracts/request-selection-command.ts';
     export * from './packages/shared/src/contracts/idempotency.ts';
+    export * from './packages/shared/src/contracts/repair-public-command.ts';
+    export * from './packages/shared/src/contracts/operation-result-query.ts';
+    export * from './packages/shared/src/application/resolve-account-identity.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -4486,6 +4489,12 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-80-repair-linked-content-fee.md'), 'utf8');
   for (const [label, count] of [['同意联动内容及费用', observed['approve-expire']], ['拒绝联动变更', observed.reject],
     ['费用决定原键查回', observed.lookup]]) assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+});
+
+test('FR00-85 linked withdrawal proposal is exercised only in the synthetic transaction fixture', async t => {
+  const { verifyLinkedWithdrawal } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  await verifyLinkedWithdrawal({ ...linkedProposalFixture(t), ...loaded.exports, invocation, owner, appId, environmentId,
+    tables, grants, outbox, fixtureHash, latch });
 });
 
 test('FR00-84 independent proposal withdrawal keeps the active agreement and both historical receipts', async t => {
