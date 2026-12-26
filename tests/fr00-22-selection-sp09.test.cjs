@@ -3607,7 +3607,6 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant,
     collections, output } = lifecycleFixture(t);
   const stages = 'synthetic_fee_stages', settlements = 'synthetic_fee_settlements', decisionFacts = 'synthetic_fee_decision_facts';
-  const evidence = 'synthetic_fee_proof_grants';
   const cursors = new Map();
   const { tradeId, termsId } = await journey('fee78', false);
   const stageId = 'stage78';
@@ -3624,7 +3623,6 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   f.seed(fees, blockedId, { ...plan, revision: 2, state: 'closed', version: 2, internalNote: 'internal-78' });
   f.seed(fees, pendingId, { ...plan, revision: 3, state: 'pending', incurrence: 'all-incurred' });
   f.seed(settlements, tradeId, { tradeId, termsId, state: '待确认' });
-  f.seed(evidence, 'applicant:pending78:proof-78', { active: true, tradeId });
   const cancelId = pending(tradeId, 'cancel');
   f.seed(changes, cancelId, { ...f.read(changes, cancelId), feeVersionId: pendingId, expectedFeeVersion: 1, keepIncurredFee: true });
   seedTrade(tradeId, { pendingFeeId: pendingId });
@@ -3651,10 +3649,6 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
     decodeCursor(account, stage, cursor) {
       const value = cursors.get(cursor);
       return value?.account === account && value.stage === stage ? value.before : null;
-    },
-    async mayReadProof(tx, actor, trade, id, proof) {
-      const grant = await readCloudBaseTransactionDocument(tx, evidence, [actor, id, proof].join(':'));
-      return grant?.active === true && grant.tradeId === trade;
     },
     async applyDecision(tx, input) {
       const { feeId, feeVersion, tradeId, tradeVersion, stageId } = input;
@@ -3684,7 +3678,8 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   const before = f.calls.length;
   const first = await send('fee', history);
   const historyCount = f.calls.length - before;
-  assert.deepEqual(first.value.items[0].items[1].proofIds, ['proof-78']);
+  assert.equal(first.value.items[0].items[1].name, '材料');
+  assert.equal(first.value.items[0].items[1].proofIds, undefined);
   assert.equal((await send('fee', history, invocation)).value.items[0].items[1].proofIds, undefined);
   assert.equal((await send('fee', history, { ...invocation, openId: 'visitor' })).error.code, 'STAGE_NOT_VISIBLE');
   const page = { ...history, payload: { cursor: first.value.nextCursor } };
@@ -3694,7 +3689,6 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   const past = await send('fee', page);
   assert.equal(past.value.items[0].state, '因交易取消关闭');
   assert.doesNotMatch(JSON.stringify(past), /proof-78|denied-proof|internal-78|approverId/);
-  f.seed(evidence, 'applicant:pending78:proof-78', { active: false, tradeId });
   assert.equal((await send('fee', history)).value.items[0].items[1].proofIds, undefined);
   for (const [target, version] of [[blockedId, 1], [blockedId, 2], [olderId, 1]]) {
     assert.equal((await send('fee', { ...decision, objectId: target, expectedVersion: version })).error.code, 'FEE_VERSION_STALE');
@@ -3821,7 +3815,7 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   const foreignRead = { ...inbox, objectId: ownNoticeId, operation: 'read', operationKey: 'foreign-79', expectedVersion: 1 };
   assert.equal((await send('notification', foreignRead)).status, 'rejected');
   assert.deepEqual((await send('notification', inbox, { ...invocation, openId: 'visitor' })).value.items, []);
-  assert.equal(f.calls.slice(deliveryOffset).some(c => [fees, evidence, settlements].includes(c.name)), false);
+  assert.equal(f.calls.slice(deliveryOffset).some(c => [fees, settlements].includes(c.name)), false);
   assert.doesNotMatch(JSON.stringify([own, other, f.all(notices), intents]), /proof-78|internal-proof|金额待核对|proofIds|expenseFen|serviceFen/);
   assert.equal(f.all(notices).length, 6);
   const cancelledResult = await send('operation', { protocolVersion: 1, objectId: cancelId, requestId: 'cancel-79-lookup',
@@ -3833,7 +3827,7 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   assert.equal(f.all(outbox).filter(row => ['fee-approved', 'fee-rejected'].includes(row.result)).length, 4);
   assert.deepEqual({ deliveryCount, replayCount, listCount }, { deliveryCount: 7, replayCount: 6, listCount: 15 });
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-78-repair-fee.md'), 'utf8');
-  assert.deepEqual({ historyCount, lookupCount }, { historyCount: 10, lookupCount: 7 });
+  assert.deepEqual({ historyCount, lookupCount }, { historyCount: 8, lookupCount: 7 });
   for (const [label, count] of [['费用历史，单条方案', historyCount], ['费用决定原键查回', lookupCount]]) {
     assert.ok(doc.includes(`| ${label} | ${count} |`), label);
   }
@@ -3937,17 +3931,6 @@ function linkedProposalFixture(t, proofScope) {
     },
     encodeCursor: () => 'unused',
     decodeCursor: () => null,
-    async mayReadProof(tx, actor, tradeId, feeId, proofId) {
-      if (!proofScope) return false;
-      const scope = await readCloudBaseTransactionDocument(tx, proofScope, feeId);
-      if (!scope?.complete || scope.tradeId !== tradeId) return false;
-      for (const id of scope.grantIds) {
-        const grant = await readCloudBaseTransactionDocument(tx, grants, id);
-        if (grant?.state === '生效' && grant.viewerId === actor && grant.tradeId === tradeId && grant.feeVersionId === feeId
-          && grant.scope === '当次凭据' && grant.proofId === proofId) return true;
-      }
-      return false;
-    },
     async applyDecision(tx, input) {
       const { linkedContent: link, tradeId, stageId, feeId, feeVersion, tradeVersion } = input;
       assert.ok(link);
@@ -3969,7 +3952,14 @@ function linkedProposalFixture(t, proofScope) {
         ? { termsId, state: '待定', serviceFen: 100 } : { state: '待定' })).updated;
     },
   };
-  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 }, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
+  const files = 'synthetic_fr87_files';
+  const proofFiles = {
+    readFile: (tx, id) => readCloudBaseTransactionDocument(tx, files, id),
+    openReadStream: async () => null,
+  };
+  const bind = (ports = {}) => bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 },
+    { ...runtime, publicRepair: { ...runtime.publicRepair, fee, ...ports } });
+  const gateway = bind(proofScope ? { proofFiles } : {});
   const send = (module, request, caller = applicant) => gateway.cloud({ module, request }, caller);
   const lookup = (module, objectId, operation, originalOperationKey, caller = applicant) => send('operation',
     { protocolVersion: 1, requestId: 'lookup80', objectId, operation: 'getResult',
@@ -3981,7 +3971,8 @@ function linkedProposalFixture(t, proofScope) {
   const deliver = id => worker(id, dispatch(id));
   const visitor = { ...invocation, openId: 'visitor' };
   const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
-  return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list };
+  return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list,
+    bind, files, proofFiles };
 }
 
 test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
@@ -4529,6 +4520,11 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
 test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped grants and delivers one notice', async t => {
   const { verifyLinkedWithdrawal, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
+});
+
+test('FR00-87 candidate issues and rechecks scoped proof tickets across linked withdrawals', async t => {
+  const { verifyProofAccess, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  await verifyProofAccess({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, bindingId });
 });
 
 test('FR00-84 independent proposal withdrawal keeps the active agreement and both historical receipts', async t => {

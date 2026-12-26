@@ -278,7 +278,7 @@ async function linkedRecovery<T>(p: Ports<T>, tx: T, prior: Row, trade: Row, act
     && change.withdrawnAt === prior.withdrawnAt && fee.withdrawnAt === prior.withdrawnAt;
 }
 
-async function proofGrants<T>(ports: LinkedWithdrawalPorts<T>, tx: T, trade: Row, feeId: string, actor: string, reviewer: string) {
+export async function proofGrants<T>(ports: LinkedWithdrawalPorts<T>, tx: T, trade: Row, feeId: string, actor: string, reviewer: string) {
   const proof = await ports.readProofScope(tx, feeId);
   if (!row(proof) || proof.complete !== true || proof.tradeId !== trade._id || proof.round !== trade.round
     || proof.feeVersionId !== feeId || !Array.isArray(proof.grantIds) || !proof.grantIds.every(id)

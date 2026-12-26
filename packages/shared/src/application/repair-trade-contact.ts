@@ -91,6 +91,38 @@ export async function permittedFields<T>(ports: ContactReadPorts<T>, tx: T, trad
   return objection.neededFields;
 }
 
+/** Resolve the selected repair, its immutable source and both parties from server records. */
+export async function selectedRepairTrade<T>(ports: ContactReadPorts<T>, tx: T, tradeId: string, viewer: string) {
+  const trade = await ports.readTrade(tx, tradeId);
+  if (!record(trade) || trade._id !== tradeId || !id(trade.objectId) || !positive(trade.round) || !id(trade.publisherAccountId)
+    || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId
+    || (viewer !== trade.publisherAccountId && viewer !== trade.applicantAccountId)) return null;
+  const publisher = trade.publisherAccountId;
+  const applicant = trade.applicantAccountId;
+  const demand = await ports.readDemand(tx, trade.objectId);
+  if (!record(demand) || demand._id !== trade.objectId || demand.ownerAccountId !== publisher || demand.round !== trade.round) return null;
+  if (demand.kind === 'errand' && trade.contactAccessVersion === undefined && trade.roundId === undefined
+    && trade.demandRevisionId === undefined && demand.status === 'selected') return undefined;
+  if (demand.kind !== 'repair' || demand.status !== 'selected' || trade.contactAccessVersion !== 1 || trade.state !== 'active' || trade.endedAt != null
+    || !id(trade.termsId) || !id(trade.policyId) || !id(trade.roundId) || !id(trade.demandRevisionId) || !id(trade.applicationId)
+    || !id(trade.applicationRevisionId) || !positive(trade.applicationVersion) || !positive(trade.version)
+    || demand.activeRevisionId !== trade.demandRevisionId || demand.currentRoundId !== trade.roundId) return null;
+  const terms = await ports.readTerms(tx, trade.termsId);
+  if (!record(terms) || terms._id !== trade.termsId || terms.tradeId !== tradeId || terms.demandId !== trade.objectId
+    || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt
+    || terms.policyId !== trade.policyId || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
+    || terms.address !== undefined || terms.serviceAddress !== undefined
+    || !await hasVerifiedRepairTermsRevision(tx, trade, terms, ports.readTerms)) return null;
+  const round = await ports.readRound(tx, trade.roundId);
+  if (!record(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId
+    || round.roundNo !== trade.round || round.state !== 'selected' || round.selectedApplicationId !== trade.applicationId) return null;
+  const selected = await ports.readApplication(tx, trade.applicationId);
+  if (!record(selected) || selected._id !== trade.applicationId || selected.objectId !== trade.objectId || selected.roundId !== trade.roundId
+    || selected.acceptedDemandRevisionId !== trade.demandRevisionId || selected.applicantAccountId !== applicant
+    || selected.status !== 'selected' || selected.activeRevisionId !== trade.applicationRevisionId || selected.version !== trade.applicationVersion) return null;
+  return { trade, demand, terms, publisher, applicant, demandRevisionId: trade.demandRevisionId };
+}
+
 /** Read only the active trade and its currently authorized projection. Never read an old result or replay plaintext. */
 export function readRepairTradeContact<T>(ports: ContactReadPorts<T>, q: ContactQuery): Promise<CommandResult<unknown> | undefined> {
   const denied = { status: 'rejected', requestId: q.requestId,
@@ -98,21 +130,11 @@ export function readRepairTradeContact<T>(ports: ContactReadPorts<T>, q: Contact
   return ports.runAtomic(async tx => {
     const viewer = await ports.resolveAccount(tx);
     if (!viewer) return denied;
-    const trade = await ports.readTrade(tx, q.tradeId);
-    if (!record(trade) || trade._id !== q.tradeId || !id(trade.objectId) || !positive(trade.round) || !id(trade.publisherAccountId)
-      || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId
-      || (viewer !== trade.publisherAccountId && viewer !== trade.applicantAccountId)) return denied;
-    const publisher = trade.publisherAccountId;
-    const applicant = trade.applicantAccountId;
-    const demand = await ports.readDemand(tx, trade.objectId);
-    if (!record(demand) || demand._id !== trade.objectId || demand.ownerAccountId !== publisher || demand.round !== trade.round) return denied;
-    if (demand.kind === 'errand' && trade.contactAccessVersion === undefined && trade.roundId === undefined
-      && trade.demandRevisionId === undefined && demand.status === 'selected') return undefined;
-    if (demand.kind !== 'repair' || demand.status !== 'selected' || trade.contactAccessVersion !== 1 || trade.state !== 'active' || trade.endedAt != null
-      || !id(trade.termsId) || !id(trade.policyId) || !id(trade.roundId) || !id(trade.demandRevisionId) || !id(trade.applicationId)
-      || !id(trade.applicationRevisionId) || !positive(trade.applicationVersion) || !positive(trade.version)
-      || demand.activeRevisionId !== trade.demandRevisionId || demand.currentRoundId !== trade.roundId
-      || (q.scope === 'fulfillment-address' && viewer !== applicant)) return denied;
+    const current = await selectedRepairTrade(ports, tx, q.tradeId, viewer);
+    if (current === undefined) return undefined;
+    if (!current) return denied;
+    const { trade, demand, publisher, applicant, terms } = current;
+    if (q.scope === 'fulfillment-address' && viewer !== applicant) return denied;
     const subject = viewer === publisher ? applicant : publisher;
     const now = ports.nowMilliseconds();
     const grant = await ports.readGrant(tx, q.tradeId, viewer, q.scope);
@@ -121,26 +143,14 @@ export function readRepairTradeContact<T>(ports: ContactReadPorts<T>, q: Contact
       || grant.state !== 'active' || grant.revokedAt != null || grant.grantedAtMs !== trade.confirmedAt
       || !positive(grant.sourceVersion) || grant.sourceVersion !== demand.version
       || !positive(grant.contactVersion) || (grant.expiresAt != null && (!positive(grant.expiresAt) || now >= grant.expiresAt))) return denied;
-    const terms = await ports.readTerms(tx, trade.termsId);
-    if (!record(terms) || terms._id !== trade.termsId || terms.tradeId !== q.tradeId || terms.demandId !== trade.objectId
-      || terms.demandRevisionId !== trade.demandRevisionId || terms.dueAt !== trade.dueAt
-      || terms.policyId !== trade.policyId || (terms.initialSourceId !== undefined && terms.initialSourceId !== trade.demandRevisionId)
-      || terms.address !== undefined || terms.serviceAddress !== undefined
-      || !await hasVerifiedRepairTermsRevision(tx, trade, terms, ports.readTerms)
-      || (q.scope === 'fulfillment-address' && (terms.initialSourceId !== trade.demandRevisionId || grant.initialSourceId !== terms.initialSourceId))) return denied;
-    const round = await ports.readRound(tx, trade.roundId);
-    if (!record(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId
-      || round.roundNo !== trade.round || round.state !== 'selected' || round.selectedApplicationId !== trade.applicationId) return denied;
-    const selected = await ports.readApplication(tx, trade.applicationId);
-    if (!record(selected) || selected._id !== trade.applicationId || selected.objectId !== trade.objectId || selected.roundId !== trade.roundId
-      || selected.acceptedDemandRevisionId !== trade.demandRevisionId || selected.applicantAccountId !== applicant
-      || selected.status !== 'selected' || selected.activeRevisionId !== trade.applicationRevisionId || selected.version !== trade.applicationVersion) return denied;
+    if (q.scope === 'fulfillment-address' && (terms.initialSourceId !== trade.demandRevisionId
+      || grant.initialSourceId !== terms.initialSourceId)) return denied;
     const fields = await permittedFields(ports, tx, trade, viewer, now);
     if (!fields || !contactVersion(await ports.readContactVersion(tx, viewer), viewer)
       || contactVersion(await ports.readContactVersion(tx, subject), subject) !== grant.contactVersion) return denied;
     if (q.scope === 'fulfillment-address') {
       if (!fields.includes('serviceAddress')) return denied;
-      const snapshot = privateSnapshot(await ports.readDemandPrivate(tx, trade.demandRevisionId), trade.demandRevisionId, publisher);
+      const snapshot = privateSnapshot(await ports.readDemandPrivate(tx, current.demandRevisionId), current.demandRevisionId, publisher);
       return snapshot?.address ? { status: 'succeeded', requestId: q.requestId, value: { serviceAddress: snapshot.address } } : denied;
     }
     const requested = { phone: fields.includes('phone'), wechatHandle: fields.includes('wechatHandle') };

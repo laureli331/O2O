@@ -27,7 +27,6 @@ export interface RepairFeePorts<T> {
   /** Opaque cursors must be authenticated or stored with both the account and stage scope. */
   readonly encodeCursor: (accountId: string, stageId: string, beforeRevision: number) => string;
   readonly decodeCursor: (accountId: string, stageId: string, cursor: string) => unknown;
-  readonly mayReadProof: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string) => Promise<boolean>;
   readonly readDecisionFacts: (tx: T, tradeId: string, feeId: string) => Promise<unknown>;
   /** Applies the exact decision in this transaction, including the linked change and appended terms when present. */
   readonly applyDecision: (tx: T, input: { tradeId: string; tradeVersion: number; stageId: string; feeId: string;
@@ -36,6 +35,7 @@ export interface RepairFeePorts<T> {
   readonly readSettlement: (tx: T, tradeId: string) => Promise<unknown>;
 }
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
+  readonly mayReadProof?: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string, version: number, revision: number) => Promise<boolean>;
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
@@ -150,9 +150,11 @@ export function createRepairFeeService<T>(p: Ports<T>) {
           throw new Error('FEE_HISTORY_UNCONFIRMED');
         }
         const proofIds = [];
-        if (line.kind === '实际支出' && Array.isArray(line.proofIds) && line.proofIds.length <= 3 && line.proofIds.every(id)) {
+        if (p.mayReadProof && current.trade.state === 'active' && current.trade.endedAt == null
+          && (fee.state === 'pending' || fee.state === 'effective') && line.kind === '实际支出'
+          && Array.isArray(line.proofIds) && line.proofIds.length <= 3 && line.proofIds.every(id)) {
           for (const proof of new Set(line.proofIds)) {
-            if (await p.mayReadProof(tx, account, current.tradeId, fee._id, proof) === true) proofIds.push(proof);
+            if (await p.mayReadProof(tx, account, current.tradeId, fee._id, proof, fee.version, fee.revision) === true) proofIds.push(proof);
           }
         }
         lines.push({ lineNo: line.lineNo, name: line.name, kind: line.kind, amountFen: line.amountFen,

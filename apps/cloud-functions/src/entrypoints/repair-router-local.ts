@@ -9,9 +9,11 @@ interface RepairHandlers {
   readonly write: Handler; readonly writeQuery: Handler; readonly select: Handler; readonly selectionQuery: Handler;
   readonly withdrawalResult: Handler;
   readonly publicRepair?: { readonly submit: Handler; readonly query: Handler; readonly contact: Handler;
-    readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler };
+    readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler;
+    readonly file: Handler };
 }
 const publicRoutes: Readonly<Record<string, { readonly module: string; readonly operation: string }>> = Object.freeze({
+  '/api/v1/file/getAccess': { module: 'file', operation: 'getAccess' },
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
   '/api/v1/trade/selectApplicant': { module: 'trade', operation: 'selectApplicant' },
@@ -28,6 +30,7 @@ const localRoutes: Readonly<Record<string, string>> = Object.freeze({
 /** Local candidate routes expose the existing internal commands, never the internal notification consumer. */
 export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
+    if (path === '/api/v1/file/getAccess') return true;
     if (path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/account/bindPhone'
       || path === '/api/v1/job/expireTrade') return true;
     if (handlers.publicRepair?.fee && feeOperation(path)) return true;
@@ -43,6 +46,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       const module = own(event, 'module');
       if (module === 'repairCandidate' || module === 'repairCandidateQuery') return true;
       const request = own(event, 'request');
+      if (module === 'file' && record(request) && own(request, 'operation') === 'getAccess') return true;
       return (module === 'application' && record(request) && own(request, 'operation') === 'withdraw')
         || lifecycleRoute(module, request) || (module === 'operation' && lifecycleQuery(request))
         || (!!handlers.publicRepair?.fee && feeRoute(module, request)) || (!!handlers.publicRepair?.feeQuery && module === 'operation' && feeQuery(request))
@@ -100,13 +104,15 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
           return httpResult({ status: 'rejected', requestId, error: { category: 'invalid-input', code: 'INVALID_OBJECT', requestId } });
         }
         if (publicRoute?.module === 'demand' && otherForm(input)) return undefined;
-        const handler = publicRoute?.operation === 'getContact' ? handlers.publicRepair.contact
+        const handler = publicRoute?.module === 'file' ? handlers.publicRepair.file
+          : publicRoute?.operation === 'getContact' ? handlers.publicRepair.contact
           : publicRoute && lifecycleRoute(publicRoute.module, input) ? handlers.publicRepair.lifecycle
           : !publicRoute && lifecycleQuery(input) ? handlers.publicRepair.lifecycleQuery
           : publicRoute ? handlers.publicRepair.submit : handlers.publicRepair.query;
         const result = await handler(input, context);
         if (result === undefined) return undefined;
-        return result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
+        const response = result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
+        return publicRoute?.module === 'file' ? { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } } : response;
       }
       const mode = path === '/api/v1/application/withdraw' ? 'withdraw' : path === '/api/v1/operation/getResult' ? 'withdrawResult' : localRoutes[path];
       const result = mode ? await dispatch(mode, input, context) : null;
@@ -117,6 +123,10 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       try {
         if (!record(event) || Object.keys(event).some(k => k !== 'module' && k !== 'request')) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
         const module = own(event, 'module'); const request = own(event, 'request');
+        if (module === 'file' && record(request) && own(request, 'operation') === 'getAccess') {
+          if (!handlers.publicRepair) return { transportError: 'ACCESS_DENIED' };
+          return await handlers.publicRepair.file(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
+        }
         if (module === 'job' && record(request) && own(request, 'operation') === 'expireTrade') return { transportError: 'ACCESS_DENIED' };
         const feeHandler = feeRoute(module, request) ? handlers.publicRepair?.fee
           : module === 'operation' && feeQuery(request) ? handlers.publicRepair?.feeQuery : undefined;

@@ -47,6 +47,18 @@ function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.
 function version(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 function only(v: Record<string, unknown>, fields: readonly string[]) { return Object.keys(v).every(k => fields.includes(k)); }
 
+export function parseRepairFileAccessQuery(input: unknown) {
+  try {
+    const q = copyData(input);
+    if (!record(q) || !only(q, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'])
+      || q.protocolVersion !== 1 || !id(q.requestId) || !id(q.objectId) || q.operation !== 'getAccess'
+      || !record(q.payload) || !only(q.payload, ['target', 'purpose']) || q.payload.purpose !== '交易凭据') return null;
+    const target = q.payload.target;
+    if (!record(target) || !only(target, ['type', 'id']) || target.type !== 'feeVersions' || !id(target.id)) return null;
+    return { requestId: q.requestId, fileId: q.objectId, feeId: target.id };
+  } catch { return null; }
+}
+
 export function parseRepairContactQuery(input: unknown) {
   try {
     const q = copyData(input);

@@ -59,7 +59,8 @@ function seedProof(ctx, state, withGrants) {
   const proofId = 'proof-' + fee._id;
   const add = (suffix, patch, inScope = false) => {
     const id = fee._id + '-' + suffix;
-    f.seed(grants, id, { ...base, proofId, ...patch });
+    const grant = { ...base, proofId, grantedAt: ctx.now(), ...patch };
+    f.seed(grants, id, { ...grant, contactVersion: f.read(ctx.contactVersions, grant.subjectId).contactVersion });
     if (inScope) grantIds.push(id);
   };
   if (withGrants) {
@@ -75,6 +76,9 @@ function seedProof(ctx, state, withGrants) {
   add('contact', { scope: '交易联系' });
   f.seed(ctx.stages, fee.stageId, { ...f.read(ctx.stages, fee.stageId), historyIds: [fee._id] });
   f.seed(ctx.fees, fee._id, { ...fee, revision: 2, items: [{ ...fee.items[0], proofIds: [proofId] }] });
+  f.seed(ctx.files, proofId, { tradeId: bound._id, round: bound.round, feeVersionId: fee._id, ownerId: actor,
+    version: 1, purpose: '交易凭据', visibility: '按对象授权', state: '可用', safetyState: '通过',
+    mime: 'image/png', sizeBytes: 3, storageRef: 'private-' + proofId });
   state.fee = f.read(ctx.fees, fee._id);
   f.seed(proofScope, fee._id, { complete: true, tradeId: bound._id, round: bound.round, feeVersionId: fee._id, grantIds });
 }
@@ -287,4 +291,231 @@ async function verifyLinkedWithdrawal(ctx) {
   }
 }
 
-module.exports = { verifyLinkedWithdrawal, proofScope };
+async function verifyProofAccess(ctx) {
+  const { Readable } = require('node:stream');
+  const { f, files, proofFiles, bind, send, invocation, owner, applicant, visitor, trades, fees, stages, changes,
+    grants, contactVersions, decisionFacts, tables, bindingId, now, collections } = ctx;
+  const bytes = Buffer.from([1, 2, 3]);
+  const reads = [];
+  let stream = () => Readable.from([bytes]);
+  const ports = { ...proofFiles, openReadStream: async ref => { reads.push(ref); return stream(); } };
+  const gateway = bind({ proofFiles: ports });
+  const query = (fileId, feeId) => ({ protocolVersion: 1, requestId: 'access-87', operation: 'getAccess',
+    objectId: fileId, payload: { target: { type: 'feeVersions', id: feeId }, purpose: '交易凭据' } });
+  const issue = (request, caller, host = gateway) => host.cloud({ module: 'file', request }, caller);
+  const read = (ticket, caller, host = gateway) => host.readRepairProof(ticket, caller);
+  const history = async (state, caller, host = gateway, version = state.fee._id) => {
+    const request = { protocolVersion: 1, requestId: 'history-87', objectId: state.fee.stageId, operation: 'history', payload: {} };
+    const result = await host.cloud({ module: 'fee', request }, caller);
+    assert.equal(result.status, 'succeeded');
+    return result.value.items.find(item => item.feeVersionId === version).items[0].proofIds;
+  };
+  const deny = async (request, caller, host = gateway) => {
+    const result = await issue(request, caller, host);
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.error.code, 'FILE_ACCESS_DENIED');
+    assert.equal(result.value, undefined);
+  };
+  const ticket = async (request, caller) => {
+    const result = await issue(request, caller);
+    assert.equal(result.status, 'succeeded');
+    assert.deepEqual(Object.keys(result.value).sort(), ['accessTicket', 'expiresAt']);
+    assert.doesNotMatch(JSON.stringify(result), /private-|storageRef|https?:|cloud:/);
+    return { accessTicket: result.value.accessTicket, fileId: request.objectId, feeVersionId: request.payload.target.id };
+  };
+  const started = now();
+  let prior;
+  for (const first of ['trade', 'fee']) {
+    for (const entry of ['trade', 'fee']) {
+      for (const author of [invocation, applicant]) {
+        const state = await prepare(ctx, '87-' + first + entry + author.openId, first, author);
+        const { fee, bound, reviewer, requests, change, activeVersionId } = state;
+        const fileId = 'proof-' + fee._id;
+        const request = query(fileId, fee._id);
+        seedProof(ctx, state, false);
+        for (const actor of [author, reviewer]) {
+          await deny(request, actor);
+          assert.equal(await history(state, actor), undefined);
+        }
+        seedProof(ctx, state, true);
+        const activeFile = 'proof-' + activeVersionId;
+        const activeRequest = query(activeFile, activeVersionId);
+        const activeGrant = f.read(grants, fee._id + '-active');
+        const activePlan = f.read(fees, activeVersionId);
+        f.seed(stages, fee.stageId, { ...f.read(stages, fee.stageId), historyIds: [fee._id, activeVersionId] });
+        f.seed(fees, activeVersionId, { ...activePlan, authorId: state.actor, approverId: state.recipient, revision: 1,
+          name: '已生效费用', willingToAdvance: false,
+          items: [{ ...state.fee.items[0], proofIds: [activeFile] },
+            { lineNo: 2, kind: '服务费', name: '工时', amountFen: 50 }], expenseFen: 100 });
+        f.seed(files, activeFile, { ...f.read(files, fileId), _id: activeFile, feeVersionId: activeVersionId,
+          storageRef: 'private-' + activeFile });
+        f.seed(grants, activeGrant._id, { ...activeGrant, proofId: activeFile });
+        f.seed(proofScope, activeVersionId, { complete: true, tradeId: bound._id, round: bound.round,
+          feeVersionId: activeVersionId, grantIds: [activeGrant._id] });
+        const activeTicket = await ticket(activeRequest, reviewer);
+        assert.deepEqual(await read(activeTicket, reviewer), bytes);
+        assert.deepEqual(await history(state, reviewer, gateway, activeVersionId), [activeFile]);
+        await deny(activeRequest, author);
+        await deny(query(fileId, activeVersionId), reviewer);
+        assert.equal(await read({ ...activeTicket, fileId, feeVersionId: fee._id }, reviewer), null);
+        const issuance = f.calls.length;
+        const issued = [];
+        for (const caller of [author, reviewer]) {
+          const link = await ticket(request, caller);
+          issued.push(link);
+          assert.deepEqual(await history(state, caller), [fileId]);
+          assert.deepEqual(await read(link, caller), bytes);
+          assert.equal(reads.at(-1), 'private-' + fileId);
+          assert.equal(await read(link, caller === author ? reviewer : author), null);
+          assert.equal(await read(link, visitor), null);
+          assert.equal(await read({ ...link, feeVersionId: activeVersionId }, caller), null);
+          if (prior) {
+            await deny(query(prior.fileId, fee._id), caller);
+            await deny(query(fileId, prior.feeVersionId), caller);
+            assert.equal(await read({ ...link, fileId: prior.fileId }, caller), null);
+            assert.equal(await read({ ...prior, fileId, feeVersionId: fee._id }, caller), null);
+          }
+        }
+        prior = activeTicket;
+        await deny(request, visitor);
+        assert.equal(f.calls.slice(issuance).some(call => /insertDocument|modifyDocument/.test(call.action)), false);
+        const others = f.all(grants).filter(g => g._id.startsWith(fee._id) && !f.read(proofScope, fee._id).grantIds.includes(g._id));
+        const withdraw = () => send(entry, requests[entry], author);
+        if (first === 'trade' && entry === 'trade' && author === invocation) {
+          const link = issued[0];
+          const noFiles = bind();
+          await deny(request, author, noFiles);
+          assert.equal(await history(state, author, noFiles), undefined);
+          assert.equal(await read(link, author, noFiles), null);
+          assert.throws(() => bind({ proofFiles: ports, fee: undefined }), /REPAIR_PROOF_INVALID_CONFIGURATION/);
+          assert.equal(await read(link, author, bind({ proofFiles: ports })), null);
+          assert.throws(() => bind({ proofFiles: { readFile: ports.readFile } }), /REPAIR_PROOF_INVALID_CONFIGURATION/);
+          const response = await gateway.http('POST', '/api/v1/file/getAccess', JSON.stringify(request), author);
+          assert.equal(response.statusCode, 200);
+          assert.equal(response.headers['Cache-Control'], 'no-store');
+          assert.equal(JSON.parse(response.body).value.expiresAt, started + 60000);
+          assert.doesNotMatch(response.body, /private-|storageRef|https?:|cloud:/);
+          for (const patch of [{ expectedVersion: 1 }, { operationKey: 'key' }, { accountId: owner },
+            { payload: { ...request.payload, purpose: '公开图' } },
+            { payload: { ...request.payload, target: { type: 'trades', id: bound._id } } },
+            { payload: { ...request.payload, storageRef: 'private' } }]) await deny({ ...request, ...patch }, author);
+          const before = reads.length;
+          for (const caller of [{ ...author, environmentId: 'wrong' }, { ...author, appId: 'wrong' }, { ...author, source: 'admin' }]) {
+            assert.equal((await issue(request, caller)).error.category, 'unauthenticated');
+            assert.equal(await read(link, caller), null);
+          }
+          for (const accessTicket of ['https://invalid.example/old', 'cloud://old', link.accessTicket.replace(/.$/, 'z'),
+            link.accessTicket.replace(String(started + 60000), String(started + 59999))]) {
+            assert.equal(await read({ ...link, accessTicket }, author), null);
+          }
+          assert.equal(reads.length, before);
+          const grantId = fee._id + '-reverse';
+          const grant = f.read(grants, grantId);
+          const remove = (table, key, patch) => f.setReadOverride((n, id, row) => n === table && id === key
+            ? patch ? { ...row, ...patch } : false : row);
+          for (const [table, key, patch] of [
+            [files, fileId, null], [files, fileId, { ownerId: 'other' }], [files, fileId, { purpose: '公开图' }],
+            [files, fileId, { state: '已撤销' }], [files, fileId, { safetyState: '未知' }],
+            [files, fileId, { visibility: '已核准公开' }], [files, fileId, { mime: 'image/webp' }],
+            [files, fileId, { sizeBytes: 5 * 1024 * 1024 + 1 }], [files, fileId, { tradeId: 'other' }],
+            [files, fileId, { feeVersionId: activeVersionId }], [files, fileId, { round: bound.round + 1 }],
+            [proofScope, fee._id, null], [proofScope, fee._id, { complete: false }],
+            [grants, grantId, null], [grants, grantId, { subjectId: 'other' }], [grants, grantId, { contactVersion: 99 }],
+            [grants, grantId, { proofId: 'other' }], [grants, grantId, { grantedAt: started + 1 }],
+            [grants, grantId, { state: '撤销' }], [grants, grantId, { scope: '交易联系' }],
+            [fees, fee._id, { items: [{ ...state.fee.items[0], kind: '服务费' }] }],
+            [fees, fee._id, { items: [{ ...state.fee.items[0], proofIds: [] }] }],
+            [fees, fee._id, { state: 'withdrawn' }], [fees, fee._id, { approverId: 'other' }],
+            [changes, change._id, { expectedFeeVersion: 99 }], [decisionFacts, fee._id, { complete: false }],
+            [stages, fee.stageId, { tradeId: 'other' }], [trades, bound._id, { state: 'ended' }],
+            [trades, bound._id, { state: 'cancelled' }], [trades, bound._id, { pendingFeeId: null }],
+            [contactVersions, owner, { active: false }], [tables.bindings, bindingId(author.openId), { active: false }],
+          ]) {
+            remove(table, key, patch);
+            await deny(request, author);
+            assert.equal(await read(link, author), null);
+            if (table !== tables.bindings && table !== stages) assert.equal(await history(state, author), undefined);
+            f.setReadOverride(undefined);
+          }
+          const active = f.read(fees, activeVersionId);
+          f.seed(fees, activeVersionId, { ...active, items: [{ ...active.items[0], proofIds: [fileId] }, active.items[1]] });
+          remove(grants, activeGrant._id, { proofId: fileId });
+          await deny(query(fileId, activeVersionId), reviewer);
+          f.seed(fees, activeVersionId, active);
+          f.setReadOverride(undefined);
+          assert.equal(reads.length, before);
+          remove(grants, grantId, { state: '撤销' });
+          assert.deepEqual(await history(state, reviewer), [fileId]);
+          assert.deepEqual(await read(issued[1], reviewer), bytes);
+          f.setReadOverride(undefined);
+          f.seed(grants, grantId, { ...grant, version: 2 });
+          assert.equal(await read(link, author), null);
+          const fresh = await ticket(request, author);
+          assert.deepEqual(await read(fresh, author), bytes);
+          remove(files, fileId, { version: 2, storageRef: 'replacement-private' });
+          assert.equal(await read(fresh, author), null);
+          f.setReadOverride(undefined);
+          stream = async () => {
+            remove(tables.bindings, bindingId(author.openId), { active: false });
+            return Readable.from([bytes]);
+          };
+          assert.equal(await read(fresh, author), null);
+          f.setReadOverride(undefined);
+          stream = () => Readable.from([bytes]);
+          for (const [table, key] of [[fees, fee._id], [files, fileId], [grants, grantId]]) {
+            remove(table, key, { expiresAt: started + 5 });
+            const short = await ticket(request, author);
+            assert.equal(Number(short.accessTicket.split('.')[1]), started + 5);
+            f.setClock(started + 4);
+            assert.deepEqual(await read(short, author), bytes);
+            f.setClock(started + 5);
+            assert.equal(await read(short, author), null);
+            await deny(request, author);
+            assert.equal(await history(state, author), undefined);
+            f.setClock(started);
+            f.setReadOverride(undefined);
+          }
+          f.setClock(started + 59999);
+          assert.deepEqual(await read(fresh, author), bytes);
+          f.setClock(started + 60000);
+          assert.equal(await read(fresh, author), null);
+          f.setClock(bound.dueAt);
+          const final = await ticket(request, author);
+          assert.deepEqual(await read(final, author), bytes);
+          f.setClock(bound.dueAt + 1);
+          assert.equal(await read(final, author), null);
+          await deny(request, author);
+          f.setClock(started);
+          for (const bad of [null, Buffer.from([1]), Buffer.from([1, 2, 3, 4])]) {
+            stream = () => bad && Readable.from([bad]);
+            assert.equal(await read(fresh, author), null);
+          }
+          stream = async () => {
+            assert.equal((await withdraw()).status, 'succeeded');
+            return Readable.from([bytes]);
+          };
+          assert.equal(await read(fresh, author), null);
+          stream = () => Readable.from([bytes]);
+        } else {
+          assert.equal((await withdraw()).status, 'succeeded');
+        }
+        const after = reads.length;
+        for (const [index, caller] of [author, reviewer].entries()) {
+          await deny(request, caller);
+          assert.equal(await read(issued[index], caller), null);
+          assert.equal(await history(state, caller), undefined);
+        }
+        assert.equal(reads.length, after);
+        assert.deepEqual(others.map(g => f.read(grants, g._id)), others);
+        assert.deepEqual(await read(activeTicket, reviewer), bytes);
+        assert.deepEqual(await read(await ticket(activeRequest, reviewer), reviewer), bytes);
+        assert.deepEqual(await history(state, reviewer, gateway, activeVersionId), [activeFile]);
+        assert.equal(reads.at(-1), 'private-' + activeFile);
+        await deny(activeRequest, author);
+        assert.doesNotMatch(JSON.stringify(f.all(collections.idempotency)), /accessTicket|private-proof-|proofIds/);
+      }
+    }
+  }
+}
+
+module.exports = { verifyLinkedWithdrawal, verifyProofAccess, proofScope };

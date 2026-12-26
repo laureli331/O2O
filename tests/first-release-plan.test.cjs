@@ -3,6 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-87 records local proof access, withdrawal and remaining acceptance gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-87[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /file\.getAccess.*8 组联动撤回后旧票和新发放均拒绝.*生效版仍可重新签票并读取/);
+  assert.match(section, /正式 PG、真实存储、传输和真机待验.*FR00-87\]\(fr00-87-repair-proof-access\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+});
+
 test('FR00-86 records confirmed linked withdrawal through the candidate without releasing the gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-86[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
