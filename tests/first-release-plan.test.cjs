@@ -3,6 +3,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-90 records candidate authorization, withdrawal, binding and remaining acceptance gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-90[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /4 组通过.*首提同步双向授权.*各自签票.*历史按当前权限裁剪.*只撤本版授权.*重提须新文件.*绑定复用原授权.*双方换票.*两项同笔撤回/);
+  assert.match(section, /整笔回滚、原键查回、重放和对方通知通过.*独立决定事实.*待验.*正式存储、安全检测、PG 并发和真机待验/);
+  assert.match(section, /FR00-90\]\(fr00-90-standalone-proof\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+});
+
 test('FR00-89 distinguishes standalone proof experiments from candidate behavior', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-89[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

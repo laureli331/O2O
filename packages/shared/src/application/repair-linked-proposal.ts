@@ -3,7 +3,7 @@ import { parseOperationResultQuery } from '../contracts/operation-result-query';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { isCnyFen } from '../contracts/money';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
-import { hasVerifiedRepairTermsRevision } from './repair-trade-contact';
+import { contactVersion, hasVerifiedRepairTermsRevision, type ContactReadPorts } from './repair-trade-contact';
 import type { RepairFeePorts } from './repair-fee';
 import type { createRepairProofUpload } from './repair-proof-upload';
 
@@ -29,10 +29,10 @@ export interface LinkedProposalPorts<T> {
   /** Insert only the first proposal, advance the matching trade version and update the pending scope atomically. */
   readonly createFirst?: (tx: T, input: { proposal: Proposal; actor: string; reviewer: string; at: number;
     proposalId: string }) => Promise<unknown>;
-  /** Only with withdrawalSafe facts confirming no other pending linkage, proof or proof grant.
-   * Compare both versions, close the proposal and clear its pending scope in this transaction. */
+  /** Compare both versions, close the proposal, clear its scope and revoke only the supplied grants atomically. */
   readonly withdrawFirst?: (tx: T, input: { operation: Withdrawal['operation']; proposalId: string; proposalVersion: number;
-    tradeId: string; tradeVersion: number; actor: string; at: number }) => Promise<unknown>;
+    tradeId: string; tradeVersion: number; actor: string; at: number;
+    revoke?: readonly { id: string; version: number }[] }) => Promise<unknown>;
   readonly bind: (tx: T, binding: { proposal: Proposal; actor: string; reviewer: string; at: number; baseTermsId: string;
     previousVersion: number; changeId: string; feeId: string; stageId: string }) => Promise<unknown>;
 }
@@ -50,6 +50,7 @@ export interface RepairProposalNotice {
   readonly at: number;
 }
 interface Ports<T> extends AccountWriteControlStore<T>, Pick<RepairFeePorts<T>, 'readStage' | 'readFee' | 'readDecisionFacts' | 'readSettlement'> {
+  readonly readContactVersion: ContactReadPorts<T>['readContactVersion'];
   readonly bindProof?: ReturnType<typeof createRepairProofUpload<T>>['bind'];
   readonly proposal: LinkedProposalPorts<T>;
   readonly notify: (tx: T, source: RepairProposalNotice) => Promise<void>;
@@ -128,7 +129,7 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
   await claimAccountWriteControl(tx, actor, p);
   await claimAccountWriteControl(tx, reviewer, p);
   const withProofs = !isChange && hasProofs(proposal.items);
-  if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, true, false)) {
+  if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, true)) {
     throw new RepairProofRejected();
   }
   if (await p.proposal.createFirst(tx, { proposal, actor, reviewer, at: now, proposalId }) !== 1) {
@@ -209,7 +210,7 @@ function proposalSourceId(proposalId: string, isChange: boolean) {
   return proposalId.endsWith(suffix) && /^idem_v1_[a-f0-9]{64}$/.test(source) ? source : null;
 }
 
-async function proposalSource<T>(p: Ports<T>, tx: T, proposalId: string, isChange: boolean, trade: Row, actor: string, now: number) {
+async function proposalSource<T>(p: Pick<Ports<T>, 'readReceipt'>, tx: T, proposalId: string, isChange: boolean, trade: Row, actor: string, now: number) {
   const sourceId = proposalSourceId(proposalId, isChange);
   if (!sourceId || !positive(trade.version) || !positive(trade.confirmedAt)) return null;
   const source = await p.readReceipt(tx, sourceId);
@@ -243,22 +244,26 @@ async function withdrawalScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row,
   if (!id(tradeId) || !id(proposalId) || !pending(proposal, proposalId, tradeId, actor, reviewer, now) || proposal.version !== 1
     || proposal.feeVersionId != null || proposal.expectedFeeVersion != null || proposal.linkedChangeId != null
     || (trade.pendingFeeId ?? null) !== (isChange ? null : proposalId)) return null;
-  const facts = await p.proposal.readFacts(tx, tradeId);
-  if (!currentScope(facts, trade, actor, reviewer) || facts.withdrawalSafe !== true || facts.counterpartVersion !== proposal.version
+  const withProofs = !isChange && hasProofs(proposal.items);
+  const standalone = withProofs ? await standaloneProofs(p, tx, trade, proposal, now) : null;
+  if (withProofs && !standalone) return null;
+  const facts = standalone ? standalone.facts : await p.proposal.readFacts(tx, tradeId);
+  if (!currentScope(facts, trade, actor, reviewer) || (!withProofs && facts.withdrawalSafe !== true) || facts.counterpartVersion !== proposal.version
     || facts.pendingChangeId !== (isChange ? proposalId : null) || facts.pendingFeeId !== (isChange ? null : proposalId)) return null;
   const terms = await currentTerms(p, tx, trade);
   if (!terms || !id(terms._id)) return null;
-  const source = await proposalSource(p, tx, proposalId, isChange, trade, actor, now);
+  const source = standalone ? standalone.source : await proposalSource(p, tx, proposalId, isChange, trade, actor, now);
   if (!source || source.standalone !== true || !recoverFirst(source, proposal, actor, reviewer)) return null;
   if (isChange) {
     if (!row(proposal.proposal) || !id(proposal.proposal.content) || !matchesChange(proposal, terms._id, proposal.proposal.content)
       || proposal.receivedAt !== source.proposedAt || proposal.objectionId != null || proposal.imageIds != null) return null;
     return { facts, terms, source };
   }
-  if (!Array.isArray(proposal.items) || proposal.items.some(item => !row(item)) || hasProofs(proposal.items)
-    || source.proofDigest !== undefined) return null;
+  if (!Array.isArray(proposal.items) || proposal.items.some(item => !row(item))) return null;
+  if (withProofs ? !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, false)
+    : source.proofDigest !== undefined) return null;
   const agreement = await feeAgreement(p, tx, trade, proposal, facts.otherStagesFen);
-  return agreement && { facts, terms, source, ...agreement };
+  return agreement && { facts, terms, source, ...agreement, evidence: standalone?.evidence };
 }
 
 export async function validLinkedWithdrawalReceipt(receipt: Row, readReceipt: (id: string) => Promise<unknown>) {
@@ -323,6 +328,32 @@ export function matchesUploadedProofs(fee: Row, evidence: NonNullable<Awaited<Re
       && positive(grant.contactVersion) && positive(grant.grantedAt));
 }
 
+/** A pending fee may use its own grants only while the original proposal and both parties still match. */
+export async function standaloneProofs<T>(p: Pick<Ports<T>, 'proposal' | 'readReceipt' | 'sha256' | 'readContactVersion'>,
+  tx: T, trade: Row, fee: Row, now: number, currentFacts?: unknown) {
+  const { _id: feeId, authorId: actor, approverId: reviewer } = fee;
+  const ports = p.proposal.linkedWithdrawal;
+  if (!ports || !id(trade._id) || !id(feeId) || !id(actor) || !id(reviewer) || !positive(fee.revision)
+    || trade.pendingFeeId !== feeId || !pending(fee, feeId, trade._id, actor, reviewer, now) || fee.version !== 1
+    || fee.kind === 'content' || fee.linkedChangeId != null || fee.feeVersionId != null || fee.expectedFeeVersion != null
+    || fee.withdrawnAt != null || fee.decidedAt != null || (fee.round !== undefined && fee.round !== trade.round)) return null;
+  const facts = currentFacts ?? await p.proposal.readFacts(tx, trade._id);
+  if (!currentScope(facts, trade, actor, reviewer) || facts.pendingFeeId !== feeId || facts.pendingChangeId !== null
+    || facts.counterpartVersion !== fee.version || (facts.round !== undefined && facts.round !== trade.round)) return null;
+  const source = await proposalSource(p, tx, feeId, false, trade, actor, now);
+  if (!source || source.standalone !== true || source.tradeVersion !== trade.version || !recoverFirst(source, fee, actor, reviewer)
+    || source.proofDigest !== p.sha256(JSON.stringify(fee.items))) return null;
+  const evidence = await proofGrants(ports, tx, trade, feeId, actor, reviewer);
+  if (!evidence || !matchesUploadedProofs(fee, evidence)) return null;
+  for (const { grant } of evidence.grants) {
+    if (!id(grant.subjectId) || !positive(grant.grantedAt) || !positive(trade.confirmedAt)
+      || grant.grantedAt < trade.confirmedAt || grant.grantedAt > now
+      || (grant.expiresAt !== undefined && (!positive(grant.expiresAt) || grant.expiresAt <= now))
+      || contactVersion(await p.readContactVersion(tx, grant.subjectId), grant.subjectId) !== grant.contactVersion) return null;
+  }
+  return { facts, source, evidence };
+}
+
 async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, actor: string, reviewer: string,
   isChange: boolean, now: number) {
   const ports = p.proposal.linkedWithdrawal;
@@ -383,6 +414,18 @@ async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, act
   return { ports, change, fee, changeId, feeId, decision, facts, terms, agreement, first, binding, ...evidence };
 }
 
+async function verifyGrants<T>(ports: LinkedWithdrawalPorts<T> | undefined, tx: T, feeId: string,
+  evidence: NonNullable<Awaited<ReturnType<typeof proofGrants>>>, revokedAt?: number) {
+  if (!ports || !sameSnapshot(evidence.proof, await ports.readProofScope(tx, feeId))) {
+    throw new Error('PROPOSAL_GRANTS_UNCONFIRMED');
+  }
+  for (const { id, version, grant } of evidence.grants) {
+    const patch = revokedAt !== undefined && grant.state === '生效'
+      ? { version: version + 1, revokedAt, reason: '费用撤回', state: '撤销' } : {};
+    if (!sameSnapshot(grant, await ports.readGrant(tx, id), patch)) throw new Error('PROPOSAL_GRANTS_UNCONFIRMED');
+  }
+}
+
 async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, actor: string, reviewer: string,
   isChange: boolean, now: number) {
   const scope = await linkedScope(p, tx, trade, proposal, actor, reviewer, isChange, now);
@@ -403,7 +446,6 @@ async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, 
     || !sameSnapshot(trade, await p.readTrade(tx, tradeId), { version: tradeVersion, pendingFeeId: null })
     || !sameSnapshot(facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingChangeId: null, pendingFeeId: null, counterpartVersion: null })
     || !sameSnapshot(decision, await p.readDecisionFacts(tx, tradeId, feeId), { decideAllowed: false })
-    || !sameSnapshot(proof, await ports.readProofScope(tx, feeId))
     || !id(terms._id) || !sameSnapshot(terms, await p.readTerms(tx, terms._id))
     || !id(stage._id) || !sameSnapshot(stage, await p.readStage(tx, stage._id))
     || !row(active) || !id(active._id) || !sameSnapshot(active, await p.readFee(tx, active._id))
@@ -412,10 +454,7 @@ async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, 
     || !id(binding._id) || !sameSnapshot(binding, await p.readReceipt(tx, binding._id))) {
     throw new Error('PROPOSAL_WITHDRAW_UNCONFIRMED');
   }
-  for (const { id, version, grant } of grants) {
-    const patch = grant.state === '生效' ? { version: version + 1, revokedAt: now, reason: '费用撤回', state: '撤销' } : {};
-    if (!sameSnapshot(grant, await ports.readGrant(tx, id), patch)) throw new Error('PROPOSAL_WITHDRAW_UNCONFIRMED');
-  }
+  await verifyGrants(ports, tx, feeId, { proof, grants }, now);
   return { changeId, feeId, changeVersion, feeVersion, demandId: trade.objectId, round: trade.round };
 }
 
@@ -484,10 +523,12 @@ export function createRepairProposalWithdrawal<T>(p: Ports<T>) {
         if (!p.proposal.withdrawFirst) return reject(closed);
         const scope = await withdrawalScope(p, tx, trade, proposal, actor, reviewer, isChange, now);
         if (!scope) return reject(closed);
+        const evidence = 'evidence' in scope ? scope.evidence : null;
+        const revoke = evidence?.grants.map(({ id, version }) => ({ id, version }));
         await claimAccountWriteControl(tx, actor, p);
         await claimAccountWriteControl(tx, reviewer, p);
         if (await p.proposal.withdrawFirst(tx, { operation, proposalId, proposalVersion: command.expectedVersion,
-          tradeId, tradeVersion: trade.version, actor, at: now }) !== 1
+          tradeId, tradeVersion: trade.version, actor, at: now, ...(revoke ? { revoke } : {}) }) !== 1
           || !sameSnapshot(proposal, await readProposal(tx, proposalId), { state: 'withdrawn', version, withdrawnAt: now })
           || !sameSnapshot(trade, await p.readTrade(tx, tradeId), { version: tradeVersion, pendingFeeId: null })
           || !sameSnapshot(scope.facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingFeeId: null, pendingChangeId: null, counterpartVersion: null })
@@ -498,6 +539,7 @@ export function createRepairProposalWithdrawal<T>(p: Ports<T>) {
             || JSON.stringify(scope.settlement) !== JSON.stringify(await p.readSettlement(tx, tradeId))))) {
           throw new Error('PROPOSAL_WITHDRAW_UNCONFIRMED');
         }
+        if (evidence) await verifyGrants(p.proposal.linkedWithdrawal, tx, proposalId, evidence, now);
       }
       const value = withdrawalValue(isChange, version, tradeVersion);
       const receiptId = claim.documentId;
@@ -604,13 +646,13 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       await claimAccountWriteControl(tx, reviewer, p);
       const items = isChange ? opposite.items : proposal.items;
       const withProofs = hasProofs(items);
-      if (isChange && (withProofs || p.bindProof)) {
+      const standalone = isChange && withProofs ? await standaloneProofs(p, tx, trade, opposite, now, facts) : null;
+      if (isChange && withProofs && !standalone) throw new RepairProofRejected();
+      if (isChange && !withProofs && p.bindProof) {
         const source = await proposalSource(p, tx, feeId, false, trade, actor, now);
-        if (!source || (withProofs ? source.proofDigest !== p.sha256(JSON.stringify(items)) : source.proofDigest !== undefined)) {
-          throw new RepairProofRejected();
-        }
+        if (!source || source.proofDigest !== undefined) throw new RepairProofRejected();
       }
-      if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, feeId, items, !isChange, true)) {
+      if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, feeId, items, !isChange)) {
         throw new RepairProofRejected();
       }
       if (await p.proposal.bind(tx, { proposal, actor, reviewer, at: now, baseTermsId: trade.termsId,
@@ -639,6 +681,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
         || !row(decision) || decision.tradeId !== tradeId || decision.tradeVersion !== updated.version || decision.termsId !== trade.termsId
         || decision.kind !== 'linked-content' || decision.complete !== true || decision.feeId !== feeId || decision.feeVersion !== feeVersion
         || decision.linkedChangeId !== changeId || decision.linkedChangeVersion !== changeVersion) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
+      if (standalone) await verifyGrants(p.proposal.linkedWithdrawal, tx, feeId, standalone.evidence);
       await recordProposal(p, tx, proposal, trade, actor, reviewer, now, claim.documentId, digest,
         isChange ? changeId : feeId, isChange ? changeVersion : feeVersion,
         { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen,

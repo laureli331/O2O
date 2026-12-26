@@ -65,6 +65,7 @@ test('维修调度交接保留验收边界和独立首项的两条路径', () =>
   assert.match(handoff, /合成夹具.*正式可信撤权来源和失效链接待验/);
   assert.match(handoff, /凭据访问本地通过.*FR00-87\]\(fr00-87-repair-proof-access\.md\).*读中撤回.*生效版可重新签票并读取/);
   assert.match(handoff, /凭据上传本地通过.*FR00-88\]\(fr00-88-repair-proof-upload\.md\).*模拟检测.*双向授权.*联动撤回.*拒绝独立撤回/);
-  assert.match(handoff, /独立待定凭据映射待确认.*FR00-89\]\(fr00-89-standalone-proof\.md\).*4 组夹具试验.*现有候选拒绝.*决定事实.*待验/);
+  assert.match(handoff, /独立待定凭据映射已确认.*FR00-89\]\(fr00-89-standalone-proof\.md\).*确认前的夹具试验/);
+  assert.match(handoff, /独立待定凭据本地通过.*FR00-90\]\(fr00-90-standalone-proof\.md\).*候选网关.*4 组.*同步授权.*各自签票.*只撤本版授权.*重提须新文件.*绑定复用原授权.*两项同笔撤回.*独立决定事实.*待验/);
   assert.match(handoff, /后续验收[\s\S]*实际凭据、新阶段落库、首次补费、地址和时限变更另行验收/);
 });

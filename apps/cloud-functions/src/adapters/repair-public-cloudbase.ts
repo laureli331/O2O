@@ -150,7 +150,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   }
   function proofService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
     const ports = proofPorts(resolveAccount);
-    return ports && fee && lifecycle ? createRepairProofAccess({ ...ports, ...fee, readChange: lifecycle.readChange }) : null;
+    return ports && fee?.proposal && lifecycle ? createRepairProofAccess({ ...ports, ...fee, proposal: fee.proposal,
+      readChange: lifecycle.readChange }) : null;
   }
   function uploadService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
     const ports = proofPorts(resolveAccount);

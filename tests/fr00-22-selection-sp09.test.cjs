@@ -35,12 +35,6 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/idempotency.ts';
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
-    export * from './packages/shared/src/application/resolve-account-identity.ts';
-    export * from './packages/shared/src/application/repair-linked-proposal.ts';
-    export * from './packages/shared/src/application/repair-proof-access.ts';
-    export * from './packages/shared/src/application/repair-proof-upload.ts';
-    export * from './packages/shared/src/application/repair-fee.ts';
-    export * from './apps/cloud-functions/src/adapters/bounded-private-file-reader.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -3849,6 +3843,15 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const { f, fees, changes, trades, bundle, runtime, notifications, now, applicant, output, collections, termsCollection } = setup;
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
   const proposalFacts = 'synthetic_proposal_facts';
+  const revokeGrants = async (tx, revoke, at) => {
+    for (const { id, version } of revoke) {
+      const grant = await readCloudBaseTransactionDocument(tx, grants, id);
+      if (grant?.version !== version || grant.state !== '生效') return false;
+      const result = await tx.collection(grants).doc(id).update({ version: version + 1, state: '撤销', revokedAt: at, reason: '费用撤回' });
+      if (result.updated !== 1) return false;
+    }
+    return true;
+  };
   const add = async (tx, name, data) => requireSingleDocumentAddReceipt(await tx.collection(name).add(data), 'transaction').documentId === data._id;
   const feeFields = proposal => ({ serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen,
     items: proposal.items, name: proposal.name, willingToAdvance: proposal.willingToAdvance,
@@ -3879,7 +3882,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
         return (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: version, pendingFeeId,
           pendingChangeId: isChange ? proposalId : null, counterpartVersion: 1 })).updated;
       },
-      async withdrawFirst(tx, { operation, proposalId, proposalVersion, tradeId, tradeVersion, actor, at }) {
+      async withdrawFirst(tx, { operation, proposalId, proposalVersion, tradeId, tradeVersion, actor, at, revoke = [] }) {
         const name = operation === 'trade.withdrawChange' ? changes : fees;
         const proposal = await readCloudBaseTransactionDocument(tx, name, proposalId);
         const trade = await readCloudBaseTransactionDocument(tx, trades, tradeId);
@@ -3887,6 +3890,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
           || proposal.tradeId !== tradeId || trade.version !== tradeVersion) return 0;
         if ((await tx.collection(name).doc(proposalId).update({ version: proposalVersion + 1, state: 'withdrawn', withdrawnAt: at })).updated !== 1) return 0;
         if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1 })).updated !== 1) return 0;
+        if (!await revokeGrants(tx, revoke, at)) return 0;
         return (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: tradeVersion + 1, pendingFeeId: null,
           pendingChangeId: null, counterpartVersion: null })).updated;
       },
@@ -3902,10 +3906,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
             || !await update(proposalFacts, tradeId, { tradeVersion: tradeVersion + 1, pendingChangeId: null,
               pendingFeeId: null, counterpartVersion: null })
             || !await update(decisionFacts, feeId, { decideAllowed: false })) return 0;
-          for (const grant of revoke) {
-            if (!await update(grants, grant.id, { version: grant.version + 1, state: '撤销', revokedAt: at, reason: '费用撤回' })) return 0;
-          }
-          return 1;
+          return Number(await revokeGrants(tx, revoke, at));
         },
       } } : {}),
       async bind(tx, binding) {
@@ -4558,11 +4559,11 @@ test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped 
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
 });
 
-test('FR00-89 standalone proof proposal and simulated grants, withdrawal and binding races', async t => {
+test('FR00-90 candidate gateway authorizes standalone proofs, withdraws and reuses grants on binding', async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyStandaloneProof } = require('./helpers/fr00-89-standalone-proof.cjs');
   await verifyStandaloneProof({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
-    environmentId, proofScope, latch, services: loaded.exports });
+    environmentId, proofScope, latch });
 });
 
 test('FR00-88 candidate uploads and binds proof files through both proposal orders and revokes access', async t => {

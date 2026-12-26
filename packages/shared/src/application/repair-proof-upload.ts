@@ -195,7 +195,7 @@ export function createRepairProofUpload<T>(p: Ports<T>) {
     });
   }
 
-  async function bind(tx: T, trade: Row, actor: string, reviewer: string, feeId: string, items: unknown, firstFee: boolean, linked: boolean) {
+  async function bind(tx: T, trade: Row, actor: string, reviewer: string, feeId: string, items: unknown, firstFee: boolean) {
     if (!id(trade._id) || !Array.isArray(items) || !items.length || items.length > 20) return false;
     const ids = new Set<string>();
     for (const item of items) {
@@ -211,7 +211,7 @@ export function createRepairProofUpload<T>(p: Ports<T>) {
     const current = await scope(tx, actor, trade._id);
     if (!current || current.trade.version !== trade.version || current.trade.round !== trade.round
       || (current.publisher === actor ? current.applicant : current.publisher) !== reviewer
-      || await p.grants.readProofScope(tx, feeId) !== null) return false;
+      || (firstFee && await p.grants.readProofScope(tx, feeId) !== null)) return false;
     const rows = [];
     for (const fileId of ids) {
       const target = await currentFile(tx, fileId, actor);
@@ -223,13 +223,12 @@ export function createRepairProofUpload<T>(p: Ports<T>) {
           : file.version !== 4 || file.visibility !== '按对象授权' || file.feeVersionId !== feeId)) return false;
       rows.push(file);
     }
+    // Binding an existing fee and withdrawing it only recheck the original file reservations.
+    if (!firstFee) return true;
     const at = current.now;
-    if (firstFee) {
-      for (const file of rows) {
-        await update(files, tx, file, { version: 4, visibility: '按对象授权', feeVersionId: feeId, updatedAt: at });
-      }
+    for (const file of rows) {
+      await update(files, tx, file, { version: 4, visibility: '按对象授权', feeVersionId: feeId, updatedAt: at });
     }
-    if (!linked) return true;
     const grants: { _id: string }[] = [];
     for (const viewerId of [actor, reviewer]) {
       const subjectId = viewerId === actor ? reviewer : actor;

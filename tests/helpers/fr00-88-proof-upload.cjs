@@ -183,16 +183,18 @@ async function verifyProofUpload(ctx) {
       const secondRequest = propose(second, first === 'fee' ? { linkedFeeVersionId: initial.value.feeVersionId } : { linkedChangeId: initial.value.changeId });
       if (first === 'fee') {
         assert.equal(f.read(files, fileId).feeVersionId, initial.value.feeVersionId);
-        assert.equal(f.read(proofScope, initial.value.feeVersionId), undefined);
-        assert.equal((await issue(fileId, initial.value.feeVersionId, actor)).status, 'rejected');
-        await rollback(() => send('fee', command(initial.value.feeVersionId, 'withdraw', name + '-independent', {}, 1), actor));
+        assert.deepEqual(f.read(proofScope, initial.value.feeVersionId).fileIds, [fileId]);
+        assert.equal((await issue(fileId, initial.value.feeVersionId, actor)).status, 'succeeded');
         f.setReadOverride((table, id, value) => table === fees && id === initial.value.feeVersionId
           ? { ...value, items: [{ ...value.items[0], proofIds: [] }] } : value);
         await rollback(() => send(second, secondRequest, actor));
         f.setReadOverride(undefined);
       }
       const submit = () => send(second, secondRequest, actor);
-      for (const table of [grants, proofScope, decisionFacts, receipts, outbox]) await rollback(submit, table);
+      for (const table of [decisionFacts, receipts, outbox]) await rollback(submit, table);
+      if (second === 'fee') {
+        for (const table of [grants, proofScope]) await rollback(submit, table);
+      }
       if (second === 'fee') await rollback(submit, files, true);
       const linked = await submit();
       assert.equal(linked.status, 'succeeded');

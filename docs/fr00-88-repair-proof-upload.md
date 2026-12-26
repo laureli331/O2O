@@ -1,5 +1,7 @@
 # FR00-88 维修费用凭据上传和授权
 
+本文记录 FR00-88 当时的行为。独立首提授权、撤回及绑定复用已按[FR00-90](fr00-90-standalone-proof.md) 接入候选。
+
 沿用 [FR00-87](fr00-87-repair-proof-access.md) 的访问边界、[FR00-86](fr00-86-repair-linked-withdrawal.md) 的联动撤回和 [FR00-83](fr00-83-repair-proposal-notices.md) 的站内通知。依据 [PRD 02.10](prd.md#op-file-prepare)、[02.11](prd.md#op-file-complete)、[02.12](prd.md#op-file-getaccess)、[06.02](prd.md#op-fee-propose)、[费用明细](prd.md#dto-feelineinput)、[7.3](prd.md#73-凭据和复制)、[files](prd.md#t-files)、[feeItems](prd.md#t-feeitems) 和 [contactGrants](prd.md#t-contactgrants)。
 
 ## 本地候选

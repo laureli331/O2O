@@ -1,6 +1,7 @@
 import { parseRepairFileAccessQuery, repairProofMaxBytes } from '../contracts/repair-public-command';
 import type { RepairFeePorts } from './repair-fee';
-import { matchesUploadedProofs, proofGrants, type LinkedProposalPorts } from './repair-linked-proposal';
+import { matchesUploadedProofs, proofGrants, standaloneProofs, type LinkedProposalPorts } from './repair-linked-proposal';
+import type { IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { contactVersion, selectedRepairTrade, type ContactReadPorts } from './repair-trade-contact';
 
 type Row = Record<string, unknown>;
@@ -14,6 +15,9 @@ export interface RepairProofFiles<T> {
 interface Ports<T> extends ContactReadPorts<T>, Pick<RepairFeePorts<T>, 'readFee' | 'readStage' | 'readDecisionFacts'> {
   readonly files: RepairProofFiles<T>;
   readonly grants: NonNullable<LinkedProposalPorts<T>['linkedWithdrawal']>;
+  readonly proposal: LinkedProposalPorts<T>;
+  readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
+  readonly sha256: IdempotencySha256Utf8Hex;
   readonly readChange: (tx: T, id: string) => Promise<unknown>;
   readonly ticketLifetimeMs: number;
   readonly sign: (message: string) => string;
@@ -52,8 +56,11 @@ export function createRepairProofAccess<T>(p: Ports<T>) {
         || (fee.authorId === applicant && fee.approverId === publisher))) return null;
     const stage = await p.readStage(tx, fee.stageId);
     if (!row(stage) || stage._id !== fee.stageId || stage.tradeId !== fee.tradeId) return null;
+    const standalone = fee.state === 'pending' && fee.linkedChangeId == null;
     if (fee.state === 'effective') {
       if (stage.activeVersionId !== feeId) return null;
+    } else if (standalone) {
+      if (stage.activeVersionId === feeId) return null;
     } else if (fee.state === 'pending') {
       if (trade.pendingFeeId !== feeId || !id(fee.linkedChangeId)) return null;
       const change = await p.readChange(tx, fee.linkedChangeId);
@@ -68,7 +75,8 @@ export function createRepairProofAccess<T>(p: Ports<T>) {
         || facts.linkedChangeId !== change._id || facts.linkedChangeVersion !== change.version) return null;
     } else return null;
 
-    const evidence = await proofGrants(p.grants, tx, trade, feeId, publisher, applicant);
+    const evidence = standalone ? (await standaloneProofs(p, tx, trade, fee, p.nowMilliseconds()))?.evidence
+      : await proofGrants(p.grants, tx, trade, feeId, publisher, applicant);
     if (!evidence) return null;
     const active = evidence.grants.filter(({ grant }) => grant.state === '生效' && grant.viewerId === account
       && (grant.proofId === undefined || grant.proofId === fileId));
