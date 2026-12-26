@@ -463,3 +463,14 @@ test('FR00-80 records linked confirmation and independent notification scope', (
   assert.match(detail, /拒绝时两项均拒绝/);
   assert.match(detail, /沿用单组费用结果通知/);
 });
+
+test('FR00-81 identifies the existing proposal source and linked scope', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-81[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-81\]\(fr00-81-repair-linked-proposal\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-81-repair-linked-proposal.md'), 'utf8');
+  assert.match(detail, /首项由合成夹具提供/);
+  assert.match(detail, /旧费用版本、缺少联动版本的单项确认/);
+});

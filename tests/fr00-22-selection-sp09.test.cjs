@@ -3838,12 +3838,39 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   }
 });
 
-test('FR00-80 bundled linked content and fees decide the same versions atomically', async t => {
+test('FR00-80 and FR00-81 bundled linked content and fees bind and decide the same versions atomically', async t => {
   const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant,
     collections, termsCollection } = lifecycleFixture(t);
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
+  const proposalFacts = 'synthetic_proposal_facts';
   const observed = {};
   const fee = {
+    proposal: {
+      readFacts: (tx, id) => readCloudBaseTransactionDocument(tx, proposalFacts, id),
+      async bind(tx, binding) {
+        const { proposal, actor, reviewer, at, baseTermsId, previousVersion, changeId, feeId, stageId } = binding;
+        const tradeId = proposal.objectId;
+        const contentFirst = proposal.operation === 'fee.propose';
+        const changeVersion = contentFirst ? previousVersion + 1 : 1;
+        const feeVersion = contentFirst ? 1 : previousVersion + 1;
+        const add = async (name, data) => requireSingleDocumentAddReceipt(await tx.collection(name).add(data), 'transaction').documentId === data._id;
+        if (contentFirst) {
+          if ((await tx.collection(changes).doc(changeId).update({ feeVersionId: feeId, expectedFeeVersion: feeVersion, version: changeVersion })).updated !== 1) return 0;
+          if (!await add(fees, { _id: feeId, tradeId, stageId, version: feeVersion, authorId: actor, approverId: reviewer,
+            state: 'pending', linkedChangeId: changeId, serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen,
+            items: proposal.items, name: proposal.name, willingToAdvance: proposal.willingToAdvance })) return 0;
+        } else {
+          if ((await tx.collection(fees).doc(feeId).update({ linkedChangeId: changeId, version: feeVersion })).updated !== 1) return 0;
+          if (!await add(changes, { _id: changeId, tradeId, version: changeVersion, authorId: actor, reviewerId: reviewer,
+            state: 'pending', kind: 'content', baseTermsId, feeVersionId: feeId, expectedFeeVersion: feeVersion,
+            proposal: { content: proposal.content }, receivedAt: at })) return 0;
+        }
+        if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: feeId, version: proposal.expectedVersion + 1 })).updated !== 1) return 0;
+        return await add(decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
+          complete: true, decideAllowed: true, kind: 'linked-content', feeId, feeVersion, linkedChangeId: changeId,
+          linkedChangeVersion: changeVersion }) ? 1 : 0;
+      },
+    },
     readStage: (tx, id) => readCloudBaseTransactionDocument(tx, stages, id),
     readFee: (tx, id) => readCloudBaseTransactionDocument(tx, fees, id),
     readSettlement: (tx, id) => readCloudBaseTransactionDocument(tx, settlements, id),
@@ -3878,7 +3905,7 @@ test('FR00-80 bundled linked content and fees decide the same versions atomicall
   const lookup = (module, objectId, operation, originalOperationKey, caller = applicant) => send('operation',
     { protocolVersion: 1, requestId: 'lookup80', objectId, operation: 'getResult',
       payload: { module, originalOperation: operation, originalOperationKey } }, caller);
-  for (const scenario of ['approve-expire', 'approve-cancel', 'reject']) {
+  for (const scenario of ['approve-expire', 'approve-cancel', 'reject', 'fee-first', 'content-first']) {
     const approve = scenario !== 'reject';
     const selected = await journey(scenario);
     const { tradeId, termsId, roundId } = selected;
@@ -3886,28 +3913,97 @@ test('FR00-80 bundled linked content and fees decide the same versions atomicall
     const base = f.read(termsCollection, termsId);
     const originalDemand = f.read(demands, trade.objectId);
     const originalRevision = f.read(repair.collections.revisions, trade.demandRevisionId);
-    const feeId = 'fee-' + scenario, changeId = 'content-' + scenario, stageId = 'stage-' + scenario;
-    const nextTermsId = 'linked-' + feeId;
+    let feeId = 'fee-' + scenario, changeId = 'content-' + scenario;
+    const stageId = 'stage-' + scenario;
     const change = { _id: changeId, tradeId, kind: 'content', state: 'pending', version: 4, baseTermsId: termsId,
       feeVersionId: feeId, expectedFeeVersion: 3, authorId: owner, reviewerId: 'applicant', receivedAt: now(),
       proposal: { content: '已协商履约文本' } };
-    f.seed(changes, changeId, change);
     f.seed(stages, stageId, { tradeId });
-    f.seed(fees, feeId, { tradeId, stageId, state: 'pending', version: 3, authorId: owner, approverId: 'applicant', linkedChangeId: changeId });
     f.seed(settlements, tradeId, { tradeId, termsId, state: '待定' });
-    seedTrade(tradeId, { pendingFeeId: feeId });
+    let proposalCommand, proposalResult;
+    const initialFee = { tradeId, stageId, state: 'pending', version: 3, authorId: owner, approverId: 'applicant', serviceFen: 100, expenseFen: 0 };
+    const snap = () => [f.businessState(), f.all(changes), f.all(fees), f.all(termsCollection), f.all(decisionFacts),
+      f.all(settlements), f.all(stages), f.all(collections.idempotency), f.all(tables.controls)];
+    if (scenario.endsWith('-first')) {
+      const feeFirst = scenario === 'fee-first';
+      const module = feeFirst ? 'trade' : 'fee';
+      if (feeFirst) {
+        f.seed(fees, feeId, initialFee);
+        seedTrade(tradeId, { pendingFeeId: feeId });
+      } else {
+        f.seed(changes, changeId, { ...change, feeVersionId: undefined, expectedFeeVersion: undefined });
+      }
+      const proposalEvidence = { tradeId, tradeVersion: trade.version, termsId, actor: owner, reviewer: 'applicant',
+        complete: true, allowed: true, kind: 'ordinary', counterpartVersion: feeFirst ? 3 : 4,
+        pendingFeeId: feeFirst ? feeId : null, pendingChangeId: feeFirst ? null : changeId, otherStagesFen: 0 };
+      f.seed(proposalFacts, tradeId, proposalEvidence);
+      proposalCommand = { protocolVersion: 1, requestId: scenario, objectId: tradeId, operation: feeFirst ? 'proposeChange' : 'propose',
+        operationKey: scenario, expectedVersion: trade.version, payload: feeFirst
+          ? { baseTermsId: termsId, proposal: change.proposal, linkedFeeVersionId: feeId }
+          : { linkedChangeId: changeId, stageId, name: '工时', items: [{ kind: '服务费', name: '人工', amountYuan: '1.00' }], willingToAdvance: false } };
+      const propose = (input = proposalCommand) => send(module, input, invocation);
+      const before = snap();
+      assert.equal((await send(module, proposalCommand)).status, 'rejected');
+      assert.equal((await propose({ ...proposalCommand, expectedVersion: trade.version + 1 })).status, 'rejected');
+      for (const patch of [{ counterpartVersion: 9 }, { tradeId: 'other' }, { complete: false }, { otherStagesFen: 9999999 }]) {
+        f.seed(proposalFacts, tradeId, { ...proposalEvidence, ...patch });
+        assert.equal((await propose()).status, 'rejected');
+      }
+      f.seed(proposalFacts, tradeId, proposalEvidence);
+      const oppositeCollection = feeFirst ? fees : changes;
+      const oppositeId = feeFirst ? feeId : changeId;
+      const opposite = f.read(oppositeCollection, oppositeId);
+      for (const patch of [{ version: 9 }, { authorId: 'other' }, { tradeId: 'other' }, { state: 'rejected' },
+        { expiresAt: now() }, feeFirst ? { linkedChangeId: 'another' } : { feeVersionId: 'another' }]) {
+        f.seed(oppositeCollection, oppositeId, { ...opposite, ...patch });
+        assert.equal((await propose()).status, 'rejected');
+      }
+      f.seed(oppositeCollection, oppositeId, opposite);
+      assert.deepEqual(snap(), before);
+      for (const name of [feeFirst ? changes : fees, decisionFacts, collections.idempotency]) {
+        f.failInsert(name);
+        assert.equal((await propose()).status, 'unknown');
+        assert.deepEqual(snap(), before);
+        f.failInsert(undefined);
+      }
+      f.onCommit(() => { f.onCommit(undefined); return true; });
+      const offset = f.calls.length;
+      assert.equal((await propose()).status, 'unknown');
+      observed[scenario] = f.calls.length - offset;
+      const lookupOffset = f.calls.length;
+      const recovered = await lookup(module, tradeId, proposalCommand.operation, scenario, invocation);
+      observed.proposalLookup = f.calls.length - lookupOffset;
+      proposalResult = recovered.value.original;
+      assert.deepEqual(await propose(), proposalResult);
+      assert.equal((await propose({ ...proposalCommand, expectedVersion: trade.version + 1 })).error.code, 'OPERATION_KEY_CONFLICT');
+      if (feeFirst) changeId = proposalResult.value.changeId;
+      else feeId = proposalResult.value.feeVersionId;
+      assert.equal(f.read(trades, tradeId).termsId, termsId);
+      assert.deepEqual(f.read(termsCollection, termsId), base);
+      assert.equal(f.read(stages, stageId).activeVersionId, undefined);
+      if (feeFirst) {
+        const oldDecision = { protocolVersion: 1, requestId: 'stale', objectId: feeId, operation: 'decide',
+          operationKey: 'stale', expectedVersion: 3, payload: { decision: '同意' } };
+        assert.equal((await send('fee', oldDecision)).error.code, 'FEE_VERSION_STALE');
+      }
+      assert.equal((await send('fee', { protocolVersion: 1, requestId: 'old', objectId: feeId, operation: 'decide',
+        operationKey: 'old', expectedVersion: f.read(fees, feeId).version, payload: { decision: '同意' } })).status, 'rejected');
+    } else {
+      f.seed(changes, changeId, change);
+      f.seed(fees, feeId, { ...initialFee, linkedChangeId: changeId });
+      seedTrade(tradeId, { pendingFeeId: feeId });
+    }
+    const nextTermsId = 'linked-' + feeId;
     const decisionEvidence = { tradeId, termsId, tradeVersion: trade.version, feeId, feeVersion: 3,
       complete: true, decideAllowed: true, kind: 'linked-content', linkedChangeId: changeId, linkedChangeVersion: 4 };
-    f.seed(decisionFacts, feeId, decisionEvidence);
+    if (!proposalCommand) f.seed(decisionFacts, feeId, decisionEvidence);
     const command = { protocolVersion: 1, requestId: scenario, objectId: feeId, operation: 'decide', operationKey: scenario,
-      expectedVersion: 3, payload: { decision: approve ? '同意' : '拒绝', linkedChangeVersion: 4 } };
+      expectedVersion: f.read(fees, feeId).version, payload: { decision: approve ? '同意' : '拒绝', linkedChangeVersion: f.read(changes, changeId).version } };
     const contact = { protocolVersion: 1, requestId: 'contact80', objectId: tradeId, operation: 'getContact', payload: { scope: '履约地址' } };
     const initialContact = await send('trade', contact);
     assert.equal(initialContact.status, 'succeeded');
     const oldSelection = await lookup('trade', roundId, 'selectApplicant', 'select-' + scenario, invocation);
     assert.equal(oldSelection.value.original.value.termsId, termsId);
-    const snap = () => [f.businessState(), f.all(changes), f.all(fees), f.all(termsCollection),
-      f.all(settlements), f.all(stages), f.all(collections.idempotency), f.all(tables.controls)];
     const apply = () => send('fee', command);
     if (scenario === 'approve-expire') {
       const before = snap();
@@ -3951,7 +4047,7 @@ test('FR00-80 bundled linked content and fees decide the same versions atomicall
     }
     const start = f.calls.length;
     const result = await apply();
-    observed[scenario] = f.calls.length - start;
+    if (!proposalCommand) observed[scenario] = f.calls.length - start;
     assert.equal(result.status, scenario === 'approve-expire' ? 'unknown' : 'succeeded');
     const after = f.read(trades, tradeId);
     assert.equal(after.termsId, approve ? nextTermsId : termsId);
@@ -3972,6 +4068,11 @@ test('FR00-80 bundled linked content and fees decide the same versions atomicall
     assert.equal(recovered.value.original.value.state, approve ? '已生效' : '拒绝');
     const committed = snap();
     assert.deepEqual(await apply(), recovered.value.original);
+    if (proposalCommand) {
+      const module = proposalCommand.operation === 'propose' ? 'fee' : 'trade';
+      assert.deepEqual(await send(module, proposalCommand, invocation), proposalResult);
+      assert.deepEqual((await lookup(module, tradeId, proposalCommand.operation, scenario, invocation)).value.original, proposalResult);
+    }
     assert.deepEqual(snap(), committed);
     assert.equal(f.all(outbox).filter(row => row.tradeId === tradeId && row.result === (approve ? 'fee-approved' : 'fee-rejected')).length, 2);
     if (scenario === 'approve-cancel') {
@@ -3989,7 +4090,11 @@ test('FR00-80 bundled linked content and fees decide the same versions atomicall
       f.setClock(trade.confirmedAt);
     }
   }
-  assert.deepEqual(observed, { 'approve-expire': 33, lookup: 7, 'approve-cancel': 33, reject: 30 });
+  assert.deepEqual(observed, { 'approve-expire': 33, lookup: 7, 'approve-cancel': 33, reject: 30,
+    'fee-first': 25, 'content-first': 25, proposalLookup: 7 });
+  const proposalDoc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-81-repair-linked-proposal.md'), 'utf8');
+  for (const [label, count] of [['已有费用，发起内容提案', observed['fee-first']], ['已有内容，发起费用提案', observed['content-first']],
+    ['提案原键查回', observed.proposalLookup]]) assert.ok(proposalDoc.includes(`| ${label} | ${count} |`), label);
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-80-repair-linked-content-fee.md'), 'utf8');
   for (const [label, count] of [['同意联动内容及费用', observed['approve-expire']], ['拒绝联动变更', observed.reject],
     ['费用决定原键查回', observed.lookup]]) assert.ok(doc.includes(`| ${label} | ${count} |`), label);

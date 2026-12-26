@@ -2,7 +2,8 @@ import { parseCommandEnvelope } from './command';
 import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
 import { validateRepairOtherPublicText } from './repair-other-public-text';
 import { validatePublicImageCount } from './public-image-count';
-import { parseCnyFen } from './money';
+import { parseCnyFen, isCnyFen } from './money';
+import { parseFeeItemAmount, validateFeeItemName, validateFeeItemNote, validateFeePlanItemCount, validateFeeStageName } from './fee-stage-fields';
 import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, type PrivateAddressBookTaskSnapshot } from './private-address-book';
 
 export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'trade.selectApplicant';
@@ -73,6 +74,45 @@ export function parseRepairLifecycleCommand(input: unknown) {
       return { ...base, operation: 'trade.decideChange', keepIncurredFee: payload.keepIncurredFee } as const;
     }
     return null;
+  } catch { return null; }
+}
+
+export function parseLinkedRepairProposal(input: unknown) {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const { requestId, objectId, operation, expectedVersion, operationKey, payload } = parsed.value;
+    if (!id(requestId) || !id(objectId) || !version(expectedVersion) || expectedVersion >= Number.MAX_SAFE_INTEGER || !record(payload)) return null;
+    const base = { requestId, objectId, expectedVersion, operationKey };
+    if (operation === 'proposeChange') {
+      if (!only(payload, ['baseTermsId', 'proposal', 'linkedFeeVersionId']) || !id(payload.baseTermsId)
+        || !id(payload.linkedFeeVersionId) || !record(payload.proposal) || !only(payload.proposal, ['content'])
+        || !id(payload.proposal.content)) return null;
+      return { ...base, operation: 'trade.proposeChange', baseTermsId: payload.baseTermsId,
+        linkedFeeVersionId: payload.linkedFeeVersionId, content: payload.proposal.content } as const;
+    }
+    if (operation !== 'propose' || !only(payload, ['stageId', 'baseFeeVersionId', 'name', 'items', 'willingToAdvance', 'advanceLimitYuan', 'linkedChangeId'])
+      || !id(payload.linkedChangeId) || (payload.stageId !== undefined && !id(payload.stageId))
+      || (payload.baseFeeVersionId !== undefined && !id(payload.baseFeeVersionId))
+      || (payload.baseFeeVersionId !== undefined && !payload.stageId) || typeof payload.willingToAdvance !== 'boolean'
+      || !Array.isArray(payload.items) || !validateFeePlanItemCount(payload.items.length).ok) return null;
+    const stage = validateFeeStageName(payload.name);
+    const limit = payload.willingToAdvance ? parseCnyFen(payload.advanceLimitYuan) : undefined;
+    if (!stage.ok || (limit && !limit.ok) || (!payload.willingToAdvance && payload.advanceLimitYuan !== undefined)) return null;
+    const items = [];
+    let serviceFen = 0, expenseFen = 0;
+    for (const line of payload.items) {
+      if (!record(line) || !only(line, ['name', 'kind', 'amountYuan', 'note']) || (line.kind !== '服务费' && line.kind !== '实际支出')) return null;
+      const name = validateFeeItemName(line.name), amount = parseFeeItemAmount(line.amountYuan), note = validateFeeItemNote(line.note);
+      if (!name.ok || !amount.ok || !note.ok) return null;
+      if (line.kind === '服务费') serviceFen += amount.value;
+      else expenseFen += amount.value;
+      items.push({ lineNo: items.length + 1, name: name.value, kind: line.kind, amountFen: amount.value, ...(note.value ? { note: note.value } : {}) });
+    }
+    if (!isCnyFen(serviceFen + expenseFen)) return null;
+    return { ...base, operation: 'fee.propose', linkedChangeId: payload.linkedChangeId, stageId: payload.stageId,
+      baseFeeVersionId: payload.baseFeeVersionId, name: stage.value, items, serviceFen, expenseFen,
+      willingToAdvance: payload.willingToAdvance, ...(limit?.ok ? { advanceLimitFen: limit.value } : {}) } as const;
   } catch { return null; }
 }
 

@@ -30,7 +30,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
     if (path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/account/bindPhone'
       || path === '/api/v1/job/expireTrade') return true;
-    if (handlers.publicRepair?.fee && (path === '/api/v1/fee/decide' || path === '/api/v1/fee/history')) return true;
+    if (handlers.publicRepair?.fee && feeOperation(path)) return true;
     if (handlers.publicRepair && Object.hasOwn(publicRoutes, path)) return true;
     if (path === '/api/v1/application/withdraw' || Object.hasOwn(localRoutes, path)) return true;
     if (path !== '/api/v1/operation/getResult') return false;
@@ -83,11 +83,11 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
       let input: unknown;
       try { input = JSON.parse(body); } catch { return transport(400, 'INVALID_REQUEST_ENVELOPE'); }
-      const feeOperation = path === '/api/v1/fee/decide' ? 'decide' : path === '/api/v1/fee/history' ? 'history' : null;
-      const feeHandler = feeOperation ? handlers.publicRepair?.fee
+      const feeAction = feeOperation(path);
+      const feeHandler = feeAction ? handlers.publicRepair?.fee
         : path === '/api/v1/operation/getResult' && feeQuery(input) ? handlers.publicRepair?.feeQuery : undefined;
       if (feeHandler) {
-        if (!record(input) || (feeOperation && own(input, 'operation') !== feeOperation)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
+        if (!record(input) || (feeAction && own(input, 'operation') !== feeAction)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
         const result = await feeHandler(input, context);
         return result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
       }
@@ -156,12 +156,21 @@ function lifecycleRoute(module: unknown, request: unknown) {
   return record(request) && ((module === 'trade' && own(request, 'operation') === 'decideChange')
     || (module === 'account' && own(request, 'operation') === 'bindPhone'));
 }
+function feeOperation(path: string) {
+  if (path === '/api/v1/fee/decide') return 'decide';
+  if (path === '/api/v1/fee/history') return 'history';
+  if (path === '/api/v1/fee/propose') return 'propose';
+  if (path === '/api/v1/trade/proposeChange') return 'proposeChange';
+  return null;
+}
 function feeRoute(module: unknown, request: unknown) {
-  return module === 'fee' && record(request) && ['decide', 'history'].some(operation => own(request, 'operation') === operation);
+  return record(request) && ((module === 'fee' && ['decide', 'history', 'propose'].some(operation => own(request, 'operation') === operation))
+    || (module === 'trade' && own(request, 'operation') === 'proposeChange'));
 }
 function feeQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return q?.payload.module === 'fee' && q.payload.originalOperation === 'decide';
+  return (q?.payload.module === 'fee' && ['decide', 'propose'].includes(q.payload.originalOperation))
+    || (q?.payload.module === 'trade' && q.payload.originalOperation === 'proposeChange');
 }
 function lifecycleQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
