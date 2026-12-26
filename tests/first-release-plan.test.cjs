@@ -3,6 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-86 records confirmed linked withdrawal through the candidate without releasing the gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-86[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /用户确认.*trade\.withdrawChange.*fee\.withdraw.*首项终版 3，第二项终版 2.*交易版本加一/);
+  assert.match(section, /候选网关和投递作业通过 8 组撤回、12 组交错提交.*正式映射、真实 PG 并发和真机路径待验/);
+  assert.match(section, /FR00-86\]\(fr00-86-repair-linked-withdrawal\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-86-repair-linked-withdrawal.md'), 'utf8');
+  assert.match(detail, /完整授权清单.*清单缺失、缺行、范围错误或归属异常整笔拒绝/);
+  assert.match(detail, /8 组通过[\s\S]*12 组通过[\s\S]*双方历史撤回后隐藏凭据[\s\S]*提交响应丢失后只读查回[\s\S]*逆序投递/);
+});
+
 const root = path.resolve(__dirname, '..');
 const readJson = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 const plan = readJson('docs/first-release-plan-20261123.json');

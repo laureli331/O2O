@@ -4,7 +4,7 @@ import { readCloudBaseTransactionDocument as read, type CloudBaseDocumentReadPor
 import { localTx02SelectionCollections } from './request-selection-cloudbase-records';
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { sha256Utf8Hex } from './sha256-utf8';
-import type { RepairProposalNotice } from '../../../../packages/shared/src/application/repair-linked-proposal';
+import { validLinkedWithdrawalReceipt, type RepairProposalNotice } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import type { InboxNotice } from '../../../../packages/shared/src/application/notification-inbox';
 import type { RepairAuthorization } from '../../../../packages/shared/src/application/repair-trade-contact';
 
@@ -104,7 +104,8 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
 
 const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
 const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案',
-  'change-withdrawn': '对方撤回履约内容变更', 'fee-withdrawn': '对方撤回费用方案' } as const;
+  'change-withdrawn': '对方撤回履约内容变更', 'fee-withdrawn': '对方撤回费用方案',
+  'linked-withdrawn': '对方已撤回关联的履约内容和费用方案' } as const;
 const proposalEvents = { 'trade.proposeChange': 'change-proposed', 'fee.propose': 'fee-proposed',
   'trade.withdrawChange': 'change-withdrawn', 'fee.withdraw': 'fee-withdrawn' } as const;
 const feeSummaries = { 'fee-approved': '费用方案已同意', 'fee-rejected': '费用方案已拒绝' } as const;
@@ -121,8 +122,8 @@ function proposalResult(value: unknown): value is keyof typeof proposalSummaries
 }
 
 export async function insertRepairProposalNotice(tx: SelectionTransaction, source: RepairProposalNotice) {
-  const result = proposalEvents[source.operation];
-  const eventKey = stableKey('repair-proposal', source.proposalId, source.version, result);
+  const result = source.linkedWithdrawal ? 'linked-withdrawn' : proposalEvents[source.operation];
+  const eventKey = stableKey('repair-proposal', source.proposalId, source.version, source.linkedWithdrawal ? source.operation : result);
   const id = stableKey('outbox', eventKey, source.recipientId, 'in-app');
   await insert(tx, outbox, id, { tradeId: source.tradeId, objectId: source.objectId, round: source.round,
     receiptId: source.receiptId, proposalId: source.proposalId, sourceVersion: source.version, requestId: source.requestId,
@@ -153,21 +154,27 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
     || !identifier(eventKey) || intent.channel !== 'in-app' || stableKey('outbox', eventKey, recipientId, 'in-app') !== intent._id) return false;
   if (proposalResult(result)) {
     const { receiptId, proposalId, requestId, createdAtMs } = intent;
-    const withdrawn = result === 'change-withdrawn' || result === 'fee-withdrawn';
-    const isChange = result === 'change-proposed' || result === 'change-withdrawn';
+    const linked = result === 'linked-withdrawn';
+    const withdrawn = linked || result === 'change-withdrawn' || result === 'fee-withdrawn';
     if (!repairReceiptCollection || typeof receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(receiptId)
-      || !identifier(proposalId) || sourceVersion !== (withdrawn ? 2 : 1)
-      || !identifier(requestId) || !positive(createdAtMs)
-      || eventKey !== stableKey('repair-proposal', proposalId, sourceVersion, result)) return false;
+      || !identifier(proposalId) || (linked ? sourceVersion !== 2 && sourceVersion !== 3 : sourceVersion !== (withdrawn ? 2 : 1))
+      || !identifier(requestId) || !positive(createdAtMs)) return false;
     const receipt = await read(tx, repairReceiptCollection, receiptId, {
       _id: true, operation: true, objectId: true, accountId: true, requestId: true, proposedAt: true, tradeVersion: true,
-      tradeId: true, withdrawnAt: true, value: true,
+      tradeId: true, withdrawnAt: true, value: true, round: true, demandId: true, digest: true,
       standalone: true, changeId: true, version: true, feeVersionId: true, changeVersion: true, feeId: true, feeVersion: true,
     });
     if (!receipt || receipt._id !== receiptId || receipt.requestId !== requestId || !positive(receipt.tradeVersion)) return false;
+    const isChange = linked ? receipt.operation === 'trade.withdrawChange' : result === 'change-proposed' || result === 'change-withdrawn';
+    const action = isChange ? 'trade.withdrawChange' : 'fee.withdraw';
+    if (eventKey !== stableKey('repair-proposal', proposalId, sourceVersion, linked ? action : result)) return false;
     if (withdrawn) {
+      if (linked ? !await validLinkedWithdrawalReceipt(receipt, key => read(tx, repairReceiptCollection, key)) || receipt.round !== round || receipt.demandId !== objectId
+        || (isChange ? receipt.changeVersion : receipt.feeVersion) !== sourceVersion
+        || receipt.digest !== sha256Utf8Hex(JSON.stringify([sourceVersion - 1]))
+        : receipt.changeId !== undefined || receipt.feeId !== undefined || receipt.changeVersion !== undefined || receipt.feeVersion !== undefined) return false;
       const value = receipt.value;
-      if (receipt.operation !== (isChange ? 'trade.withdrawChange' : 'fee.withdraw') || receipt.objectId !== proposalId
+      if (receipt.operation !== action || receipt.objectId !== proposalId
         || receipt.tradeId !== tradeId || receipt.withdrawnAt !== createdAtMs || typeof value !== 'object' || !value
         || !('state' in value) || value.state !== '撤回' || !('version' in value) || value.version !== sourceVersion
         || (isChange ? !('tradeVersion' in value) || value.tradeVersion !== receipt.tradeVersion : 'tradeVersion' in value)) return false;

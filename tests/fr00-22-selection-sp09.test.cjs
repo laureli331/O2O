@@ -3845,7 +3845,7 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   }
 });
 
-function linkedProposalFixture(t) {
+function linkedProposalFixture(t, proofScope) {
   const setup = lifecycleFixture(t);
   const { f, fees, changes, trades, bundle, runtime, notifications, now, applicant, output, collections, termsCollection } = setup;
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
@@ -3883,6 +3883,24 @@ function linkedProposalFixture(t) {
         return (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: tradeVersion + 1, pendingFeeId: null,
           pendingChangeId: null, counterpartVersion: null })).updated;
       },
+      ...(proofScope ? { linkedWithdrawal: {
+        readProofScope: (tx, id) => readCloudBaseTransactionDocument(tx, proofScope, id),
+        readGrant: (tx, id) => readCloudBaseTransactionDocument(tx, grants, id),
+        async withdraw(tx, { tradeId, tradeVersion, changeId, changeVersion, feeId, feeVersion, at, revoke }) {
+          const update = async (name, id, patch) => (await tx.collection(name).doc(id).update(patch)).updated === 1;
+          const closed = { state: 'withdrawn', withdrawnAt: at };
+          if (!await update(changes, changeId, { ...closed, version: changeVersion + 1 })
+            || !await update(fees, feeId, { ...closed, version: feeVersion + 1 })
+            || !await update(trades, tradeId, { version: tradeVersion + 1, pendingFeeId: null })
+            || !await update(proposalFacts, tradeId, { tradeVersion: tradeVersion + 1, pendingChangeId: null,
+              pendingFeeId: null, counterpartVersion: null })
+            || !await update(decisionFacts, feeId, { decideAllowed: false })) return 0;
+          for (const grant of revoke) {
+            if (!await update(grants, grant.id, { version: grant.version + 1, state: '撤销', revokedAt: at, reason: '费用撤回' })) return 0;
+          }
+          return 1;
+        },
+      } } : {}),
       async bind(tx, binding) {
         const { proposal, actor, reviewer, at, baseTermsId, previousVersion, changeId, feeId, stageId } = binding;
         const tradeId = proposal.objectId;
@@ -3900,6 +3918,8 @@ function linkedProposalFixture(t) {
             proposal: { content: proposal.content }, receivedAt: at })) return 0;
         }
         if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: feeId, version: proposal.expectedVersion + 1 })).updated !== 1) return 0;
+        if (proofScope && (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: proposal.expectedVersion + 1,
+          pendingChangeId: changeId, pendingFeeId: feeId, counterpartVersion: null })).updated !== 1) return 0;
         return await add(tx, decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
           complete: true, decideAllowed: true, kind: 'linked-content', feeId, feeVersion, linkedChangeId: changeId,
           linkedChangeVersion: changeVersion }) ? 1 : 0;
@@ -3909,10 +3929,25 @@ function linkedProposalFixture(t) {
     readFee: (tx, id) => readCloudBaseTransactionDocument(tx, fees, id),
     readSettlement: (tx, id) => readCloudBaseTransactionDocument(tx, settlements, id),
     readDecisionFacts: (tx, _tradeId, id) => readCloudBaseTransactionDocument(tx, decisionFacts, id),
-    listFeeVersions: async () => ({ rows: [], more: false }),
+    listFeeVersions: async (tx, stageId) => {
+      if (!proofScope) return { rows: [], more: false };
+      const stage = await readCloudBaseTransactionDocument(tx, stages, stageId);
+      const rows = await Promise.all(stage.historyIds.map(id => readCloudBaseTransactionDocument(tx, fees, id)));
+      return { rows, more: false };
+    },
     encodeCursor: () => 'unused',
     decodeCursor: () => null,
-    mayReadProof: async () => false,
+    async mayReadProof(tx, actor, tradeId, feeId, proofId) {
+      if (!proofScope) return false;
+      const scope = await readCloudBaseTransactionDocument(tx, proofScope, feeId);
+      if (!scope?.complete || scope.tradeId !== tradeId) return false;
+      for (const id of scope.grantIds) {
+        const grant = await readCloudBaseTransactionDocument(tx, grants, id);
+        if (grant?.state === '生效' && grant.viewerId === actor && grant.tradeId === tradeId && grant.feeVersionId === feeId
+          && grant.scope === '当次凭据' && grant.proofId === proofId) return true;
+      }
+      return false;
+    },
     async applyDecision(tx, input) {
       const { linkedContent: link, tradeId, stageId, feeId, feeVersion, tradeVersion } = input;
       assert.ok(link);
@@ -4491,10 +4526,9 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
     ['费用决定原键查回', observed.lookup]]) assert.ok(doc.includes(`| ${label} | ${count} |`), label);
 });
 
-test('FR00-85 linked withdrawal proposal is exercised only in the synthetic transaction fixture', async t => {
-  const { verifyLinkedWithdrawal } = require('./helpers/fr00-85-linked-withdrawal.cjs');
-  await verifyLinkedWithdrawal({ ...linkedProposalFixture(t), ...loaded.exports, invocation, owner, appId, environmentId,
-    tables, grants, outbox, fixtureHash, latch });
+test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped grants and delivers one notice', async t => {
+  const { verifyLinkedWithdrawal, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
 });
 
 test('FR00-84 independent proposal withdrawal keeps the active agreement and both historical receipts', async t => {

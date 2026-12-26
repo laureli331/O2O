@@ -37,7 +37,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const fee = trusted.fee;
   if (fee?.proposal !== undefined && (!lifecycle || typeof fee.proposal?.readFacts !== 'function' || typeof fee.proposal?.bind !== 'function'
     || (fee.proposal.createFirst !== undefined && typeof fee.proposal.createFirst !== 'function')
-    || (fee.proposal.withdrawFirst !== undefined && typeof fee.proposal.withdrawFirst !== 'function'))) {
+    || (fee.proposal.withdrawFirst !== undefined && typeof fee.proposal.withdrawFirst !== 'function')
+    || (fee.proposal.linkedWithdrawal !== undefined && (typeof fee.proposal.linkedWithdrawal?.readProofScope !== 'function'
+      || typeof fee.proposal.linkedWithdrawal.readGrant !== 'function' || typeof fee.proposal.linkedWithdrawal.withdraw !== 'function')))) {
     throw new Error('REPAIR_PROPOSAL_INVALID_CONFIGURATION');
   }
   if (fee !== undefined && (!fee || ![fee.readStage, fee.readFee, fee.listFeeVersions, fee.encodeCursor, fee.decodeCursor,
