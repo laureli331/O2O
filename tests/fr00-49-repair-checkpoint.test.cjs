@@ -42,3 +42,19 @@ test('FR00-49 keeps live PG, permission and device acceptance pending', () => {
   assert.match(doc, /维修真实 PG 和真机验收须独立审批/);
   assert.equal(doc.includes('\\\\'), false, 'PowerShell paths use single separators');
 });
+
+test('维修调度交接保留验收边界和独立首项的两条路径', () => {
+  const handoff = read('docs/fr00-dispatch-handoff.md');
+  for (const [, target] of handoff.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g)) {
+    assert.ok(read('docs/' + target), target);
+  }
+  assert.match(handoff, /2026-12-31 是维修真机端到端修复检查点，非上线日期/);
+  assert.match(handoff, /FR01 未放行，A3-03 保持 HOLD，OPPO B 来源探针挂起/);
+  assert.match(handoff, /真实 PG 待验[\s\S]*真机待验/);
+  assert.match(handoff, /真实 PG 与真机验收分别报用户确认/);
+  assert.match(handoff, /FR00-81[^\n]*夹具提供的待定首项/);
+  const next = handoff.split('## 下一单元 FR00-82')[1];
+  assert.ok(next);
+  assert.match(next, /trade\.proposeChange` → `fee\.propose` 和 `fee\.propose` → `trade\.proposeChange/);
+  assert.match(next, /首项独立提交并查回[\s\S]*fee\.decide[\s\S]*整笔回滚/);
+});
