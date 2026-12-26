@@ -3280,3 +3280,367 @@ test('FR00-74 bundled contact queries recheck directional grants, current versio
     assert.ok(doc.includes(`| ${label} | ${count} |`), label);
   }
 });
+
+function assertLifecycleTrace(observed, counts) {
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-75-repair-lifecycle.md'), 'utf8');
+  for (const [key, [label, expected]] of Object.entries(counts)) {
+    assert.equal(observed[key], expected, label);
+    assert.ok(doc.includes(`| ${label} | ${observed[key]} |`), label);
+  }
+}
+
+function lifecycleFixture(t) {
+  const setup = publicRepairFixture(t);
+  const { f, config, bundle, notifications, contacts, contactVersions, publish } = setup;
+  const trades = 'sp08_selection_trades', changes = 'synthetic_changes', facts = 'synthetic_lifecycle', scopes = 'synthetic_account_scope';
+  const applicant = { ...invocation, openId: 'provider' };
+  const now = config.time.nowMilliseconds;
+  const proofs = [];
+  const lifecycle = {
+    readVerifiedInternalInvocation: context => context,
+    readLifecycle: (tx, id) => readCloudBaseTransactionDocument(tx, facts, id),
+    readChange: (tx, id) => readCloudBaseTransactionDocument(tx, changes, id),
+    readAccountScope: (tx, id) => readCloudBaseTransactionDocument(tx, scopes, id),
+    async updateChange(tx, id, version, state, decidedAt) {
+      const current = await lifecycle.readChange(tx, id);
+      if (current?.version !== version || current.state !== 'pending') return 0;
+      return (await tx.collection(changes).doc(id).update({ version: version + 1, state, decidedAt })).updated;
+    },
+    async verifyPhone(_tx, accountId, code) {
+      proofs.push(code);
+      if (code === 'invalid-proof') return null;
+      return { accountId: code === 'wrong-owner' ? 'other' : accountId, authorized: code !== 'unconfirmed',
+        verified: code !== 'unverified', verifiedAt: now(), expiresAt: code === 'expired' ? now() : now() + 1000,
+        phone: accountId === owner ? '00000000030' : '00000000040' };
+    },
+    async updatePhone(tx, accountId, version, contactVersion, phone, phoneVerifiedAt) {
+      const current = await config.publicRepair.readContactVersion(tx, accountId);
+      if (current?.version !== version || current.contactVersion !== contactVersion) return 0;
+      const meta = await tx.collection(contactVersions).doc(accountId).update({ version: version + 1, contactVersion: contactVersion + 1 });
+      if (meta.updated !== 1) return 0;
+      return (await tx.collection(contacts).doc(accountId).update({ contactVersion: contactVersion + 1, phone, phoneVerifiedAt })).updated;
+    },
+  };
+  const runtime = { ...config, publicRepair: { ...config.publicRepair, lifecycle } };
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, runtime);
+  const post = async (path, request, caller = invocation) => {
+    const reply = await gateway.http('POST', '/api/v1/' + path, JSON.stringify(request), caller);
+    return JSON.parse(reply.body);
+  };
+  const cloud = (module, request, caller = invocation) => gateway.cloud({ module, request }, caller);
+  const query = (module, command, caller = invocation) => cloud('operation', { protocolVersion: 1, requestId: 'query-75',
+    objectId: command.objectId, operation: 'getResult', payload: { module, originalOperation: command.operation,
+      originalOperationKey: command.operationKey } }, caller);
+  const contact = (tradeId, scope, caller) => post('trade/getContact', { protocolVersion: 1, requestId: 'contact-75',
+    objectId: tradeId, operation: 'getContact', payload: { scope } }, caller);
+  const list = caller => cloud('notification', { protocolVersion: 1, requestId: 'list-75', objectId: 'me', operation: 'list', payload: {} }, caller);
+  const consume = require(join(setup.output, 'fr00Tx02Notice25', 'index.js')).bindLocalRuntime(f.database,
+    { nowMilliseconds: now, readVerifiedInternalInvocation: value => value });
+  const deliver = id => consume(id, { environmentId, scope: 'tx02-notice-consume' });
+  const seedTrade = (id, change) => {
+    const trade = { ...f.read(trades, id), ...change };
+    f.seed(trades, id, trade);
+    f.seed(facts, id, { complete: true, tradeId: id, termsId: trade.termsId, tradeVersion: trade.version, protected: false,
+      effectiveDeadline: trade.dueAt, feeState: 'none', openObjectionId: trade.openObjectionId, feeObjectionId: trade.feeObjectionId,
+      pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId });
+  };
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  for (const accountId of [owner, 'applicant']) {
+    f.seed(contactVersions, accountId, { ...f.read(contactVersions, accountId), version: 1 });
+  }
+  const journey = async (name, withAddress = true) => {
+    const address = { contact: '上门联系人', phone: '00000000001', community: '幸福社区', detailAddress: '合成详址' };
+    const payload = withAddress ? { ...publish.payload, privateData: { serviceAddress: address } } : publish.payload;
+    const published = await post('demand/publish', { ...publish, requestId: name, operationKey: name, payload });
+    assert.equal(published.status, 'succeeded');
+    const { roundId, roundVersion, revisionId, version } = published.value;
+    const apply = { protocolVersion: 1, requestId: 'apply-' + name, operationKey: 'apply-' + name, objectId: roundId,
+      operation: 'submit', expectedVersion: roundVersion, payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+        terms: {}, policyId: 'policy-1', acknowledged: true } };
+    const applied = await post('application/submit', apply, applicant);
+    assert.equal(applied.status, 'succeeded');
+    const a = applied.value;
+    const select = { protocolVersion: 1, requestId: 'select-' + name, operationKey: 'select-' + name, objectId: roundId,
+      operation: 'selectApplicant', expectedVersion: roundVersion, payload: { demandVersion: version, applicationId: a.applicationId,
+        applicationVersion: a.version, applicationRevisionId: a.applicationRevisionId, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+    const selected = await post('trade/selectApplicant', select);
+    assert.equal(selected.status, 'succeeded');
+    seedTrade(selected.value.tradeId, {});
+    return selected.value;
+  };
+  const pending = (tradeId, kind, authorId = owner) => {
+    const trade = f.read(trades, tradeId);
+    const id = kind + '-' + tradeId;
+    f.seed(changes, id, { tradeId, kind, authorId, reviewerId: authorId === owner ? 'applicant' : owner,
+      baseTermsId: trade.termsId, state: 'pending', receivedAt: now(), version: 1 });
+    seedTrade(tradeId, { [kind === 'cancel' ? 'pendingCancelId' : 'pendingExtensionId']: id });
+    return id;
+  };
+  const snapshot = () => [f.businessState(), f.all(changes), f.all(contacts), f.all(contactVersions), f.all(setup.collections.idempotency), f.all(tables.controls)];
+  const assertRollback = async run => {
+    const before = snapshot();
+    const result = await run();
+    assert.ok(result.status === 'rejected' || result.status === 'unknown' || result.blocked);
+    assert.deepEqual(snapshot(), before);
+  };
+  const terminal = async (tradeId, state) => {
+    assert.equal(f.read(trades, tradeId).state, state);
+    const affected = f.all(grants).filter(g => g.tradeId === tradeId);
+    assert.ok(affected.length >= 2);
+    assert.ok(affected.every(g => g.state === 'revoked' && g.revokedAt <= now()));
+    for (const caller of [invocation, applicant]) {
+      for (const scope of ['交易联系', '履约地址']) {
+        const result = await contact(tradeId, scope, caller);
+        assert.equal(result.error.code, 'GRANT_EXPIRED');
+        assert.equal(Object.hasOwn(result, 'value'), false);
+      }
+    }
+  };
+  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, facts, scopes, proofs, now,
+    applicant, journey, pending, seedTrade, snapshot, terminal, assertRollback };
+}
+
+test('FR00-75 internal expiry waits for the effective deadline, then revokes grants and delivers once', async t => {
+  const { f, gateway, journey, pending, trades, changes, facts, termsCollection, seedTrade, snapshot, terminal, assertRollback,
+    applicant, list, deliver, measure, observed, cloud } = lifecycleFixture(t);
+  const { tradeId, dueAt, termsId } = await journey('expire-75');
+  const cancel = pending(tradeId, 'cancel');
+  const extension = pending(tradeId, 'extension');
+  seedTrade(tradeId, { pendingFeeId: 'fee-75', feeObjectionId: 'fee-objection-75' });
+  const job = { source: 'internal-job', environmentId, tradeId, scope: 'job.expireTrade', requestId: 'expire-75' };
+  const expire = () => gateway.expireTrade(tradeId, job);
+  const start = f.calls.length;
+  for (const change of [{ source: undefined }, { source: 'client' }, { environmentId: 'other' },
+    { scope: 'wrong' }, { tradeId: 'other' }, { requestId: undefined }]) {
+    assert.equal((await gateway.expireTrade(tradeId, { ...job, ...change })).status, 'rejected');
+  }
+  assert.deepEqual(await cloud('job', { operation: 'expireTrade', objectId: tradeId }), { transportError: 'ACCESS_DENIED' });
+  assert.equal(f.calls.length, start);
+  const factsRow = { ...f.read(facts, tradeId), feeState: 'pending' };
+  f.seed(facts, tradeId, factsRow);
+  f.setClock(dueAt);
+  await assertRollback(expire);
+  f.setClock(dueAt + 1);
+  for (const change of [{ complete: false }, { protected: true }, { effectiveDeadline: dueAt + 1 },
+    { effectiveDeadline: dueAt - 1 }, { openObjectionId: 'other' }, { tradeVersion: 9 }, { feeState: undefined }]) {
+    f.seed(facts, tradeId, { ...factsRow, ...change });
+    await assertRollback(expire);
+  }
+  seedTrade(tradeId, { openObjectionId: 'delivery-75' });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), feeState: 'pending' });
+  await assertRollback(expire);
+  seedTrade(tradeId, { openObjectionId: undefined });
+  f.seed(facts, tradeId, factsRow);
+  const terms = f.read(termsCollection, termsId);
+  f.seed(termsCollection, termsId, { ...terms, initialSourceId: undefined });
+  await assertRollback(expire);
+  f.seed(termsCollection, termsId, terms);
+  for (const name of [changes, trades, grants, outbox]) {
+    if (name === outbox) f.failInsert(name);
+    else f.failUpdate(name, 0);
+    await assertRollback(expire);
+    f.failUpdate(undefined);
+    f.failInsert(undefined);
+  }
+  const result = await measure('expire', expire);
+  assert.deepEqual(result, { state: 'ended', endedAt: dueAt + 1, blocked: false });
+  await terminal(tradeId, 'ended');
+  assert.equal(f.read(trades, tradeId).pendingFeeId, 'fee-75');
+  assert.equal(f.read(changes, cancel).state, 'closed');
+  assert.equal(f.read(changes, extension).state, 'closed');
+  const after = snapshot();
+  assert.deepEqual(await measure('repeat', expire), result);
+  assert.deepEqual(snapshot(), after);
+  const events = f.all(outbox).filter(event => event.result === 'trade-ended');
+  assert.equal(events.length, 2);
+  for (const event of events) {
+    assert.equal(await measure('delivery', () => deliver(event._id)), 'delivered');
+    assert.equal(await measure('redelivery', () => deliver(event._id)), 'replayed');
+  }
+  for (const caller of [invocation, applicant]) {
+    const inbox = await measure('list', () => list(caller));
+    assert.deepEqual(inbox.value.items.map(row => row.template), ['trade-ended']);
+  }
+  assert.deepEqual((await list({ ...invocation, openId: 'visitor' })).value.items, []);
+  assertLifecycleTrace(observed, { expire: ['正常结束，含待定取消和延期', 30], repeat: ['重复到期扫描', 3],
+    delivery: ['结束通知投递', 6], redelivery: ['结束通知重复投递', 5], list: ['本人列表，单条通知', 7] });
+});
+
+test('FR00-75 cancellation requires the other party and the current proposal, then rolls back or revokes atomically', async t => {
+  const { f, journey, pending, changes, facts, trades, seedTrade, snapshot, terminal, assertRollback, applicant, list, deliver,
+    measure, observed, post, query, cloud, collections } = lifecycleFixture(t);
+  const { tradeId, dueAt } = await journey('cancel-75');
+  const changeId = pending(tradeId, 'cancel');
+  const command = { protocolVersion: 1, requestId: 'cancel-75', operationKey: 'cancel-75', objectId: changeId,
+    operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意' } };
+  const cancel = () => post('trade/decideChange', command, applicant);
+  for (const caller of [invocation, { ...invocation, openId: 'visitor' }, null]) {
+    await assertRollback(() => post('trade/decideChange', command, caller));
+  }
+  for (const change of [{ expectedVersion: 2 }, { payload: { decision: '拒绝' } }, { payload: { decision: '同意', actor: owner } }]) {
+    await assertRollback(() => post('trade/decideChange', { ...command, ...change }, applicant));
+  }
+  const proposal = f.read(changes, changeId);
+  for (const change of [{ expiresAt: proposal.receivedAt }, { state: 'withdrawn' }, { baseTermsId: 'wrong' },
+    { reviewerId: owner }, { authorId: 'visitor' }, { kind: 'extension' }]) {
+    f.seed(changes, changeId, { ...proposal, ...change });
+    await assertRollback(cancel);
+  }
+  f.seed(changes, changeId, proposal);
+  const factsRow = f.read(facts, tradeId);
+  f.seed(facts, tradeId, { ...factsRow, feeState: 'pending' });
+  await assertRollback(cancel);
+  seedTrade(tradeId, { openObjectionId: 'missing' });
+  await assertRollback(cancel);
+  seedTrade(tradeId, { openObjectionId: undefined });
+  f.setClock(dueAt + 1);
+  await assertRollback(cancel);
+  f.setClock(dueAt);
+  for (const collection of [changes, trades, grants]) {
+    f.failUpdate(collection, 0);
+    await assertRollback(cancel);
+    f.failUpdate(undefined);
+  }
+  for (const collection of [outbox, collections.idempotency]) {
+    f.failInsert(collection);
+    await assertRollback(cancel);
+    f.failInsert(undefined);
+  }
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await measure('cancel', cancel)).status, 'unknown');
+  const recovered = await measure('query', () => query('trade', command, applicant));
+  assert.equal(recovered.value.original.value.state, 'approved');
+  assert.equal(f.read(changes, changeId).state, 'approved');
+  await terminal(tradeId, 'cancelled');
+  const after = snapshot();
+  assert.deepEqual(await cloud('trade', { ...command, requestId: 'retry' }, applicant), recovered.value.original);
+  assert.equal((await query('trade', command, invocation)).status, 'unknown');
+  await assertRollback(() => post('trade/decideChange', { ...command, payload: { ...command.payload, keepIncurredFee: true } }, applicant));
+  assert.deepEqual(snapshot(), after);
+  const events = f.all(outbox).filter(event => event.result === 'trade-cancelled');
+  assert.equal(events.length, 2);
+  for (const event of events) {
+    assert.equal(await deliver(event._id), 'delivered');
+    assert.equal(await deliver(event._id), 'replayed');
+  }
+  for (const caller of [invocation, applicant]) assert.equal((await list(caller)).value.items[0].template, 'trade-cancelled');
+  assertLifecycleTrace(observed, { cancel: ['对方确认取消', 32], query: ['取消原键查回', 6] });
+});
+
+test('FR00-75 verified phone changes cover the account scope, never revive grants and notify only the current counterparties', async t => {
+  const { f, bundle, runtime, notifications, journey, pending, trades, facts, seedTrade, snapshot, assertRollback, applicant,
+    contacts, contactVersions, scopes, proofs, objections, list, deliver, measure, observed, post, query, cloud, contact, collections, now } = lifecycleFixture(t);
+  const active = await journey('active-75');
+  const disputed = await journey('disputed-75', false);
+  const cancelled = await journey('cancelled-75');
+  const revoked = await journey('revoked-75');
+  const changeId = pending(cancelled.tradeId, 'cancel', 'applicant');
+  const decision = { protocolVersion: 1, requestId: 'cancel-before-phone', operationKey: 'cancel-before-phone', objectId: changeId,
+    operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意' } };
+  assert.equal((await post('trade/decideChange', decision)).status, 'succeeded');
+  seedTrade(disputed.tradeId, { openObjectionId: 'dispute-75' });
+  const objection = { tradeId: disputed.tradeId, kind: 'delivery', state: 'active', openedBy: owner, receivedAt: now(),
+    effectiveDeadline: disputed.dueAt, viewerId: 'applicant', neededFields: ['phone'] };
+  f.seed(objections, 'dispute-75', objection);
+  const revokedGrants = f.all(grants).filter(g => g.tradeId === revoked.tradeId && g.subjectId === owner);
+  for (const grant of revokedGrants) {
+    f.seed(grants, grant._id, { ...grant, state: grant.scope === 'trade-contact' ? 'revoked' : 'expired', revokedAt: now() });
+  }
+  const inactive = () => f.all(grants).filter(g => [revoked.tradeId, cancelled.tradeId].includes(g.tradeId) && g.subjectId === owner);
+  const beforeInactive = inactive();
+  const subjectGrantIds = account => f.all(grants).filter(grant => grant.subjectId === account && grant.state === 'active').map(grant => grant._id);
+  const scope = { accountId: owner, complete: true, contactVersion: 5, otherAuthorizations: false,
+    subjectGrantIds: subjectGrantIds(owner),
+    tradeIds: [active.tradeId, disputed.tradeId, cancelled.tradeId, revoked.tradeId] };
+  const command = { protocolVersion: 1, requestId: 'phone-75', operationKey: 'phone-75', objectId: owner,
+    operation: 'bindPhone', expectedVersion: 1, payload: { phoneCode: 'proof-75' } };
+  const bind = (request = command, caller = invocation) => post('account/bindPhone', request, caller);
+  const bindCode = code => bind({ ...command, payload: { phoneCode: code } });
+  for (const field of Object.keys(runtime.publicRepair.lifecycle)) {
+    const lifecycle = { ...runtime.publicRepair.lifecycle, [field]: undefined };
+    assert.throws(() => bundle.bindLocalRuntime(f.database, notifications, { ...runtime,
+      publicRepair: { ...runtime.publicRepair, lifecycle } }), /REPAIR_LIFECYCLE_INVALID_CONFIGURATION/);
+  }
+  for (const caller of [applicant, null, { ...invocation, openId: 'visitor' }]) await assertRollback(() => bind(command, caller));
+  await assertRollback(() => bind({ ...command, expectedVersion: 2 }));
+  await assertRollback(() => bind({ ...command, payload: { phone: '00000000030' } }));
+  await assertRollback(bind);
+  for (const change of [{ complete: false }, { accountId: 'other' }, { otherAuthorizations: true }, { contactVersion: 4 },
+    { tradeIds: [active.tradeId, active.tradeId] }, { tradeIds: ['missing'] }, { tradeIds: [active.tradeId] },
+    { subjectGrantIds: undefined }, { subjectGrantIds: [] }, { subjectGrantIds: subjectGrantIds('applicant') },
+    { subjectGrantIds: [...scope.subjectGrantIds, 'unknown-grant'] }, { subjectGrantIds: [...scope.subjectGrantIds, scope.subjectGrantIds[0]] }]) {
+    f.seed(scopes, owner, { ...scope, ...change });
+    await assertRollback(bind);
+  }
+  f.seed(scopes, owner, scope);
+  const viewerMeta = f.read(contactVersions, 'applicant');
+  f.seed(contactVersions, 'applicant', { ...viewerMeta, active: false });
+  await assertRollback(bind);
+  f.seed(contactVersions, 'applicant', viewerMeta);
+  f.seed(objections, 'dispute-75', { ...objection, tradeId: active.tradeId });
+  await assertRollback(bind);
+  f.seed(objections, 'dispute-75', objection);
+  assert.deepEqual(proofs, []);
+  for (const code of ['invalid-proof', 'wrong-owner', 'unconfirmed', 'unverified', 'expired', '00000000030']) {
+    await assertRollback(() => bindCode(code));
+  }
+  for (const collection of [contacts, contactVersions, grants]) {
+    f.failUpdate(collection, 0);
+    await assertRollback(() => bindCode('failure-' + collection));
+    f.failUpdate(undefined);
+  }
+  for (const collection of [outbox, collections.idempotency]) {
+    f.failInsert(collection);
+    await assertRollback(() => bindCode('failure-' + collection));
+    f.failInsert(undefined);
+  }
+  const before = snapshot();
+  assert.deepEqual((await contact(active.tradeId, '交易联系', applicant)).value, { phone: '00000000010', wechatHandle: 'synthetic-wechat' });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await measure('phone', bind)).status, 'unknown');
+  const recovered = await measure('phoneQuery', () => query('account', command));
+  assert.deepEqual(recovered.value.original.value, { maskedPhone: '000****0030', contactVersion: 6, version: 2, verifiedAt: now() });
+  assert.notDeepEqual(snapshot(), before);
+  const after = snapshot();
+  assert.deepEqual(await measure('phoneReplay', () => bind({ ...command, requestId: 'retry' })), recovered.value.original);
+  await assertRollback(() => bindCode('different-proof'));
+  assert.deepEqual(snapshot(), after);
+  assert.equal(proofs.filter(code => code === 'proof-75').length, 1);
+  assert.equal(proofs.includes('different-proof'), false);
+  assert.equal((await query('account', command, applicant)).status, 'rejected');
+  assert.deepEqual(inactive(), beforeInactive);
+  assert.deepEqual((await contact(active.tradeId, '交易联系', applicant)).value, { phone: '00000000030', wechatHandle: 'synthetic-wechat' });
+  assert.deepEqual((await contact(disputed.tradeId, '交易联系', applicant)).value, { phone: '00000000030' });
+  assert.equal((await contact(active.tradeId, '履约地址', applicant)).value.serviceAddress.phone, '00000000001');
+  for (const trade of [cancelled, revoked]) assert.equal((await contact(trade.tradeId, '交易联系', applicant)).error.code, 'GRANT_EXPIRED');
+  assert.equal((await contact(active.tradeId, '交易联系', { ...invocation, openId: 'visitor' })).error.code, 'GRANT_EXPIRED');
+  const ownerEvents = f.all(outbox).filter(event => event.result === 'phone-changed');
+  assert.equal(ownerEvents.length, 2);
+  assert.ok(ownerEvents.every(event => event.recipientId === 'applicant'));
+  assert.deepEqual(new Set(ownerEvents.map(event => event.tradeId)), new Set([active.tradeId, disputed.tradeId]));
+  f.seed(objections, 'dispute-75', { ...objection, viewerId: owner });
+  f.seed(scopes, 'applicant', { ...scope, accountId: 'applicant', contactVersion: 8, subjectGrantIds: subjectGrantIds('applicant') });
+  const provider = { ...command, requestId: 'provider-75', objectId: 'applicant', operationKey: 'provider-75', payload: { phoneCode: 'provider-proof' } };
+  assert.equal((await cloud('account', provider, applicant)).status, 'succeeded');
+  assert.deepEqual((await contact(active.tradeId, '交易联系', invocation)).value, { phone: '00000000040' });
+  assert.deepEqual((await contact(disputed.tradeId, '交易联系', invocation)).value, { phone: '00000000040' });
+  const activeCancel = pending(active.tradeId, 'cancel', 'applicant');
+  assert.equal((await post('trade/decideChange', { ...decision, objectId: activeCancel, requestId: 'later-cancel', operationKey: 'later-cancel' })).status, 'succeeded');
+  const delayed = ownerEvents.find(event => event.tradeId === active.tradeId);
+  assert.equal(await measure('lateDelivery', () => deliver(delayed._id)), 'delivered');
+  assert.equal(await deliver(delayed._id), 'replayed');
+  assert.equal((await contact(active.tradeId, '交易联系', applicant)).error.code, 'GRANT_EXPIRED');
+  const events = f.all(outbox).filter(event => event.result === 'phone-changed');
+  for (const event of events.filter(event => event._id !== delayed._id)) assert.equal(await deliver(event._id), 'delivered');
+  for (const caller of [invocation, applicant]) {
+    const inbox = await list(caller);
+    assert.ok(inbox.value.items.every(n => n.template === 'phone-changed' && n.summary === '对方已更新联系电话'));
+    assert.equal(inbox.value.items.length, caller === invocation ? 3 : 2);
+    assert.doesNotMatch(JSON.stringify(inbox), /000000000|proof-|上门联系人|合成详址/);
+  }
+  assert.deepEqual((await list({ ...invocation, openId: 'visitor' })).value.items, []);
+  assert.doesNotMatch(JSON.stringify([f.all(notices), f.all(outbox), f.all(collections.idempotency)]), /000000000|proof-|上门联系人|合成详址/);
+  assert.doesNotMatch(JSON.stringify(f.calls), /proof-75|provider-proof/);
+  assertLifecycleTrace(observed, { phone: ['账号换号，四笔交易', 56], phoneQuery: ['换号原键查回', 6],
+    phoneReplay: ['换号同键重放', 6], lateDelivery: ['取消后延迟投递换号通知', 7] });
+});

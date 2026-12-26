@@ -58,6 +58,24 @@ export function parseRepairContactQuery(input: unknown) {
   } catch { return null; }
 }
 
+export function parseRepairLifecycleCommand(input: unknown) {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const { requestId, operationKey, objectId, operation, expectedVersion, payload } = parsed.value;
+    if (!id(requestId) || !id(objectId) || !version(expectedVersion) || !record(payload)) return null;
+    const base = { requestId, operationKey, objectId, expectedVersion };
+    if (operation === 'bindPhone' && only(payload, ['phoneCode']) && id(payload.phoneCode)) {
+      return { ...base, operation: 'account.bindPhone', phoneCode: payload.phoneCode } as const;
+    }
+    if (operation === 'decideChange' && only(payload, ['decision', 'keepIncurredFee']) && payload.decision === '同意'
+      && (payload.keepIncurredFee === undefined || typeof payload.keepIncurredFee === 'boolean')) {
+      return { ...base, operation: 'trade.decideChange', keepIncurredFee: payload.keepIncurredFee } as const;
+    }
+    return null;
+  } catch { return null; }
+}
+
 /** Repair-only subset. Validate the draft before projecting the four task fields. */
 export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
   try {

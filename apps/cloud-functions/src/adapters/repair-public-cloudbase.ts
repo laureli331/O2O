@@ -7,7 +7,9 @@ import { persistNewRequestCommand } from '../../../../packages/shared/src/applic
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
 import { createCloudBaseRequestSelectionSubmit, type SelectionTransaction } from './request-selection-cloudbase-submit';
 import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } from './request-selection-cloudbase-records';
-import { createLocalSelectionEffects, readLocalSelectionGrant } from './request-selection-cloudbase-effects';
+import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
+import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
+import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
@@ -15,7 +17,9 @@ import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocati
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
-  'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'>;
+  'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
+    readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
+  };
 export interface RepairPublicConfiguration {
   readonly collections: WriteArguments[1]; readonly time: WriteArguments[2]; readonly sha256: WriteArguments[3];
   readonly repair: NonNullable<WriteArguments[4]>; readonly trusted: RepairPublicTrustedPorts;
@@ -26,6 +30,11 @@ export interface RepairPublicConfiguration {
 /** Local candidate composition. Platform trust and terms storage must be supplied explicitly. */
 export function createCloudBaseRepairPublicGateway(database: CloudBaseF09TransactionDatabase<SelectionTransaction>, config: RepairPublicConfiguration) {
   const { collections: c, repair, trusted } = config;
+  const lifecycle = trusted.lifecycle;
+  if (lifecycle !== undefined && (!lifecycle || ![lifecycle.readLifecycle, lifecycle.readChange, lifecycle.updateChange,
+    lifecycle.readAccountScope, lifecycle.verifyPhone, lifecycle.updatePhone, lifecycle.readVerifiedInternalInvocation].every(fn => typeof fn === 'function'))) {
+    throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
+  }
   if (!repair.collections.applicationRevisions || c.demands !== localTx02SelectionCollections.demands
     || c.applications !== localTx02SelectionCollections.applications || !/^wx[0-9a-f]{16}$/.test(config.expectedWechatAppId)
     || !config.expectedEnvironmentId?.trim() || typeof config.readVerifiedInvocation !== 'function'
@@ -43,7 +52,45 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     (tx, id) => accounts.readQualification(tx, id, true), repair.collections);
   const sameTransaction = (tx: SelectionTransaction) => async <R>(work: (view: SelectionTransaction) => Promise<R>) => work(tx);
 
-  async function handle(mode: 'submit' | 'query' | 'contact', input: unknown, context: unknown) {
+  const common: Omit<RepairPublicGatewayPorts<SelectionTransaction>, 'resolveAccount' | 'write' | 'select' | 'createTerms'> = {
+    runAtomic, sha256: config.sha256, nowMilliseconds: config.time.nowMilliseconds,
+    readReceipt: storage.readIdempotency, createReceipt: storage.createIdempotency,
+    readDemand: storage.readDemand, readRound: (tx, id) => read(tx, repair.collections.rounds, id),
+    readRevision: (tx, id) => read(tx, repair.collections.revisions, id),
+    readApplication: (tx, id) => read(tx, c.applications, id),
+    readApplicationRevision: (tx, id) => read(tx, applicationRevisions, id),
+    readTrade: (tx, id) => read(tx, 'sp08_selection_trades', id),
+    catalog: trusted.catalog, profile: trusted.profile, policy: trusted.policy, readTerms: trusted.readTerms,
+    readContactVersion: trusted.readContactVersion, readVerifiedContact: trusted.readVerifiedContact,
+    readObjection: trusted.readObjection, readGrant: readLocalSelectionGrant,
+    readDemandPrivate: (tx, id) => read(tx, c.demandPrivate, id),
+  };
+  async function update(tx: SelectionTransaction, collection: string, id: string, fields: object) {
+    const result: unknown = await tx.collection(collection).doc(id).update(fields);
+    if (typeof result !== 'object' || !result || !('updated' in result) || result.updated !== 1 || ('code' in result && result.code)) {
+      throw new Error('REPAIR_UPDATE_UNCONFIRMED');
+    }
+  }
+  function lifecycleService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    if (!lifecycle) throw new Error('REPAIR_LIFECYCLE_UNAVAILABLE');
+    return createRepairLifecycle({ ...common, ...accounts.writeControl, resolveAccount, ...lifecycle,
+      updateTrade: (tx, id, fields) => update(tx, 'sp08_selection_trades', id, fields),
+      updateGrant: (tx, id, fields) => update(tx, localTx02EffectsCollections.grants, id, fields),
+      notify: insertRepairLifecycleNotice });
+  }
+  async function expireTrade(tradeId: unknown, context: unknown) {
+    if (!lifecycle || typeof tradeId !== 'string' || !tradeId || tradeId.trim() !== tradeId) return { status: 'rejected' };
+    let invocation;
+    try { invocation = lifecycle.readVerifiedInternalInvocation(context); } catch { return { status: 'rejected' }; }
+    const requestId = data(invocation, 'requestId');
+    if (data(invocation, 'source') !== 'internal-job' || data(invocation, 'scope') !== 'job.expireTrade' || data(invocation, 'environmentId') !== config.expectedEnvironmentId
+      || data(invocation, 'tradeId') !== tradeId || typeof requestId !== 'string' || !requestId || requestId.trim() !== requestId) {
+      return { status: 'rejected' };
+    }
+    try { return await lifecycleService(async () => null).expire(tradeId, requestId); }
+    catch { return { status: 'unknown' }; }
+  }
+  async function handle(mode: 'submit' | 'query' | 'contact' | 'lifecycle' | 'lifecycleQuery', input: unknown, context: unknown) {
     const requestId = data(input, 'requestId');
     if (typeof requestId !== 'string' || !requestId || requestId.trim() !== requestId) return null;
     let identity;
@@ -52,32 +99,20 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     if (!identity) return rejectRepairPublic(requestId, 'unauthenticated', 'ACCESS_DENIED');
     const verified = identity;
     const identityPorts = { expectedWechatAppId: config.expectedWechatAppId, readVerifiedWechatIdentity: async () => verified };
+    const resolveAccount = async (tx: SelectionTransaction) => {
+      const account = await resolveAccountIdentity({ ...identityPorts, findWechatAccountBindings: p => binding(tx, p) });
+      return account.kind === 'resolved' ? account.accountId : null;
+    };
     const gateway = createRepairPublicGateway<SelectionTransaction>({
-      runAtomic, sha256: config.sha256, nowMilliseconds: config.time.nowMilliseconds,
-      async resolveAccount(tx) {
-        const account = await resolveAccountIdentity({ ...identityPorts, findWechatAccountBindings: p => binding(tx, p) });
-        return account.kind === 'resolved' ? account.accountId : null;
-      },
-      readReceipt: storage.readIdempotency, createReceipt: storage.createIdempotency,
-      readDemand: storage.readDemand, readRound: (tx, id) => read(tx, repair.collections.rounds, id),
-      readRevision: (tx, id) => read(tx, repair.collections.revisions, id),
-      readApplication: (tx, id) => read(tx, c.applications, id),
-      readApplicationRevision: (tx, id) => read(tx, applicationRevisions, id),
-      readTrade: (tx, id) => read(tx, 'sp08_selection_trades', id),
-      catalog: trusted.catalog, profile: trusted.profile, policy: trusted.policy, readTerms: trusted.readTerms,
-      readContactVersion: trusted.readContactVersion, readVerifiedContact: trusted.readVerifiedContact,
-      readObjection: trusted.readObjection, readGrant: readLocalSelectionGrant,
-      readDemandPrivate: (tx, id) => read(tx, c.demandPrivate, id),
+      ...common, resolveAccount,
       async createTerms(tx, input, confirmedAt) {
         const terms = await trusted.createTerms(tx, input, confirmedAt);
         if (typeof terms !== 'object' || terms === null || !('_id' in terms) || typeof terms._id !== 'string' || !terms._id.trim()) {
           throw new Error('REPAIR_TERMS_UNCONFIRMED');
         }
-        const update: unknown = await tx.collection('sp08_selection_trades').doc(input.tradeId).update({ termsId: terms._id, policyId: input.policyId,
+        await update(tx, 'sp08_selection_trades', input.tradeId, { termsId: terms._id, policyId: input.policyId,
           state: 'active', confirmedAt, dueAt: input.dueAt, contactAccessVersion: 1,
           policyAcknowledgedBy: input.policyAcknowledgedBy, policyAcknowledgedAt: input.policyAcknowledgedAt });
-        if (typeof update !== 'object' || update === null || !('updated' in update) || update.updated !== 1
-          || ('code' in update && update.code)) throw new Error('REPAIR_TRADE_TERMS_UNCONFIRMED');
         return terms;
       },
       async write(tx, account, command, evidence) {
@@ -98,7 +133,12 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       },
       async select(tx, account, command, authorization) {
         const confirmedAt = config.time.nowMilliseconds();
-        const result = await createCloudBaseRequestSelectionSubmit(config.sha256, { ...createLocalSelectionEffects(authorization), ...selectionRecords,
+        const effects = createLocalSelectionEffects(authorization);
+        const result = await createCloudBaseRequestSelectionSubmit(config.sha256, { ...effects, ...selectionRecords,
+          async insertAuthorization(view, tradeId, trade, selection) {
+            if (lifecycle) await claimAccountWriteControl(view, trade.applicantAccountId, accounts.writeControl);
+            await effects.insertAuthorization(view, tradeId, trade, selection);
+          },
           ...identityPorts, ...accounts.writeControl, sha256Utf8Hex: config.sha256, nowMilliseconds: () => confirmedAt,
           runAtomic: sameTransaction(tx), findBindingsForWrite: binding,
           readPublisherQualification: (view, id) => accounts.readQualification(view, id, true) })(command);
@@ -109,6 +149,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       },
     });
     try {
+      if (mode === 'lifecycle' || mode === 'lifecycleQuery') {
+        if (!lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+        return await lifecycleService(resolveAccount).execute(input, mode === 'lifecycleQuery')
+          ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+      }
       if (mode === 'contact') {
         const query = parseRepairContactQuery(input);
         return query ? await gateway.contact(query) : rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
@@ -144,7 +189,10 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   }
   return { submit: (input: unknown, context: unknown) => handle('submit', input, context),
     query: (input: unknown, context: unknown) => handle('query', input, context),
-    contact: (input: unknown, context: unknown) => handle('contact', input, context) };
+    contact: (input: unknown, context: unknown) => handle('contact', input, context),
+    lifecycle: (input: unknown, context: unknown) => handle('lifecycle', input, context),
+    lifecycleQuery: (input: unknown, context: unknown) => handle('lifecycleQuery', input, context),
+    expireTrade };
 }
 function data(input: unknown, key: string): unknown {
   try {

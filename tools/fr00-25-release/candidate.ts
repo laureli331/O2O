@@ -120,9 +120,10 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     time: config.time, sha256: config.sha256, repair: config.repair, trusted: config.publicRepair,
     expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation }) : undefined;
   const repair = createLocalRepairRouter({ write, writeQuery, select, selectionQuery, withdrawalResult, publicRepair });
-  return createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
+  const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
     findBindingsForRead: query.findBindingsForRead }), fallback, repair);
+  return { ...gateway, expireTrade: publicRepair?.expireTrade };
 }
 
 type WithdrawalNoticeOptions = {

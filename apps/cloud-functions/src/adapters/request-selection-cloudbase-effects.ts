@@ -101,19 +101,49 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
   return grant?._id === id ? grant : null;
 }
 
+const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
+type LifecycleResult = keyof typeof lifecycleSummaries;
+function lifecycleResult(value: unknown): value is LifecycleResult {
+  return typeof value === 'string' && Object.hasOwn(lifecycleSummaries, value);
+}
+
+export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trade: { _id: string; objectId: string; round: number },
+  result: LifecycleResult, recipientId: string, sourceVersion: number, createdAtMs: number, requestId: string) {
+  const eventKey = stableKey('repair-lifecycle', trade._id, sourceVersion, result, recipientId);
+  const id = stableKey('outbox', eventKey, recipientId, 'in-app');
+  await insert(tx, outbox, id, { tradeId: trade._id, objectId: trade.objectId, round: trade.round,
+    sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs });
+}
+
+async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>) {
+  const { tradeId, objectId, round, recipientId, result, sourceVersion, eventKey } = intent;
+  if (!identifier(tradeId) || !identifier(objectId) || !identifier(recipientId) || !positive(round) || !positive(sourceVersion)
+    || !identifier(eventKey) || intent.channel !== 'in-app' || stableKey('outbox', eventKey, recipientId, 'in-app') !== intent._id) return false;
+  if (!lifecycleResult(result)) {
+    return sourceVersion >= 2 && (result === 'selection-confirmed' || result === 'selected' || result === 'not-selected')
+      && stableKey('selection-event', tradeId, sourceVersion, result) === eventKey;
+  }
+  if (eventKey !== stableKey('repair-lifecycle', tradeId, sourceVersion, result, recipientId)) return false;
+  const trade = await read(tx, tradeCollection, tradeId);
+  if (!trade || trade._id !== tradeId || trade.contactAccessVersion !== 1 || trade.objectId !== objectId || trade.round !== round
+    || (trade.publisherAccountId !== recipientId && trade.applicantAccountId !== recipientId)) return false;
+  if (result === 'phone-changed') {
+    const grant = await readLocalSelectionGrant(tx, tradeId, recipientId, 'trade-contact');
+    const subject = recipientId === trade.publisherAccountId ? trade.applicantAccountId : trade.publisherAccountId;
+    return !!grant && grant.tradeId === tradeId && grant.viewerId === recipientId && grant.subjectId === subject
+      && grant.scope === 'trade-contact' && positive(grant.contactVersion) && grant.contactVersion >= sourceVersion;
+  }
+  return trade.version === sourceVersion && trade.state === (result === 'trade-ended' ? 'ended' : 'cancelled') && trade.endedAt === intent.createdAtMs;
+}
+
 /** Internal consumer; the caller runs this in its own transaction over committed intents. */
 export async function deliverLocalSelectionNotice(tx: SelectionTransaction, id: string, deliveredAtMs: number) {
   if (!identifier(id) || !Number.isSafeInteger(deliveredAtMs) || deliveredAtMs < 0) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
   const intent = await read(tx, outbox, id);
   if (!intent) return 'not-found';
   if ('eventType' in intent) throw new Error('SELECTION_INVALID_NOTICE_DELIVERY');
-  const { eventKey, tradeId, objectId, round, sourceVersion, recipientId, result, channel, state } = intent;
-  if (intent._id !== id || !identifier(eventKey) || !identifier(tradeId) || !identifier(objectId) || !identifier(recipientId)
-    || typeof round !== 'number' || !Number.isSafeInteger(round) || round < 1 || channel !== 'in-app'
-    || typeof sourceVersion !== 'number' || !Number.isSafeInteger(sourceVersion) || sourceVersion < 2
-    || (result !== 'selection-confirmed' && result !== 'selected' && result !== 'not-selected')
-    || stableKey('selection-event', tradeId, sourceVersion, result) !== eventKey
-    || stableKey('outbox', eventKey, recipientId, channel) !== id) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
+  const { tradeId, objectId, round, recipientId, result, state } = intent;
+  if (intent._id !== id || !await validNotice(tx, intent)) throw new Error('SELECTION_INVALID_NOTICE_INTENT');
   const messageId = stableKey('notice', id);
   if (state === 'delivered') {
     const message = await read(tx, notices, messageId);
@@ -143,16 +173,13 @@ export async function readVerifiedSelectionNotice(tx: SelectionTransaction, id: 
   const i = await read(tx, outbox, n.intentId);
   if (!i || i._id !== n.intentId || 'eventType' in i || i.state !== 'delivered' || i.channel !== 'in-app'
     || i.recipientId !== account || i.objectId !== n.objectId || i.round !== n.round
-    || i.result !== n.result || !identifier(i.tradeId) || !identifier(i.eventKey) || !positive(i.sourceVersion)
-    || i.sourceVersion < 2 || i.deliveredAtMs !== n.createdAtMs
-    || (i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected')
-    || stableKey('selection-event', i.tradeId, i.sourceVersion, i.result) !== i.eventKey
-    || stableKey('outbox', i.eventKey, account, 'in-app') !== i._id
+    || i.result !== n.result || !identifier(i.tradeId) || i.deliveredAtMs !== n.createdAtMs || !await validNotice(tx, i)
     || n.tradeId !== (i.result === 'not-selected' ? undefined : i.tradeId)) return null;
   const version = n.version === undefined && n.readAtMs === null ? 1 : n.version;
   if (!((version === 1 && n.readAtMs === null)
     || (version === 2 && positive(n.readAtMs) && n.readAtMs >= n.createdAtMs))) return null;
-  const summaries = { 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
+  const summaries = { ...lifecycleSummaries, 'selection-confirmed': '已确认选人', selected: '你的申请已选中', 'not-selected': '本轮申请未选中' };
+  if (!lifecycleResult(i.result) && i.result !== 'selection-confirmed' && i.result !== 'selected' && i.result !== 'not-selected') return null;
   return { noticeId: id, version, template: i.result, summary: summaries[i.result],
     generatedAt: n.createdAtMs, ...(n.readAtMs === null ? {} : { readAt: n.readAtMs }) };
 }

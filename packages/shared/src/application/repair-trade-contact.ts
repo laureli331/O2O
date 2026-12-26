@@ -24,7 +24,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function id(value: unknown): value is string { return typeof value === 'string' && !!value && value.trim() === value; }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0; }
 
-function contactVersion(row: unknown, accountId: string) {
+export function contactVersion(row: unknown, accountId: string) {
   return record(row) && row.accountId === accountId && row.active === true && row.phoneVerification === 'verified'
     && positive(row.contactVersion) ? row.contactVersion : null;
 }
@@ -47,7 +47,7 @@ export async function prepareRepairAuthorization<T>(ports: RepairContactPorts<T>
 }
 
 type ContactQuery = NonNullable<ReturnType<typeof parseRepairContactQuery>>;
-interface ContactReadPorts<T> extends RepairContactPorts<T> {
+export interface ContactReadPorts<T> extends RepairContactPorts<T> {
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
   readonly nowMilliseconds: () => number;
@@ -59,7 +59,7 @@ interface ContactReadPorts<T> extends RepairContactPorts<T> {
 }
 
 /** A delivery objection limits disclosure to current, explicitly needed fields. A fee objection grants nothing. */
-async function permittedFields<T>(ports: ContactReadPorts<T>, tx: T, trade: Record<string, unknown>, viewer: string, now: number): Promise<readonly unknown[] | null> {
+export async function permittedFields<T>(ports: ContactReadPorts<T>, tx: T, trade: Record<string, unknown>, viewer: string, now: number): Promise<readonly unknown[] | null> {
   if (!positive(trade.dueAt) || !positive(trade.confirmedAt) || trade.confirmedAt > now || trade.confirmedAt >= trade.dueAt) return null;
   if (trade.openObjectionId === undefined) return now <= trade.dueAt ? ['phone', 'wechatHandle', 'serviceAddress'] : null;
   if (!id(trade.openObjectionId)) return null;
