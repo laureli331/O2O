@@ -82,8 +82,10 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           readAccountQualificationForWrite: (view, id) => accounts.readQualification(view, id, true) },
         (view, actor, parsed) => {
           if (actor !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
+          const serviceAddress = evidence && 'serviceAddress' in evidence ? evidence.serviceAddress : undefined;
+          const applicationEvidence = evidence && 'profileId' in evidence ? evidence : undefined;
           return persistNewRequestCommand(view, actor, parsed, { ...storage, repairApplications: { ...applicationPorts,
-            createRevision: (t, id, row) => applicationPorts.createRevision(t, id, { ...row, ...(evidence ?? {}) }) } });
+            createRevision: (t, id, row) => applicationPorts.createRevision(t, id, { ...row, ...applicationEvidence }) } }, serviceAddress);
         });
         if (result.kind !== 'handled') throw new Error('REPAIR_QUALIFICATION_DENIED');
         return result.result;

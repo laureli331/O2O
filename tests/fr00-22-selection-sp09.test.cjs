@@ -2687,7 +2687,7 @@ test('FR00-71 bundled gateway runs the local repair journey and public withdrawa
     withdrawQuery: 6, list: 12, read: 17, readQuery: 12, select: 33, selectQuery: 5 });
 });
 
-test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
+function publicRepairFixture(t) {
   const f = fixture(t, 'repair');
   f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
   const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
@@ -2696,7 +2696,7 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   const termsCollection = 'synthetic_fr72_terms', profiles = 'synthetic_fr72_profiles', policies = 'synthetic_fr72_policies';
   const catalog = 'synthetic_fr72_catalog';
   const reviews = 'synthetic_fr72_reviews';
-  f.seed(catalog, 'community-1', { name: '幸福社区' }); f.seed(catalog, 'category-1', { name: '家电' });
+  f.seed(catalog, 'community-1', { name: '幸福社区', unique: true }); f.seed(catalog, 'category-1', { name: '家电' });
   f.seed(reviews, 'review-1', { accountId: owner, title: '社区服务', description: '请帮忙处理', imageIds: [], state: 'approved' });
   f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', active: true });
   f.seed(policies, 'applicant:policy-1', { accountId: 'applicant', policyId: 'policy-1', kind: 'repair', active: true,
@@ -2708,7 +2708,7 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
       const community = await readCloudBaseTransactionDocument(tx, catalog, form.communityId);
       const category = await readCloudBaseTransactionDocument(tx, catalog, form.categoryId);
       return community && category ? { communityId: community._id, categoryId: category._id,
-        communityName: community.name, categoryName: category.name } : null;
+        communityName: community.name, communityNameUnique: community.unique, categoryName: category.name } : null;
     },
     profile: (tx, _account, id) => readCloudBaseTransactionDocument(tx, profiles, id),
     policy: (tx, account, id) => readCloudBaseTransactionDocument(tx, policies, account + ':' + id),
@@ -2749,6 +2749,11 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   const publish = { protocolVersion: 1, requestId: 'pub-72', operationKey: 'pub-key', objectId: 'me', operation: 'publish',
     payload: { form: { kind: '维修', title: '社区服务', description: '请帮忙处理', communityId: 'community-1', categoryId: 'category-1',
       imageIds: [], time: { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } } } };
+  return { f, output, catalog, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish };
+}
+
+test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
+  const { f, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish } = publicRepairFixture(t);
   const before = f.businessState();
   assert.equal((await post('/api/v1/demand/publish', { ...publish, payload: { ...publish.payload, privateData: {} } })).code, 400);
   assert.equal((await post('/api/v1/demand/publish', { ...publish, payload: {} })).code, 400);
@@ -2861,5 +2866,172 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
     `| 选人 | ${observed.select} | ${observed.selectQuery} |`,
   ]) {
     assert.ok(detail.includes(row), row);
+  }
+});
+
+test('FR00-73 bundled repair publication stores a four-field snapshot with no new read grants', async (t) => {
+  const { f, output, catalog, termsCollection, collections, gateway, post, lookup, observed, measure, publish } = publicRepairFixture(t);
+  const privateCollection = f.gatewayConfig.collections.demandPrivate;
+  const address = { contact: '合成联系人', phone: '00000000001', community: '幸福社区', detailAddress: '合成详址', remark: '合成备注' };
+  const snapshot = { contact: address.contact, phone: address.phone, community: address.community, detailAddress: address.detailAddress };
+  const command = { ...publish, requestId: 'pub-73', operationKey: 'key-73',
+    payload: { ...publish.payload, privateData: { serviceAddress: address } } };
+  const path = '/api/v1/demand/publish';
+  const submit = (serviceAddress, caller = invocation) => post(path, {
+    ...command, payload: { ...publish.payload, privateData: { serviceAddress } },
+  }, caller);
+  const recover = (caller = invocation) => lookup('me', 'demand', 'publish', command.operationKey, caller);
+  const applicant = { ...invocation, openId: 'provider' };
+  const assertPublic = value => assert.doesNotMatch(JSON.stringify(value),
+    /合成联系人|00000000001|合成详址|合成备注|serviceAddress|privateData|detailAddress|privateDetailAddress|"contact"|"phone"|"remark"/);
+  const before = f.businessState();
+  const keys = f.snapshotKeys();
+  const control = f.read(tables.controls, owner);
+  const assertRolledBack = () => {
+    assert.deepEqual(f.businessState(), before);
+    assert.deepEqual(f.snapshotKeys(), keys);
+    assert.deepEqual(f.read(tables.controls, owner), control);
+    assert.deepEqual(f.all(privateCollection), []);
+    assert.deepEqual(f.all(collections.idempotency), []);
+  };
+  for (const change of [{ contact: '' }, { contact: '甲'.repeat(21) }, { phone: '123' }, { phone: '０'.repeat(11) },
+    { detailAddress: '' }, { detailAddress: '甲'.repeat(201) }, { community: '' }, { remark: '甲'.repeat(101) },
+    { ownerAccountId: owner }, { addressId: 'address-1' }, { isDefault: true }]) {
+    assert.equal((await submit({ ...address, ...change })).code, 400);
+  }
+  for (const field of Object.keys(snapshot)) {
+    const incomplete = { ...address };
+    delete incomplete[field];
+    assert.equal((await submit(incomplete)).code, 400);
+  }
+  for (const field of ['pickup', 'destination', 'purchaseDetail', 'estimatedGoodsYuan', 'attachmentIds', 'otherDetails']) {
+    const privateData = { serviceAddress: address, [field]: address };
+    assert.equal((await post(path, { ...command, payload: { ...publish.payload, privateData } })).code, 400);
+  }
+  assert.equal((await submit({ ...address, community: '其他社区' })).body.status, 'rejected');
+  f.seed(catalog, 'community-2', { name: address.community, unique: false });
+  for (const unique of [false, undefined]) {
+    f.seed(catalog, 'community-1', { name: address.community, unique });
+    assert.equal((await submit(address)).body.status, 'rejected');
+  }
+  f.removeFixture(catalog, 'community-2');
+  f.seed(catalog, 'community-1', { name: address.community, unique: true });
+  const unauthorizedOffset = f.calls.length;
+  for (const caller of [applicant, { ...invocation, openId: 'visitor' }, { ...invocation, environmentId: 'wrong' }]) {
+    const denied = await submit(address, caller);
+    assert.equal(denied.body.status, 'rejected');
+    assertPublic(denied);
+  }
+  assert.equal(f.calls.slice(unauthorizedOffset).some(c => ['database.insertDocument', 'database.modifyDocument'].includes(c.action)), false);
+  assertRolledBack();
+  for (const failure of [privateCollection, (name, row) => name === collections.idempotency && row.operation === 'demand.publish']) {
+    f.failInsert(failure);
+    const failed = await submit(address);
+    assert.equal(failed.body.status, 'unknown');
+    assertPublic(failed);
+    assert.equal((await recover()).status, 'unknown');
+    assertRolledBack();
+  }
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const published = await measure('publish', () => submit(address));
+  assert.equal(published.body.status, 'unknown');
+  assertPublic(published);
+  const queryOffset = f.calls.length;
+  const recovered = await measure('publishQuery', () => recover());
+  assert.equal(recovered.status, 'succeeded');
+  assertPublic(recovered);
+  const original = recovered.value.original;
+  assert.equal(original.requestId, command.requestId);
+  const { demandId, revisionId, roundId, roundVersion, version } = original.value;
+  const privateRow = f.read(privateCollection, revisionId);
+  assert.equal(privateRow._id, revisionId);
+  assert.equal(privateRow.revisionId, revisionId);
+  assert.equal(privateRow.accountId, owner);
+  assert.deepEqual(privateRow.serviceAddress, snapshot);
+  assert.equal(f.all(privateCollection).length, 1);
+  assert.doesNotMatch(JSON.stringify(privateRow), /合成备注|remark/);
+  assertPublic(f.read(demands, demandId));
+  assertPublic(f.read(repair.collections.revisions, revisionId));
+  assertPublic(f.read(repair.collections.rounds, roundId));
+  for (const row of f.all(collections.idempotency)) assertPublic(row);
+  const denied = await recover(applicant);
+  assert.equal(denied.status, 'unknown');
+  assertPublic(denied);
+  assert.equal(f.calls.slice(queryOffset).some(c => c.name === privateCollection || c.action === 'database.insertDocument'
+    || c.action === 'database.modifyDocument'), false);
+  const replay = await submit({ ...address, remark: '新备注' });
+  assert.deepEqual(replay.body, original);
+  for (const change of [{ contact: '另一人' }, { phone: '00000000002' }, { community: '其他社区' }, { detailAddress: '另一处' }]) {
+    const conflict = await submit({ ...address, ...change });
+    assert.equal(conflict.body.error.code, 'OPERATION_KEY_CONFLICT');
+    assertPublic(conflict);
+  }
+  assert.equal((await post(path, { ...command, payload: publish.payload })).body.error.code, 'OPERATION_KEY_CONFLICT');
+  assert.deepEqual(f.all(privateCollection), [privateRow]);
+  const direct = { ...command, requestId: 'direct-73', operationKey: 'direct-73',
+    payload: { ...publish.payload, privateData: { serviceAddress: snapshot } } };
+  const directResult = await measure('direct', () => gateway.cloud({ module: 'demand', request: direct }, invocation));
+  assert.equal(directResult.status, 'succeeded');
+  assertPublic(directResult);
+  assert.deepEqual(f.read(privateCollection, directResult.value.revisionId).serviceAddress, snapshot);
+  const errand = { ...direct, payload: { ...direct.payload, form: { ...publish.payload.form, kind: '跑腿' } } };
+  const event = { module: 'demand', request: errand };
+  assert.deepEqual(await gateway.cloud(event, invocation), { legacy: event });
+  assert.equal((await post(path, errand)).code, 207);
+  const detailOffset = f.calls.length;
+  const detail = await measure('detail', () => f.detail(demandId));
+  assert.equal(detail.title, publish.payload.form.title);
+  assertPublic(detail);
+  assert.deepEqual(f.calls.slice(detailOffset).filter(c => c.action === 'database.getDocument').map(c => c.name),
+    [demands, repair.collections.revisions, repair.collections.rounds]);
+
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const apply = { protocolVersion: 1, requestId: 'apply-73', operationKey: 'apply-73', objectId: roundId,
+    operation: 'submit', expectedVersion: roundVersion, payload: { revisionId, timeVersion: 1, priceVersion: 1,
+      profileId: 'profile-1', terms: {}, policyId: 'policy-1', acknowledged: true } };
+  const applied = await post('/api/v1/application/submit', apply, applicant);
+  assert.equal(applied.body.status, 'succeeded');
+  assertPublic(applied);
+  const application = applied.body.value;
+  const select = { protocolVersion: 1, requestId: 'select-73', operationKey: 'select-73', objectId: roundId,
+    operation: 'selectApplicant', expectedVersion: roundVersion, payload: { demandVersion: version,
+      applicationId: application.applicationId, applicationVersion: application.version,
+      applicationRevisionId: application.applicationRevisionId, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  const selected = await post('/api/v1/trade/selectApplicant', select);
+  assert.equal(selected.body.status, 'succeeded');
+  assertPublic(selected);
+  const { termsId, tradeId } = selected.body.value;
+  const terms = f.read(termsCollection, termsId);
+  assert.equal(terms.demandRevisionId, privateRow.revisionId);
+  assert.equal(Object.hasOwn(terms, 'initialSourceId'), false);
+  assertPublic(terms);
+  assertPublic(f.read('sp08_selection_trades', tradeId));
+  assert.equal(f.all(grants).some(grant => grant.tradeId === tradeId && grant.scope === 'fulfillment-address'), false);
+  for (const openId of ['publisher', 'provider', 'visitor']) {
+    f.setContext({ APPID: appId, OPENID: openId });
+    assert.equal(await f.service.readPrivate(tradeId, 'fulfillment-address'), null);
+  }
+  assert.deepEqual(f.privateReads, []);
+  const consume = require(join(output, 'fr00Tx02Notice25', 'index.js')).bindLocalRuntime(f.database,
+    { collections, nowMilliseconds: f.gatewayConfig.time.nowMilliseconds, readVerifiedInternalInvocation: value => value });
+  const events = f.all(outbox);
+  assert.ok(events.length > 0);
+  for (const event of events) {
+    assertPublic(event);
+    assert.equal(await consume(event._id, { environmentId, scope: 'tx02-notice-consume' }), 'delivered');
+  }
+  for (const notice of f.all(notices)) assertPublic(notice);
+  const list = { protocolVersion: 1, requestId: 'list-73', objectId: 'me', operation: 'list', payload: {} };
+  const inbox = await gateway.cloud({ module: 'notification', request: list }, applicant);
+  assert.equal(inbox.status, 'succeeded');
+  assert.ok(inbox.value.items.length > 0);
+  assertPublic(inbox);
+  assert.deepEqual(await recover(), recovered);
+  assert.deepEqual(observed, { publish: 22, publishQuery: 7, direct: 22, detail: 5 });
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-73-repair-private-address.md'), 'utf8');
+  for (const [label, count] of [['直接发布', observed.direct], ['发布后丢失响应', observed.publish],
+    ['原键查回', observed.publishQuery], ['公开详情适配器', observed.detail]]) {
+    assert.ok(doc.includes(`| ${label} | ${count} |`), label);
   }
 });

@@ -371,3 +371,15 @@ test('FR00-72 records public repair routes and the local trust and budget limits
   assert.match(detail, /同一|共用事务/);
   assert.match(detail, /真实网络子请求、重试、费用及清理上限尚未证明/);
 });
+
+test('FR00-73 records the private snapshot and pending source and authorization checks', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-73[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-73\]\(fr00-73-repair-private-address\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-73-repair-private-address.md'), 'utf8');
+  assert.match(detail, /仅变更有效备注时回放原结果/);
+  assert.match(detail, /仍缺 `tradeTerms.initialSourceId`/);
+  assert.match(detail, /无独立履约地址授权/);
+});

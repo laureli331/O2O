@@ -3,6 +3,7 @@ import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
 import { validateRepairOtherPublicText } from './repair-other-public-text';
 import { validatePublicImageCount } from './public-image-count';
 import { parseCnyFen } from './money';
+import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, type PrivateAddressBookTaskSnapshot } from './private-address-book';
 
 export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'trade.selectApplicant';
 export interface RepairPublicForm {
@@ -12,7 +13,8 @@ export interface RepairPublicForm {
 }
 type Base = { readonly protocolVersion: 1; readonly requestId: string; readonly objectId: string; readonly operationKey: string };
 export type RepairPublicCommand =
-  | (Base & { readonly operation: 'demand.publish'; readonly payload: { readonly form: RepairPublicForm } })
+  | (Base & { readonly operation: 'demand.publish'; readonly payload: {
+    readonly form: RepairPublicForm; readonly privateData?: { readonly serviceAddress: PrivateAddressBookTaskSnapshot } } })
   | (Base & { readonly operation: 'application.submit'; readonly expectedVersion: number; readonly payload: {
     readonly revisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly profileId: string;
     readonly terms: { readonly note?: string; readonly estimateYuan?: string }; readonly policyId?: string; readonly acknowledged?: boolean } })
@@ -44,7 +46,7 @@ function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.
 function version(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 function only(v: Record<string, unknown>, fields: readonly string[]) { return Object.keys(v).every(k => fields.includes(k)); }
 
-/** Repair-only subset. Private addresses, drafts, adoptions and unverified media extensions are not accepted. */
+/** Repair-only subset. Validate the draft before projecting the four task fields. */
 export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
   try {
     const parsed = parseCommandEnvelope(copyData(input));
@@ -53,7 +55,14 @@ export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | 
     if (!id(e.requestId) || !id(e.objectId) || !record(p)) return null;
     const base = { protocolVersion: 1 as const, requestId: e.requestId, objectId: e.objectId, operationKey: e.operationKey };
     if (e.operation === 'publish') {
-      if (e.objectId !== 'me' || e.expectedVersion !== undefined || !only(p, ['form']) || !record(p.form)) return null;
+      if (e.objectId !== 'me' || e.expectedVersion !== undefined || !only(p, ['form', 'privateData']) || !record(p.form)) return null;
+      let serviceAddress: PrivateAddressBookTaskSnapshot | undefined;
+      if (p.privateData !== undefined) {
+        if (!record(p.privateData) || !only(p.privateData, ['serviceAddress'])) return null;
+        const address = parsePrivateAddressBookEntryDraft(p.privateData.serviceAddress);
+        if (!address.ok) return null;
+        serviceAddress = createPrivateAddressBookTaskSnapshot(address.value);
+      }
       const f = p.form;
       if (!only(f, ['kind', 'title', 'description', 'communityId', 'categoryId', 'landmark', 'imageIds', 'time']) || f.kind !== '维修'
         || !id(f.communityId) || !id(f.categoryId) || !record(f.time) || !only(f.time, ['startDateTime', 'endDateTime'])) return null;
@@ -65,7 +74,8 @@ export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | 
         || !validatePublicImageCount(images.length).ok || !images.every(id) || new Set(images).size !== images.length) return null;
       return { ...base, operation: 'demand.publish', payload: { form: { kind: '维修', title: title.value, description: description.value,
         communityId: f.communityId, categoryId: f.categoryId, ...(f.landmark === undefined ? {} : { landmark: landmark.value }),
-        imageIds: [...images], time: { startDateTime: time.startDateTime, endDateTime: time.endDateTime } } } };
+        imageIds: [...images], time: { startDateTime: time.startDateTime, endDateTime: time.endDateTime } },
+        ...(serviceAddress ? { privateData: { serviceAddress } } : {}) } };
     }
     if (!version(e.expectedVersion)) return null;
     if (e.operation === 'submit') {

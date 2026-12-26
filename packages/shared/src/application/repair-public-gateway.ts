@@ -3,6 +3,7 @@ import { parseOperationResultQuery } from '../contracts/operation-result-query';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
 import type { CommandResult, CommandErrorCategory } from '../contracts/result';
+import type { PrivateAddressBookTaskSnapshot } from '../contracts/private-address-book';
 
 type PublicResult = Readonly<Record<string, string | number>>;
 export interface RepairPublicGatewayPorts<T> {
@@ -19,11 +20,12 @@ export interface RepairPublicGatewayPorts<T> {
   readonly readApplicationRevision: (tx: T, id: string) => Promise<unknown>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
   readonly readTerms: (tx: T, id: string) => Promise<unknown>;
-  /** Trusted catalog, profile and policy lookups must be scoped to this transaction. */
+  /** For an address, the catalog must attest communityNameUnique=true in the applicable service area. */
   readonly catalog: (tx: T, accountId: string, form: RepairPublicForm) => Promise<unknown>;
   readonly profile: (tx: T, accountId: string, profileId: string) => Promise<unknown>;
   readonly policy: (tx: T, accountId: string, policyId: string) => Promise<unknown>;
-  readonly write: (tx: T, accountId: string, command: unknown, evidence?: { profileId: string; acknowledgedPolicyId?: string; policyAcknowledgedBy?: string; policyAcknowledgedAt?: number }) => Promise<unknown>;
+  readonly write: (tx: T, accountId: string, command: unknown, evidence?: { serviceAddress: PrivateAddressBookTaskSnapshot }
+    | { profileId: string; acknowledgedPolicyId?: string; policyAcknowledgedBy?: string; policyAcknowledgedAt?: number }) => Promise<unknown>;
   readonly select: (tx: T, accountId: string, command: unknown) => Promise<unknown>;
   /** Create the real terms record in the same transaction and return its trusted projection. */
   readonly createTerms: (tx: T, input: { tradeId: string; demandId: string; demandRevisionId: string; policyId: string;
@@ -128,14 +130,18 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
       let value: PublicResult;
       if (c.operation === 'demand.publish') {
         const f = c.payload.form;
+        const serviceAddress = c.payload.privateData?.serviceAddress;
         const catalog = await ports.catalog(tx, account, f);
         if (!record(catalog) || catalog.communityId !== f.communityId || catalog.categoryId !== f.categoryId
           || !id(catalog.communityName) || !id(catalog.categoryName)) return reject(c.requestId, 'business-rejected', 'DEMAND_FIELDS_INVALID');
+        if (serviceAddress && (catalog.communityNameUnique !== true || serviceAddress.community !== catalog.communityName)) {
+          return reject(c.requestId, 'business-rejected', 'DEMAND_FIELDS_INVALID');
+        }
         const demandId = 'repair_demand_v1_' + hash(JSON.stringify(['o2o.repair.public-demand.v1', account, c.operationKey]), ports.sha256);
         const result = await ports.write(tx, account, { protocolVersion: 1, requestId: c.requestId, objectId: demandId,
           operation: 'repair.publish', operationKey: internalKey, payload: { business: 'repair', title: f.title, description: f.description,
             community: catalog.communityName, repairCategory: catalog.categoryName, ...(f.landmark === undefined ? {} : { landmark: f.landmark }),
-            imageAssetIds: f.imageIds, ...f.time } });
+            imageAssetIds: f.imageIds, ...f.time } }, serviceAddress ? { serviceAddress } : undefined);
         if (!record(result) || result.kind !== 'publication' || result.resultId !== demandId) throw new Error('REPAIR_PUBLICATION_UNCONFIRMED');
         const demand = await ports.readDemand(tx, demandId);
         if (!record(demand) || demand.ownerAccountId !== account || !id(demand.activeRevisionId) || !id(demand.currentRoundId) || !ver(demand.version)) throw new Error('REPAIR_PUBLICATION_UNCONFIRMED');

@@ -1,6 +1,7 @@
 import { parseNewWorkRequestCommand, type NewWorkRequestCommand } from './run-new-qualified-request-command';
 import { resolveAccountIdentity, type ResolveAccountIdentityPorts, type VerifiedWechatIdentity } from './resolve-account-identity';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
+import type { PrivateAddressBookTaskSnapshot } from '../contracts/private-address-book';
 import { readCurrentRepairVersion, repairVersionId, verifiedRepairFacts, type RepairVersionPorts } from './repair-request-version';
 import { matchesRepairApplicationRevision, repairApplicationId, repairApplicationRevisionId,
   type RepairApplicationVersionPorts } from './repair-application-version';
@@ -75,13 +76,19 @@ export async function persistNewRequestCommand<T>(
   accountId: string,
   parsed: NewWorkRequestCommand,
   ports: RequestWriteTransactionPorts<T>,
+  serviceAddress?: PrivateAddressBookTaskSnapshot,
 ): Promise<RequestWriteProjection> {
+  if (serviceAddress && (parsed.kind !== 'repair-publication' || parsed.value.privateDetailAddress !== undefined
+    || parsed.value.publicText.community !== serviceAddress.community)) {
+    throw new Error('REQUEST_WRITE_INVALID_SERVICE_ADDRESS');
+  }
   const envelope = parsed.value.command;
   const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([accountId, envelope.objectId]), operation: envelope.operation,
     operationKey: envelope.operationKey }, ports.sha256Utf8Hex);
   if (!claim.ok) throw new Error('REQUEST_WRITE_INVALID_IDEMPOTENCY_KEY');
   const key = claim.documentId;
-  const digest = ports.sha256Utf8Hex(stableJson(normalizeCommand(parsed)));
+  const normalized = normalizeCommand(parsed);
+  const digest = ports.sha256Utf8Hex(stableJson(serviceAddress ? { ...normalized, serviceAddress } : normalized));
   if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('REQUEST_WRITE_INVALID_DIGEST');
   const prior = await ports.readIdempotency(transaction, key);
   if (prior !== null) {
@@ -174,7 +181,8 @@ export async function persistNewRequestCommand<T>(
 
   if (parsed.kind === 'repair-publication') return persistPublication(transaction, accountId, parsed.kind, parsed.value.command,
     parsed.value.serviceTime.startDateTime, parsed.value.serviceTime.endDateTime, undefined,
-    { accountId, detailAddress: parsed.value.privateDetailAddress ?? null }, digest, ports, parsed.value);
+    serviceAddress ? { accountId, serviceAddress } : { accountId, detailAddress: parsed.value.privateDetailAddress ?? null },
+    digest, ports, parsed.value);
   return persistPublication(transaction, accountId, parsed.kind, parsed.value.command,
     parsed.value.publicProjection.startDateTime, parsed.value.publicProjection.endDateTime, parsed.value.publicProjection.serviceFeeFen,
     { accountId, ...parsed.value.privateProjection }, digest, ports);
