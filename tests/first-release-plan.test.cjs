@@ -474,3 +474,16 @@ test('FR00-81 identifies the existing proposal source and linked scope', () => {
   assert.match(detail, /首项由合成夹具提供/);
   assert.match(detail, /旧费用版本、缺少联动版本的单项确认/);
 });
+
+test('FR00-82 records independent proposal recovery and limits local evidence to synthetic transactions', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-82[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-82\]\(fr00-82-repair-first-proposal\.md\)/);
+  assert.match(section, /正式映射、真实 PG 并发和真机路径待验/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-82-repair-first-proposal.md'), 'utf8');
+  assert.match(detail, /决定前及拒绝后保留原条款、原费用指针和 50 分生效金额/);
+  assert.match(detail, /首项在绑定和决定后均可恢复/);
+  assert.match(detail, /真实 PG 并发和真机路径待验/);
+});

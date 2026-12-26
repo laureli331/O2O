@@ -53,8 +53,10 @@ test('维修调度交接保留验收边界和独立首项的两条路径', () =>
   assert.match(handoff, /真实 PG 待验[\s\S]*真机待验/);
   assert.match(handoff, /真实 PG 与真机验收分别报用户确认/);
   assert.match(handoff, /FR00-81[^\n]*夹具提供的待定首项/);
-  const next = handoff.split('## 下一单元 FR00-82')[1];
-  assert.ok(next);
-  assert.match(next, /trade\.proposeChange` → `fee\.propose` 和 `fee\.propose` → `trade\.proposeChange/);
-  assert.match(next, /首项独立提交并查回[\s\S]*fee\.decide[\s\S]*整笔回滚/);
+  const completed = handoff.match(/独立首项本地通过[^\n]*/)?.[0];
+  assert.ok(completed);
+  assert.match(completed, /FR00-82\]\(fr00-82-repair-first-proposal\.md\)/);
+  assert.match(completed, /trade\.proposeChange` → `fee\.propose` 和 `fee\.propose` → `trade\.proposeChange/);
+  assert.match(completed, /首项独立提交并查回.*fee\.decide.*整笔回滚.*决定后首项原键恢复/);
+  assert.match(handoff, /后续验收[\s\S]*提案发起通知、凭据、新阶段落库、首次补费、地址和时限变更另行验收/);
 });

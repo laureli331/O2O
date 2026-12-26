@@ -35,7 +35,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const { collections: c, repair, trusted } = config;
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
-  if (fee?.proposal !== undefined && (!lifecycle || typeof fee.proposal?.readFacts !== 'function' || typeof fee.proposal?.bind !== 'function')) {
+  if (fee?.proposal !== undefined && (!lifecycle || typeof fee.proposal?.readFacts !== 'function' || typeof fee.proposal?.bind !== 'function'
+    || (fee.proposal.createFirst !== undefined && typeof fee.proposal.createFirst !== 'function'))) {
     throw new Error('REPAIR_PROPOSAL_INVALID_CONFIGURATION');
   }
   if (fee !== undefined && (!fee || ![fee.readStage, fee.readFee, fee.listFeeVersions, fee.encodeCursor, fee.decodeCursor,

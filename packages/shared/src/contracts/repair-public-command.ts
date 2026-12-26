@@ -86,13 +86,15 @@ export function parseLinkedRepairProposal(input: unknown) {
     const base = { requestId, objectId, expectedVersion, operationKey };
     if (operation === 'proposeChange') {
       if (!only(payload, ['baseTermsId', 'proposal', 'linkedFeeVersionId']) || !id(payload.baseTermsId)
-        || !id(payload.linkedFeeVersionId) || !record(payload.proposal) || !only(payload.proposal, ['content'])
+        || (payload.linkedFeeVersionId !== undefined && !id(payload.linkedFeeVersionId))
+        || !record(payload.proposal) || !only(payload.proposal, ['content'])
         || !id(payload.proposal.content)) return null;
       return { ...base, operation: 'trade.proposeChange', baseTermsId: payload.baseTermsId,
         linkedFeeVersionId: payload.linkedFeeVersionId, content: payload.proposal.content } as const;
     }
     if (operation !== 'propose' || !only(payload, ['stageId', 'baseFeeVersionId', 'name', 'items', 'willingToAdvance', 'advanceLimitYuan', 'linkedChangeId'])
-      || !id(payload.linkedChangeId) || (payload.stageId !== undefined && !id(payload.stageId))
+      || (payload.linkedChangeId !== undefined && !id(payload.linkedChangeId))
+      || (payload.stageId !== undefined && !id(payload.stageId)) || (!payload.linkedChangeId && !payload.stageId)
       || (payload.baseFeeVersionId !== undefined && !id(payload.baseFeeVersionId))
       || (payload.baseFeeVersionId !== undefined && !payload.stageId) || typeof payload.willingToAdvance !== 'boolean'
       || !Array.isArray(payload.items) || !validateFeePlanItemCount(payload.items.length).ok) return null;
