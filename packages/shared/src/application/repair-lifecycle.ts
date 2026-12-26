@@ -24,7 +24,7 @@ export interface RepairLifecycleFacts<T> {
   readonly cancellationFee?: {
     readonly read: (tx: T, feeId: string) => Promise<unknown>;
     /** Close the exact pending version and preserve its history in this transaction. */
-    readonly close: (tx: T, feeId: string, tradeId: string, version: number, at: number) => Promise<unknown>;
+    readonly close: (tx: T, feeId: string, tradeId: string, version: number, at: number, changeId: string) => Promise<unknown>;
   };
 }
 
@@ -138,13 +138,14 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
       } else if (cancel.feeId !== undefined || cancel.feeVersion !== undefined) return null;
     }
     for (const account of [parties.publisherAccountId, parties.applicantAccountId]) await claimAccountWriteControl(tx, account, p);
-    if (feeToClose && p.cancellationFee) {
-      if (await p.cancellationFee.close(tx, feeToClose.id, tradeId, feeToClose.version, now) !== 1) {
+    if (feeToClose && p.cancellationFee && cancel) {
+      if (await p.cancellationFee.close(tx, feeToClose.id, tradeId, feeToClose.version, now, cancel.id) !== 1) {
         throw new Error('REPAIR_FEE_CLOSURE_UNCONFIRMED');
       }
       const closed = await p.cancellationFee.read(tx, feeToClose.id);
       if (!row(closed) || closed._id !== feeToClose.id || closed.tradeId !== tradeId || closed.stageTradeId !== tradeId
-        || closed.state !== 'closed' || closed.version !== feeToClose.version + 1) throw new Error('REPAIR_FEE_CLOSURE_UNCONFIRMED');
+        || closed.state !== 'closed' || closed.version !== feeToClose.version + 1 || closed.closedAt !== now
+        || closed.closeReason !== 'trade-cancelled' || closed.closedByChangeId !== cancel.id) throw new Error('REPAIR_FEE_CLOSURE_UNCONFIRMED');
     }
     for (const change of changes) {
       if (await p.updateChange(tx, change.id, change.version, decision && change === cancel ? 'approved' : 'closed', now) !== 1) {

@@ -3304,10 +3304,11 @@ function lifecycleFixture(t) {
     readAccountScope: (tx, id) => readCloudBaseTransactionDocument(tx, scopes, id),
     cancellationFee: {
       read: (tx, id) => readCloudBaseTransactionDocument(tx, fees, id),
-      async close(tx, id, tradeId, version, at) {
+      async close(tx, id, tradeId, version, at, changeId) {
         const fee = await lifecycle.cancellationFee.read(tx, id);
         if (fee?.version !== version || fee.tradeId !== tradeId || fee.state !== 'pending') return 0;
-        return (await tx.collection(fees).doc(id).update({ state: 'closed', version: version + 1, closedAt: at })).updated;
+        return (await tx.collection(fees).doc(id).update({ state: 'closed', version: version + 1, closedAt: at,
+          closeReason: 'trade-cancelled', closedByChangeId: changeId })).updated;
       },
     },
     async updateChange(tx, id, version, state, decidedAt) {
@@ -3562,7 +3563,8 @@ test('FR00-76 cancels with the current pending fee version, preserving it only b
     assert.equal(f.read(trades, tradeId).feeObjectionId, objectionId);
     assert.deepEqual(f.read(objections, objectionId), objection);
     assert.deepEqual(f.read(fees, currentFee._id), currentFee);
-    assert.deepEqual(stored, keep ? fee : { ...fee, state: 'closed', version: 4, closedAt: f.read(trades, tradeId).endedAt });
+    assert.deepEqual(stored, keep ? fee : { ...fee, state: 'closed', version: 4, closedAt: f.read(trades, tradeId).endedAt,
+      closeReason: 'trade-cancelled', closedByChangeId: changeId });
     assert.equal(eligibleForFeeDecision(feeId, 3, 'applicant'), keep);
     assert.equal(eligibleForFeeDecision(feeId, 4, 'applicant'), false);
     assert.equal(eligibleForFeeDecision(currentFee._id, 2, 'applicant'), false);
@@ -3590,6 +3592,165 @@ test('FR00-76 cancels with the current pending fee version, preserving it only b
   const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-76-repair-cancellation-fee.md'), 'utf8');
   for (const [label, count] of [['双方同意保留，整份费用已发生', observed.keep],
     ['取消并关闭待定方案', observed.mixed], ['取消原键查回', observed.lookup]]) {
+    assert.ok(doc.includes(`| ${label} | ${count} |`), label);
+  }
+});
+
+test('FR00-78 fee history and decisions use the real candidate gateway and current authorization', async t => {
+  const { f, journey, pending, seedTrade, facts, fees, changes, trades, bundle, runtime, notifications, now, applicant, collections } = lifecycleFixture(t);
+  const stages = 'synthetic_fee_stages', settlements = 'synthetic_fee_settlements', decisionFacts = 'synthetic_fee_decision_facts';
+  const evidence = 'synthetic_fee_proof_grants', notificationsForFee = 'synthetic_fee_decision_events';
+  const cursors = new Map();
+  const { tradeId, termsId } = await journey('fee78', false);
+  const stageId = 'stage78';
+  const pendingId = 'pending78';
+  const olderId = 'historic78';
+  const blockedId = 'closed78';
+  const stage = { _id: stageId, tradeId, activeVersionId: olderId };
+  f.seed(stages, stageId, stage);
+  const plan = { tradeId, stageId, stageTradeId: tradeId, authorId: owner, approverId: 'applicant', name: '服务费用',
+    version: 1, willingToAdvance: false, serviceFen: 100, expenseFen: 60,
+    items: [{ lineNo: 1, kind: '服务费', name: '工时', amountFen: 100 },
+      { lineNo: 2, kind: '实际支出', name: '材料', amountFen: 60, proofIds: ['proof-78', 'denied-proof'] }] };
+  f.seed(fees, olderId, { ...plan, revision: 1, state: 'effective' });
+  f.seed(fees, blockedId, { ...plan, revision: 2, state: 'closed', version: 2, internalNote: 'internal-78' });
+  f.seed(fees, pendingId, { ...plan, revision: 3, state: 'pending', incurrence: 'all-incurred' });
+  f.seed(settlements, tradeId, { tradeId, termsId, state: '待确认' });
+  f.seed(evidence, 'applicant:pending78:proof-78', { active: true, tradeId });
+  const cancelId = pending(tradeId, 'cancel');
+  f.seed(changes, cancelId, { ...f.read(changes, cancelId), feeVersionId: pendingId, expectedFeeVersion: 1, keepIncurredFee: true });
+  seedTrade(tradeId, { pendingFeeId: pendingId });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), feeState: 'pending' });
+  const fee = {
+    readStage: (tx, id) => readCloudBaseTransactionDocument(tx, stages, id),
+    readFee: (tx, id) => readCloudBaseTransactionDocument(tx, fees, id),
+    readSettlement: (tx, id) => readCloudBaseTransactionDocument(tx, settlements, id),
+    readDecisionFacts: (tx, _tradeId, id) => readCloudBaseTransactionDocument(tx, decisionFacts, id),
+    async listFeeVersions(tx, id, before) {
+      assert.equal(id, stageId);
+      const rows = [];
+      for (const feeId of [pendingId, blockedId, olderId]) {
+        const feeRow = await fee.readFee(tx, feeId);
+        if (feeRow.revision < (before ?? Infinity)) rows.push(feeRow);
+      }
+      return { rows: rows.slice(0, 1), more: rows.length > 1 };
+    },
+    encodeCursor(account, stage, before) {
+      const token = 'cursor-' + cursors.size;
+      cursors.set(token, { account, stage, before });
+      return token;
+    },
+    decodeCursor(account, stage, cursor) {
+      const value = cursors.get(cursor);
+      return value?.account === account && value.stage === stage ? value.before : null;
+    },
+    async mayReadProof(tx, actor, trade, id, proof) {
+      const grant = await readCloudBaseTransactionDocument(tx, evidence, [actor, id, proof].join(':'));
+      return grant?.active === true && grant.tradeId === trade;
+    },
+    async applyDecision(tx, input) {
+      const { feeId, feeVersion, tradeId, tradeVersion, stageId } = input;
+      const approve = input.decision === '同意';
+      const [versionReply, tradeReply] = [await tx.collection(fees).doc(feeId).update({ state: approve ? 'effective' : 'rejected', version: feeVersion + 1 }),
+        await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1 })];
+      if (versionReply.updated !== 1 || tradeReply.updated !== 1) return 0;
+      if (approve) {
+        if ((await tx.collection(stages).doc(stageId).update({ activeVersionId: feeId })).updated !== 1) return 0;
+        if ((await tx.collection(fees).doc(olderId).update({ state: 'superseded', version: 2 })).updated !== 1) return 0;
+        if ((await tx.collection(settlements).doc(tradeId).update({ state: '待定', serviceFen: 100, expenseFen: 60, proofIds: ['internal-proof'] })).updated !== 1) return 0;
+      }
+      const noticeId = 'event-' + feeId;
+      const receipt = requireSingleDocumentAddReceipt(await tx.collection(notificationsForFee).add({ _id: noticeId, tradeId }), 'transaction');
+      if (receipt.documentId !== noticeId) return 0;
+      return 1;
+    },
+  };
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
+  const send = (module, request, actor = applicant) => gateway.cloud({ module, request }, actor);
+  const lookup = (actor = applicant) => send('operation', { protocolVersion: 1, requestId: 'lookup78', objectId: pendingId,
+    operation: 'getResult', payload: { module: 'fee', originalOperation: 'decide', originalOperationKey: 'decide78' } }, actor);
+  const history = { protocolVersion: 1, requestId: 'history78', objectId: stageId, operation: 'history', payload: {} };
+  const decision = { protocolVersion: 1, requestId: 'decide78', objectId: pendingId, operation: 'decide', operationKey: 'decide78',
+    expectedVersion: 1, payload: { decision: '同意' } };
+  const cancel = { protocolVersion: 1, requestId: 'cancel78', objectId: cancelId, operation: 'decideChange',
+    operationKey: 'cancel78', expectedVersion: 1, payload: { decision: '同意', keepIncurredFee: true } };
+  assert.equal((await send('trade', cancel)).status, 'succeeded');
+  assert.equal(f.read(trades, tradeId).pendingFeeId, pendingId);
+  const before = f.calls.length;
+  const first = await send('fee', history);
+  const historyCount = f.calls.length - before;
+  assert.deepEqual(first.value.items[0].items[1].proofIds, ['proof-78']);
+  assert.equal((await send('fee', history, invocation)).value.items[0].items[1].proofIds, undefined);
+  assert.equal((await send('fee', history, { ...invocation, openId: 'visitor' })).error.code, 'STAGE_NOT_VISIBLE');
+  const page = { ...history, payload: { cursor: first.value.nextCursor } };
+  assert.equal((await send('fee', page, invocation)).error.code, 'INVALID_CURSOR');
+  f.seed(stages, 'other-stage', { tradeId });
+  assert.equal((await send('fee', { ...page, objectId: 'other-stage' })).error.code, 'INVALID_CURSOR');
+  const past = await send('fee', page);
+  assert.equal(past.value.items[0].state, '因交易取消关闭');
+  assert.doesNotMatch(JSON.stringify(past), /proof-78|denied-proof|internal-78|approverId/);
+  f.seed(evidence, 'applicant:pending78:proof-78', { active: false, tradeId });
+  assert.equal((await send('fee', history)).value.items[0].items[1].proofIds, undefined);
+  for (const [target, version] of [[blockedId, 1], [blockedId, 2], [olderId, 1]]) {
+    assert.equal((await send('fee', { ...decision, objectId: target, expectedVersion: version })).error.code, 'FEE_VERSION_STALE');
+  }
+  assert.equal((await send('fee', decision, invocation)).error.code, 'FEE_NOT_VISIBLE');
+  assert.equal((await send('fee', decision)).error.code, 'FEE_FACTS_UNCONFIRMED');
+  const evidenceRow = { tradeId, tradeVersion: f.read(trades, tradeId).version, termsId, feeId: pendingId,
+    feeVersion: 1, kind: 'independent-ordinary', complete: true, decideAllowed: true };
+  f.seed(decisionFacts, pendingId, evidenceRow);
+  for (const edit of [{ kind: 'first-supplement' }, { linkedChangeId: 'other' }, { feeVersion: 2 }, { termsId: 'wrong' }]) {
+    f.seed(decisionFacts, pendingId, { ...evidenceRow, ...edit });
+    assert.equal((await send('fee', decision)).error.code, 'FEE_FACTS_UNCONFIRMED');
+  }
+  f.seed(decisionFacts, pendingId, evidenceRow);
+  const snapshot = () => [f.all(fees), f.all(trades), f.all(stages), f.all(settlements), f.all(collections.idempotency),
+    f.all(notificationsForFee), f.all(tables.controls)];
+  const original = snapshot();
+  for (const name of [settlements, stages]) {
+    f.failUpdate(name, 0);
+    assert.equal((await send('fee', decision)).status, 'unknown');
+    assert.deepEqual(snapshot(), original);
+    f.failUpdate(undefined);
+  }
+  for (const name of [notificationsForFee, collections.idempotency]) {
+    f.failInsert(name);
+    assert.equal((await send('fee', decision)).status, 'unknown');
+    assert.deepEqual(snapshot(), original);
+    f.failInsert(undefined);
+  }
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  const offset = f.calls.length;
+  const response = await gateway.http('POST', '/api/v1/fee/decide', JSON.stringify(decision), applicant);
+  assert.equal(JSON.parse(response.body).status, 'unknown');
+  const decideCount = f.calls.length - offset;
+  const queryOffset = f.calls.length;
+  const recovered = await lookup();
+  const lookupCount = f.calls.length - queryOffset;
+  assert.deepEqual(recovered.value.original.value, { state: '已生效', version: 2, settlement: { state: '待定', serviceFen: 100, expenseFen: 60 } });
+  assert.equal(f.read(trades, tradeId).pendingFeeId, null);
+  assert.equal(f.read(stages, stageId).activeVersionId, pendingId);
+  f.seed(fees, pendingId, { ...f.read(fees, pendingId), state: 'superseded', version: 3 });
+  f.seed(settlements, tradeId, { tradeId, termsId, state: '异议中' });
+  assert.deepEqual(await lookup(), recovered);
+  assert.deepEqual(await send('fee', decision), recovered.value.original);
+  assert.equal((await send('fee', { ...decision, payload: { decision: '拒绝' } })).error.code, 'OPERATION_KEY_CONFLICT');
+  assert.equal((await lookup(invocation)).error.code, 'FEE_NOT_VISIBLE');
+  assert.equal(f.all(notificationsForFee).length, 1);
+  assert.doesNotMatch(JSON.stringify(f.all(collections.idempotency)), /proof-78|internal-proof|proofIds/);
+  const rejectedId = 'reject78';
+  f.seed(fees, rejectedId, { ...plan, revision: 4, state: 'pending', expiresAt: now() - 1 });
+  f.seed(trades, tradeId, { ...f.read(trades, tradeId), pendingFeeId: rejectedId });
+  const reject = { ...decision, objectId: rejectedId, requestId: rejectedId, operationKey: rejectedId,
+    payload: { decision: '拒绝', reason: '金额待核对' } };
+  f.seed(decisionFacts, rejectedId, { ...evidenceRow, tradeVersion: f.read(trades, tradeId).version, feeId: rejectedId });
+  assert.equal((await send('fee', reject)).error.code, 'FEE_VERSION_STALE');
+  f.seed(fees, rejectedId, { ...f.read(fees, rejectedId), expiresAt: now() });
+  assert.deepEqual((await send('fee', reject)).value, { state: '拒绝', version: 2, settlement: { state: '异议中' } });
+  assert.equal(f.read(stages, stageId).activeVersionId, pendingId);
+  const doc = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-78-repair-fee.md'), 'utf8');
+  assert.deepEqual({ historyCount, decideCount, lookupCount }, { historyCount: 10, decideCount: 25, lookupCount: 7 });
+  for (const [label, count] of [['费用历史，单条方案', historyCount], ['同意当前待定费用', decideCount], ['费用决定原键查回', lookupCount]]) {
     assert.ok(doc.includes(`| ${label} | ${count} |`), label);
   }
 });

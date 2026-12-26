@@ -76,6 +76,28 @@ export function parseRepairLifecycleCommand(input: unknown) {
   } catch { return null; }
 }
 
+export function parseRepairFeeRequest(input: unknown) {
+  try {
+    const data = copyData(input);
+    if (!record(data) || data.protocolVersion !== 1 || !id(data.requestId) || !id(data.objectId) || !record(data.payload)) return null;
+    const { objectId, requestId, payload } = data;
+    if (data.operation === 'history') {
+      if (!only(data, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload']) || !only(payload, ['cursor'])
+        || (payload.cursor !== undefined && !id(payload.cursor))) return null;
+      return { operation: 'history', objectId, requestId, cursor: payload.cursor } as const;
+    }
+    const parsed = parseCommandEnvelope(data);
+    if (!parsed.ok || data.operation !== 'decide' || !version(data.expectedVersion) || data.expectedVersion >= Number.MAX_SAFE_INTEGER
+      || !only(payload, ['decision', 'reason', 'linkedChangeVersion'])
+      || (payload.decision !== '同意' && payload.decision !== '拒绝')
+      || (payload.reason !== undefined && (typeof payload.reason !== 'string' || Array.from(payload.reason.trim()).length > 300))
+      || (payload.linkedChangeVersion !== undefined && !version(payload.linkedChangeVersion))) return null;
+    return { operation: 'decide', objectId, requestId, expectedVersion: data.expectedVersion, operationKey: parsed.value.operationKey,
+      decision: payload.decision, reason: typeof payload.reason === 'string' ? payload.reason.trim() : undefined,
+      linkedChangeVersion: payload.linkedChangeVersion } as const;
+  } catch { return null; }
+}
+
 /** Repair-only subset. Validate the draft before projecting the four task fields. */
 export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
   try {

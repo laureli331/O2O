@@ -429,3 +429,15 @@ test('FR00-77 records fee-state options and the candidate verification boundary'
   assert.match(detail, /正式状态映射和历史展示待确认/);
   assert.match(detail, /实际候选尚无 `fee.decide` 和 `fee.history` 实现/);
 });
+
+test('FR00-78 records the approved closure label and scoped fee routes', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-78[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.ok(section);
+  assert.match(section, /FR00-78\]\(fr00-78-repair-fee\.md\)/);
+  assert.match(section, /OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-78-repair-fee.md'), 'utf8');
+  assert.match(detail, /因交易取消关闭/);
+  assert.match(detail, /游标绑定账号和阶段/);
+  assert.match(detail, /首次补费或事实不足的请求拒绝/);
+});

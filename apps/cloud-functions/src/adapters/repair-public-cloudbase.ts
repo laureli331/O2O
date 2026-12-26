@@ -10,6 +10,7 @@ import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } f
 import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
+import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
@@ -19,6 +20,7 @@ type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<Selecti
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
+    readonly fee?: RepairFeePorts<SelectionTransaction>;
   };
 export interface RepairPublicConfiguration {
   readonly collections: WriteArguments[1]; readonly time: WriteArguments[2]; readonly sha256: WriteArguments[3];
@@ -31,6 +33,11 @@ export interface RepairPublicConfiguration {
 export function createCloudBaseRepairPublicGateway(database: CloudBaseF09TransactionDatabase<SelectionTransaction>, config: RepairPublicConfiguration) {
   const { collections: c, repair, trusted } = config;
   const lifecycle = trusted.lifecycle;
+  const fee = trusted.fee;
+  if (fee !== undefined && (!fee || ![fee.readStage, fee.readFee, fee.listFeeVersions, fee.encodeCursor, fee.decodeCursor,
+    fee.mayReadProof, fee.readDecisionFacts, fee.applyDecision, fee.readSettlement].every(fn => typeof fn === 'function'))) {
+    throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
+  }
   if (lifecycle !== undefined && (!lifecycle || ![lifecycle.readLifecycle, lifecycle.readChange, lifecycle.updateChange,
     lifecycle.readAccountScope, lifecycle.verifyPhone, lifecycle.updatePhone, lifecycle.readVerifiedInternalInvocation].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
@@ -92,7 +99,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     try { return await lifecycleService(async () => null).expire(tradeId, requestId); }
     catch { return { status: 'unknown' }; }
   }
-  async function handle(mode: 'submit' | 'query' | 'contact' | 'lifecycle' | 'lifecycleQuery', input: unknown, context: unknown) {
+  async function handle(mode: 'submit' | 'query' | 'contact' | 'lifecycle' | 'lifecycleQuery' | 'fee' | 'feeQuery', input: unknown, context: unknown) {
     const requestId = data(input, 'requestId');
     if (typeof requestId !== 'string' || !requestId || requestId.trim() !== requestId) return null;
     let identity;
@@ -151,6 +158,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       },
     });
     try {
+      if (mode === 'fee' || mode === 'feeQuery') {
+        if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+        return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee })(input, mode === 'feeQuery')
+          ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+      }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {
         if (!lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         return await lifecycleService(resolveAccount).execute(input, mode === 'lifecycleQuery')
@@ -194,6 +206,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     contact: (input: unknown, context: unknown) => handle('contact', input, context),
     lifecycle: (input: unknown, context: unknown) => handle('lifecycle', input, context),
     lifecycleQuery: (input: unknown, context: unknown) => handle('lifecycleQuery', input, context),
+    fee: fee ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
+    feeQuery: fee ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
     expireTrade };
 }
 function data(input: unknown, key: string): unknown {
