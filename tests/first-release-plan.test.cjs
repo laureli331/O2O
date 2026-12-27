@@ -3,6 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-94 records the synthetic deadline experiment and pending decisions', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-94[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /72 小时.*24 小时.*第 71 小时.*第 95 小时.*待用户确认.*6 组竞争.*原键只读查回.*候选接入.*PG 并发及真机待验.*FR00-94\]\(fr00-94-supplement\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-94-supplement.md'), 'utf8');
+  assert.match(detail, /第 72 小时 \+ 1 毫秒.*待定期间单独阻断主记录/);
+  assert.match(detail, /第 95 小时 \+ 1 毫秒.*原价和历史.*51 分/);
+  assert.match(detail, /晚提交的事务返回结果未知，原键查无成功回执/);
+  assert.match(detail, /synthetic\.scan.*job\.scanDue.*job\.formCommission.*FR00\/SP08 未通过，FR01 未放行/);
+});
+
 test('FR00-93 records stage creation and the remaining release gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-93[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

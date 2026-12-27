@@ -34,6 +34,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/request-application-command.ts';
     export * from './packages/shared/src/contracts/request-selection-command.ts';
     export * from './packages/shared/src/contracts/idempotency.ts';
+    export * from './packages/shared/src/contracts/commission-policy.ts';
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
   ` },
@@ -4589,6 +4590,11 @@ test('FR00-92 content-first binding and the next revision use current terms and 
   for (const author of [invocation, scene.applicant]) {
     for (const decision of ['同意', '拒绝']) await verifyRevisionChain(scene, author, decision);
   }
+});
+
+for (const mode of ['eligibility', 'deadlines', 'overlap', 'atomicity', 'races']) test('FR00-94 synthetic supplement: ' + mode, async t => {
+  const { verifySupplement } = require('./helpers/fr00-94-supplement.cjs');
+  await verifySupplement({ f: fixture(t, 'repair'), shared: loaded.exports, tables, latch }, mode);
 });
 
 for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {
