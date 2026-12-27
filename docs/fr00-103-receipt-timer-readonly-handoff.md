@@ -1,6 +1,22 @@
 # FR00-103 隔离 SP09 定时器只读取证交接
 
-基线 `88455e1`。本轮复查仍无可用的内置浏览器、Edge 接入或腾讯云连接器，无法使用当前账号的登录会话。未发送 `ListTriggers` 或 `DescribeEnvs`，无 `RequestId`，现有 CAM 权限待核。云函数调用、云端写入及配置变更均为 0，新增现金批准额 ¥0。
+基线 `88455e1`，初次交接记录于 `b06f05a`。用户随后提供一份 `ListTriggers` 成功回包。本轮由用户操作 API Explorer，调度侧未自行发出云端请求。云函数调用、云端写入及配置变更均为 0，新增现金批准额 ¥0。
+
+## 用户回传的 ListTriggers 回包
+
+| 字段 | 回传值 |
+| --- | --- |
+| `RequestId` | `df999953-5354-4f65-88fe-63ca68c32ffe` |
+| `TotalCount` | `1` |
+| `TriggerName`、`Type` | `sp09IdentityReceiptExpiry`、`timer` |
+| `Qualifier` | `$LATEST` |
+| `Enable`、`AvailableStatus` | `1`、`Available` |
+| `TriggerDesc` | `{"cron":"0 */5 * * * * *"}` |
+| `CustomArgument`、`Description`、`BoundResources` | 均为空 |
+| `AddTime` | `2026-12-16 18:47:28`，时区未提供 |
+| `ModTime` | `2026-12-27 18:11:19`，时区未提供 |
+
+回包显示本次查询范围内恰好一条同名定时器，绑定 `$LATEST`，取证时处于启用且可用状态，cron 为每五分钟一次。用户尚未回传查询参数、登录身份或 CAM 策略。线上账号、请求的 `FunctionName`、`Region`、`Namespace` 及与目标隔离 EnvID 的归属仍需核实。`DescribeEnvs` 结果、`scf:UpdateTriggerStatus` 的有效权限和 CloudBase 托管资源对原位更新的支持也待证。
 
 ## 核对隔离环境和 SCF 归属
 
@@ -28,7 +44,9 @@
 1. 子用户或协作者进入 [CAM 控制台](https://console.cloud.tencent.com/cam) → 用户 → 用户列表 → 目标身份 → 权限，查看直接关联和随组关联。当前为角色会话时，打开 [CAM 角色](https://console.cloud.tencent.com/cam/role) → 目标角色 → 权限 → 权限策略，核对所登录的角色和现有策略。若本人只有查询权限、无法读取策略，可由已有 CAM 查看权限的人提供针对同一身份的脱敏节选。 [腾讯云子用户权限说明](https://www.tencentcloud.com/zh/document/product/598/32650) · [角色权限界面](https://cloud.tencent.com/document/product/598/19389)
 2. 打开相关现有策略详情，按 `Effect`、`Action`、`Resource`、`Condition` 核对匹配规则、通配符、显式拒绝、权限边界及角色会话限制。`scf:ListTriggers` 是函数资源级权限。`scf:UpdateTriggerStatus` 是操作级写权限，资源项为 `*`，可受 IP 条件限制。列表成功只证实当次读取，更新的 CAM 有效权限与 CloudBase 托管资源支持仍须分别证明。页面不可见或策略不全时将权限记为待证。不要试发写接口，也不要创建账号、开通服务、关联或修改策略。 [SCF CAM 授权表](https://cloud.tencent.com/document/product/598/70005) · [CAM 策略说明](https://cloud.tencent.com/document/product/598/38503)
 
-## 贴回脱敏证据
+## 补齐脱敏证据
+
+可先从 API Explorer 调用历史打开已有 `RequestId` 的请求参数，摘录下列尚缺信息。能从本次记录补齐时，可复用已有回包。 [API Explorer 调用历史](https://cloud.tencent.com/document/product/1278/46697)
 
 | 项目 | 摘录 |
 | --- | --- |
@@ -43,4 +61,4 @@
 
 ## 本地验证
 
-Node 20.19.3 运行引用首发计划或调度交接的测试及 SP09 测试，共 163 项通过，含 3 项新增交接回归。在线查询和账号权限仍待现场核验。
+Node 20.19.3 运行引用首发计划或调度交接的测试及 SP09 测试，共 164 项通过。回归覆盖记录回包、保留归属与权限待证状态及交接入口。

@@ -7,7 +7,7 @@ const readDoc = (name) => readFileSync(join(__dirname, '../docs', name), 'utf8')
 const handoff = readDoc('fr00-103-receipt-timer-readonly-handoff.md');
 
 test('FR00-103 distinguishes the isolated environment mapping from one candidate query', () => {
-  assert.match(handoff, /未发送 `ListTriggers` 或 `DescribeEnvs`，无 `RequestId`/);
+  assert.match(handoff, /调度侧未自行发出云端请求/);
   assert.match(handoff, /https:\/\/console\.cloud\.tencent\.com\/api\/explorer\?Action=DescribeEnvs&Product=tcb&Version=2018-06-08/);
   assert.match(handoff, /只填 `EnvId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，`Region` 留空/);
   assert.match(handoff, /`Response\.EnvList` 中仅核对 `EnvId` 精确匹配的一条记录，摘录其 `Functions` 中的 `Namespace` 和 `Region`/);
@@ -32,12 +32,28 @@ test('FR00-103 carries success and failure evidence while keeping CAM and creden
   assert.match(handoff, /勿贴 `SecretId`、`SecretKey`、`Token`、`Authorization`、Cookie/);
 });
 
+test('FR00-103 records the user-provided response while keeping ownership and update permission pending', () => {
+  assert.match(handoff, /`RequestId` \| `df999953-5354-4f65-88fe-63ca68c32ffe`/);
+  assert.match(handoff, /`TotalCount` \| `1`/);
+  assert.match(handoff, /`TriggerName`、`Type` \| `sp09IdentityReceiptExpiry`、`timer`/);
+  assert.match(handoff, /`Qualifier` \| `\$LATEST`/);
+  assert.match(handoff, /`Enable`、`AvailableStatus` \| `1`、`Available`/);
+  assert.match(handoff, /`TriggerDesc` \| `\{"cron":"0 \*\/5 \* \* \* \* \*"\}`/);
+  assert.match(handoff, /`CustomArgument`、`Description`、`BoundResources` \| 均为空/);
+  assert.match(handoff, /`AddTime` \| `2026-12-16 18:47:28`，时区未提供/);
+  assert.match(handoff, /`ModTime` \| `2026-12-27 18:11:19`，时区未提供/);
+  assert.match(handoff, /用户尚未回传查询参数、登录身份或 CAM 策略/);
+  assert.match(handoff, /`Region`、`Namespace` 及与目标隔离 EnvID 的归属仍需核实/);
+  assert.match(handoff, /`scf:UpdateTriggerStatus` 的有效权限和 CloudBase 托管资源对原位更新的支持也待证/);
+});
+
 test('FR00-103 is linked from release planning and dispatch with existing approval gates', () => {
   for (const file of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
     const content = readDoc(file);
     const entry = content.split('\n').find((line) => line.includes('[FR00-103]'));
     assert.match(entry, /\[FR00-103\]\(fr00-103-receipt-timer-readonly-handoff\.md\)/);
-    assert.match(entry, /未发送查询，无 RequestId/);
+    assert.match(entry, /df999953-5354-4f65-88fe-63ca68c32ffe/);
+    assert.match(entry, /请求参数、隔离环境归属和原位更新权限待证/);
     assert.match(entry, /暂停、恢复及删除重建待批，现金批准额 ¥0/);
     assert.match(content, /FR01 未放行/);
     assert.match(content, /OPPO B (?:来源探针)?挂起/);
