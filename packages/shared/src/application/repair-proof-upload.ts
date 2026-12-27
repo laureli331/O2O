@@ -57,23 +57,23 @@ async function update<T>(p: RepairProofUpload<T>, tx: T, file: Row, patch: objec
 
 export function createRepairProofUpload<T>(p: Ports<T>) {
   const files = p.files;
-  async function scope(tx: T, actor: string, tradeId: string) {
-    const current = await selectedRepairTrade(p, tx, tradeId, actor);
+  async function scope(tx: T, actor: string, tradeId: string, endedBinding = false) {
+    const current = await selectedRepairTrade(p, tx, tradeId, actor, endedBinding);
     const now = p.nowMilliseconds();
     if (!current || !positive(now) || !positive(current.trade.confirmedAt) || !positive(current.trade.dueAt)
-      || current.trade.confirmedAt > now || current.trade.dueAt < now || current.trade.dueAt <= current.trade.confirmedAt
+      || current.trade.confirmedAt > now || (!endedBinding && current.trade.dueAt < now) || current.trade.dueAt <= current.trade.confirmedAt
       || !contactVersion(await p.readContactVersion(tx, current.publisher), current.publisher)
       || !contactVersion(await p.readContactVersion(tx, current.applicant), current.applicant)) return null;
     return { ...current, now, dueAt: current.trade.dueAt };
   }
 
-  async function currentFile(tx: T, fileId: string, actor?: string) {
+  async function currentFile(tx: T, fileId: string, actor?: string, endedBinding = false) {
     const file = await files.readFile(tx, fileId);
     if (!row(file) || file._id !== fileId || !id(file.tradeId) || !id(file.ownerId) || (actor && file.ownerId !== actor)
       || file.purpose !== '交易凭据' || file.storageRef !== 'private/' + fileId || file.deletedAt != null
       || (file.mime !== 'image/png' && file.mime !== 'image/jpeg') || !positive(file.sizeBytes) || file.sizeBytes > repairProofMaxBytes
       || (file.expiresAt !== undefined && (!positive(file.expiresAt) || file.expiresAt <= p.nowMilliseconds()))) return null;
-    const selected = await scope(tx, file.ownerId, file.tradeId);
+    const selected = await scope(tx, file.ownerId, file.tradeId, endedBinding);
     if (!selected || selected.trade.round !== file.round) return null;
     return { ...selected, file, ref: file.storageRef, size: file.sizeBytes };
   }
@@ -195,7 +195,7 @@ export function createRepairProofUpload<T>(p: Ports<T>) {
     });
   }
 
-  async function bind(tx: T, trade: Row, actor: string, reviewer: string, feeId: string, items: unknown, firstFee: boolean) {
+  async function bind(tx: T, trade: Row, actor: string, reviewer: string, feeId: string, items: unknown, firstFee: boolean, endedBinding = false) {
     if (!id(trade._id) || !Array.isArray(items) || !items.length || items.length > 20) return false;
     const ids = new Set<string>();
     for (const item of items) {
@@ -208,13 +208,13 @@ export function createRepairProofUpload<T>(p: Ports<T>) {
       }
     }
     if (!ids.size) return true;
-    const current = await scope(tx, actor, trade._id);
+    const current = await scope(tx, actor, trade._id, endedBinding);
     if (!current || current.trade.version !== trade.version || current.trade.round !== trade.round
       || (current.publisher === actor ? current.applicant : current.publisher) !== reviewer
       || (firstFee && await p.grants.readProofScope(tx, feeId) !== null)) return false;
     const rows = [];
     for (const fileId of ids) {
-      const target = await currentFile(tx, fileId, actor);
+      const target = await currentFile(tx, fileId, actor, endedBinding);
       if (!target) return false;
       const { file } = target;
       if (file.tradeId !== trade._id || file.state !== '可用' || file.safetyState !== '通过' || !digest(file.contentDigest)

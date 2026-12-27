@@ -92,7 +92,7 @@ export async function permittedFields<T>(ports: ContactReadPorts<T>, tx: T, trad
 }
 
 /** Resolve the selected repair, its immutable source and both parties from server records. */
-export async function selectedRepairTrade<T>(ports: ContactReadPorts<T>, tx: T, tradeId: string, viewer: string) {
+export async function selectedRepairTrade<T>(ports: ContactReadPorts<T>, tx: T, tradeId: string, viewer: string, allowEndedProofBinding = false) {
   const trade = await ports.readTrade(tx, tradeId);
   if (!record(trade) || trade._id !== tradeId || !id(trade.objectId) || !positive(trade.round) || !id(trade.publisherAccountId)
     || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId
@@ -103,7 +103,9 @@ export async function selectedRepairTrade<T>(ports: ContactReadPorts<T>, tx: T, 
   if (!record(demand) || demand._id !== trade.objectId || demand.ownerAccountId !== publisher || demand.round !== trade.round) return null;
   if (demand.kind === 'errand' && trade.contactAccessVersion === undefined && trade.roundId === undefined
     && trade.demandRevisionId === undefined && demand.status === 'selected') return undefined;
-  if (demand.kind !== 'repair' || demand.status !== 'selected' || trade.contactAccessVersion !== 1 || trade.state !== 'active' || trade.endedAt != null
+  const lifecycle = allowEndedProofBinding ? trade.state === 'ended' && positive(trade.endedAt)
+    && (trade.firstFeeAtEnd === 'unknown' || trade.firstFeeAtEnd === 'pending') : trade.state === 'active' && trade.endedAt == null;
+  if (demand.kind !== 'repair' || demand.status !== 'selected' || trade.contactAccessVersion !== 1 || !lifecycle
     || !id(trade.termsId) || !id(trade.policyId) || !id(trade.roundId) || !id(trade.demandRevisionId) || !id(trade.applicationId)
     || !id(trade.applicationRevisionId) || !positive(trade.applicationVersion) || !positive(trade.version)
     || demand.activeRevisionId !== trade.demandRevisionId || demand.currentRoundId !== trade.roundId) return null;

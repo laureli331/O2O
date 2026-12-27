@@ -4597,6 +4597,13 @@ for (const mode of ['eligibility', 'deadlines', 'overlap', 'atomicity', 'races']
   await verifySupplement({ f: fixture(t, 'repair'), shared: loaded.exports, tables, latch }, mode);
 });
 
+for (const mode of ['eligibility', 'deadlines', 'races', 'atomicity']) test('FR00-95 repair candidate supplement: ' + mode, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyCandidateSupplement } = require('./helpers/fr00-95-supplement.cjs');
+  await verifyCandidateSupplement({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch }, mode);
+});
+
 for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyNewStages } = require('./helpers/fr00-93-new-stages.cjs');

@@ -3,10 +3,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-95 records the integrated deadline rules and keeps the release gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-95[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /FR00-95\]\(fr00-95-repair-supplement-candidate\.md\).*72 小时.*24 小时.*第 71 小时.*第 95 小时.*同笔持久化.*扫描等待.*唯一主计佣.*原键只读查回.*正式持久化、真实 PG 并发及真机待验.*FR01 未放行.*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const evidence = fs.readFileSync(path.join(root, 'docs/fr00-95-repair-supplement-candidate.md'), 'utf8');
+  assert.match(evidence, /两个独立绑定同时扫描.*另一笔返回未知.*再次扫描无写入，返回同一主记录/);
+});
+
 test('FR00-94 records the synthetic deadline experiment and pending decisions', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-94[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
-  assert.match(section, /72 小时.*24 小时.*第 71 小时.*第 95 小时.*待用户确认.*6 组竞争.*原键只读查回.*候选接入.*PG 并发及真机待验.*FR00-94\]\(fr00-94-supplement\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  assert.match(section, /72 小时.*24 小时.*第 71 小时.*第 95 小时.*当时待用户确认.*6 组竞争.*原键只读查回.*候选接入.*PG 并发及真机是试验结束时的待验项.*FR00-94\]\(fr00-94-supplement\.md\).*后续确认及候选验收见 FR00-95.*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
   const detail = fs.readFileSync(path.join(root, 'docs/fr00-94-supplement.md'), 'utf8');
   assert.match(detail, /第 72 小时 \+ 1 毫秒.*待定期间单独阻断主记录/);
   assert.match(detail, /第 95 小时 \+ 1 毫秒.*原价和历史.*51 分/);

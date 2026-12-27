@@ -176,6 +176,21 @@ export function parseLinkedRepairProposal(input: unknown) {
   } catch { return null; }
 }
 
+export function parseRepairFeeObjection(input: unknown) {
+  try {
+    const parsed = parseCommandEnvelope(copyData(input));
+    if (!parsed.ok) return null;
+    const { requestId, objectId, operation, expectedVersion, operationKey, payload } = parsed.value;
+    if (operation !== 'raiseObjection' || !id(requestId) || !id(objectId) || !version(expectedVersion)
+      || !record(payload) || !only(payload, ['kind', 'body', 'feeVersionId'])
+      || payload.kind !== '费用' || typeof payload.body !== 'string'
+      || (payload.feeVersionId !== undefined && !id(payload.feeVersionId))) return null;
+    const body = payload.body.trim();
+    if (!body || Array.from(body).length > 500) return null;
+    return { requestId, objectId, expectedVersion, operationKey, body, feeVersionId: payload.feeVersionId };
+  } catch { return null; }
+}
+
 export function parseRepairFeeRequest(input: unknown) {
   try {
     const data = copyData(input);

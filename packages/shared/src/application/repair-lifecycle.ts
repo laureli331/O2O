@@ -13,11 +13,11 @@ type Notice = 'phone-changed' | 'trade-cancelled' | 'trade-ended';
 type Trade = { _id: string; objectId: string; round: number; publisherAccountId: string; applicantAccountId: string };
 
 export interface RepairLifecycleFacts<T> {
-  /** These facts must cover the current transaction, including protection and any pending fee decision. */
+  /** These facts must cover the current transaction, including protection and pending fee decisions. */
   readonly readLifecycle: (tx: T, tradeId: string) => Promise<unknown>;
   readonly readChange: (tx: T, changeId: string) => Promise<unknown>;
   readonly updateChange: (tx: T, changeId: string, version: number, state: 'approved' | 'closed', at: number) => Promise<unknown>;
-  /** Complete account scope, including all affected trades and any other outstanding authorizations. */
+  /** Complete account scope, including all affected trades and other outstanding authorizations. */
   readonly readAccountScope: (tx: T, accountId: string) => Promise<unknown>;
   readonly verifyPhone: (tx: T, accountId: string, code: string) => Promise<unknown>;
   readonly updatePhone: (tx: T, accountId: string, version: number, contactVersion: number, phone: string, verifiedAt: number) => Promise<unknown>;
@@ -29,6 +29,7 @@ export interface RepairLifecycleFacts<T> {
 }
 
 interface Ports<T> extends ContactReadPorts<T>, AccountWriteControlStore<T>, RepairLifecycleFacts<T> {
+  readonly captureFirstFeeAtEnd?: (tx: T, trade: Row, terminalVersion: number) => Promise<'unknown' | 'pending' | null>;
   readonly sha256: IdempotencySha256Utf8Hex;
   readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
   readonly createReceipt: (tx: T, id: string, row: object) => Promise<void>;
@@ -154,8 +155,17 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
       }
     }
     const state = decision ? 'cancelled' : 'ended';
+    const firstFeeAtEnd = !decision ? await p.captureFirstFeeAtEnd?.(tx, trade, tradeVersion) : null;
     await p.updateTrade(tx, tradeId, { state, version: tradeVersion, terminalVersion: tradeVersion, endedAt: now, pendingCancelId: null, pendingExtensionId: null,
+      ...(firstFeeAtEnd ? { firstFeeAtEnd, pendingFeeIdAtEnd: trade.pendingFeeId ?? null } : {}),
       ...(feeToClose ? { pendingFeeId: null } : {}) });
+    if (firstFeeAtEnd) {
+      const ended = await p.readTrade(tx, tradeId);
+      if (!row(ended) || ended.state !== 'ended' || ended.version !== tradeVersion || ended.endedAt !== now
+        || ended.firstFeeAtEnd !== firstFeeAtEnd || ended.pendingFeeIdAtEnd !== (trade.pendingFeeId ?? null)) {
+        throw new Error('REPAIR_FIRST_FEE_AT_END_UNCONFIRMED');
+      }
+    }
     for (const grant of grants) {
       if (grant.needsRevocation) await p.updateGrant(tx, grant.id, { state: 'revoked', revokedAt: now, reason: state });
     }

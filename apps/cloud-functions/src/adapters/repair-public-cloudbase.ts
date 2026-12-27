@@ -3,7 +3,7 @@ import { createRepairProofUpload, type RepairProofUpload } from '../../../../pac
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
 import { createRepairProofAccess, type RepairProofFiles } from '../../../../packages/shared/src/application/repair-proof-access';
 import { createRepairPublicGateway, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
-import { parseRepairPublicCommand, parseRepairContactQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
+import { parseRepairPublicCommand, parseRepairContactQuery, parseRepairFeeRequest } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
 import { runNewQualifiedRequestCommand } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
@@ -20,12 +20,22 @@ import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './ide
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
 import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocation-identity';
+import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, supplementRow,
+  type RepairSupplementStore } from '../../../../packages/shared/src/application/repair-supplement';
+import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
+    readonly supplement?: {
+      readonly admissions: string;
+      readonly commissions: string;
+      readonly objections: string;
+      readonly objectionNotes: string;
+      readonly updateSettlement: (tx: SelectionTransaction, tradeId: string, patch: Record<string, unknown>) => Promise<unknown>;
+    };
     readonly proofFiles?: Pick<RepairProofFiles<SelectionTransaction>, 'readFile'> & {
       readonly upload?: Omit<RepairProofUpload<SelectionTransaction>, 'readFile' | 'readPrivateFile' | 'digestBytes'>;
       readonly openReadStream: Parameters<typeof createBoundedPrivateFileReader>[0];
@@ -72,6 +82,17 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     ordinary.updateScope, ordinary.updateFee, ordinary.updateGrant].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
   }
+  const supplementConfig = trusted.supplement;
+  if (supplementConfig !== undefined) {
+    if (!supplementConfig || !lifecycle || !ordinary?.createStage || !fee?.proposal?.createFirst
+      || typeof supplementConfig.updateSettlement !== 'function') throw new Error('REPAIR_SUPPLEMENT_INVALID_CONFIGURATION');
+    const mapping = [supplementConfig.admissions, supplementConfig.commissions, supplementConfig.objections, supplementConfig.objectionNotes];
+    const existing = new Set([...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
+      ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections)]);
+    if (!mapping.every(name => supplementId(name) && !existing.has(name)) || new Set(mapping).size !== mapping.length) {
+      throw new Error('REPAIR_SUPPLEMENT_INVALID_CONFIGURATION');
+    }
+  }
   if (lifecycle !== undefined && (!lifecycle || ![lifecycle.readLifecycle, lifecycle.readChange, lifecycle.updateChange,
     lifecycle.readAccountScope, lifecycle.verifyPhone, lifecycle.updatePhone, lifecycle.readVerifiedInternalInvocation].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
@@ -114,12 +135,47 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       throw new Error('REPAIR_UPDATE_UNCONFIRMED');
     }
   }
+  async function insert(tx: SelectionTransaction, collection: string, id: string, fields: object) {
+    if (requireSingleDocumentAddReceipt(await tx.collection(collection).add({ ...fields, _id: id }), 'transaction').documentId !== id) {
+      throw new Error('REPAIR_SUPPLEMENT_INSERT_UNCONFIRMED');
+    }
+  }
+  const supplement: RepairSupplementStore<SelectionTransaction> | undefined = supplementConfig && {
+    readAdmission: (tx, id) => read(tx, supplementConfig.admissions, id),
+    insertAdmission: (tx, id, fields) => insert(tx, supplementConfig.admissions, id, fields),
+    updateAdmission: (tx, id, fields) => update(tx, supplementConfig.admissions, id, fields),
+    readCommission: (tx, id) => read(tx, supplementConfig.commissions, id),
+    insertCommission: (tx, id, fields) => insert(tx, supplementConfig.commissions, id, fields),
+    readFeeObjections: (tx, id) => read(tx, supplementConfig.objections, id),
+    readObjectionReceipt: (tx, id) => read(tx, supplementConfig.objectionNotes, id + '_objection_note'),
+    insertObjectionNote: (tx, id, fields) => insert(tx, supplementConfig.objectionNotes, id, fields),
+    writeFeeObjection: (tx, id, fields, exists) => exists ? update(tx, supplementConfig.objections, id, fields)
+      : insert(tx, supplementConfig.objections, id, fields),
+    updateTrade: (tx, id, fields) => update(tx, 'sp08_selection_trades', id, fields),
+    async updateSettlement(tx, id, fields) {
+      if (await supplementConfig.updateSettlement(tx, id, fields) !== 1) throw new Error('REPAIR_SETTLEMENT_UPDATE_UNCONFIRMED');
+    },
+  };
+  // Serialize entry to the admission commit and to scanning in this candidate instance.
+  // The transaction also writes the trade marker so a separate binding must observe committed admissions.
+  const tails = new Map<string, Promise<unknown>>();
+  async function ordered<R>(tradeId: string, work: () => Promise<R>): Promise<R> {
+    const run = (tails.get(tradeId) ?? Promise.resolve()).then(work, work);
+    tails.set(tradeId, run);
+    try { return await run; }
+    finally { if (tails.get(tradeId) === run) tails.delete(tradeId); }
+  }
   function lifecycleService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
     if (!lifecycle) throw new Error('REPAIR_LIFECYCLE_UNAVAILABLE');
-    return createRepairLifecycle({ ...common, ...accounts.writeControl, resolveAccount, ...lifecycle,
+    const proposal = fee?.proposal;
+    const ordinary = proposal?.ordinary;
+    return createRepairLifecycle<SelectionTransaction>({ ...common, ...accounts.writeControl, resolveAccount, ...lifecycle,
       updateTrade: (tx, id, fields) => update(tx, 'sp08_selection_trades', id, fields),
       updateGrant: (tx, id, fields) => update(tx, localTx02EffectsCollections.grants, id, fields),
-      notify: insertRepairLifecycleNotice });
+      notify: insertRepairLifecycleNotice,
+      ...(supplement && fee && proposal && ordinary ? { captureFirstFeeAtEnd: (tx, trade, version) => captureRepairFirstFeeAtEnd({
+        ...fee, readFacts: proposal.readFacts, updateScope: ordinary.updateScope, readCommission: supplement.readCommission,
+      }, tx, trade, version) } : {}) });
   }
   async function expireTrade(tradeId: unknown, context: unknown) {
     if (!lifecycle || typeof tradeId !== 'string' || !tradeId || tradeId.trim() !== tradeId) return { status: 'rejected' };
@@ -130,8 +186,25 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       || data(invocation, 'tradeId') !== tradeId || typeof requestId !== 'string' || !requestId || requestId.trim() !== requestId) {
       return { status: 'rejected' };
     }
-    try { return await lifecycleService(async () => null).expire(tradeId, requestId); }
+    const expire = () => lifecycleService(async () => null).expire(tradeId, requestId);
+    try { return supplement ? await ordered(tradeId, expire) : await expire(); }
     catch { return { status: 'unknown' }; }
+  }
+  function feeService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    if (!fee) throw new Error('REPAIR_FEE_UNAVAILABLE');
+    return createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee, supplement,
+      mayReadProof: proofService(resolveAccount)?.mayReadProof, readFile: files?.readFile,
+      readChange: lifecycle?.readChange, notify: insertRepairFeeNotice });
+  }
+  async function scanRepairSupplement(tradeId: unknown, context: unknown) {
+    if (!supplement || !lifecycle || !supplementId(tradeId)) return { status: 'rejected' };
+    try {
+      const job = lifecycle.readVerifiedInternalInvocation(context);
+      if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.formCommission'
+        || data(job, 'environmentId') !== config.expectedEnvironmentId || data(job, 'tradeId') !== tradeId
+        || !supplementId(data(job, 'requestId'))) return { status: 'rejected' };
+      return await ordered(tradeId, () => feeService(async () => null).scan(tradeId));
+    } catch { return { status: 'unknown' }; }
   }
   function accountResolver(context: unknown) {
     let identity;
@@ -252,18 +325,46 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         const operation = data(input, 'operation');
         const original = mode === 'feeQuery' ? parseOperationResultQuery(input)?.payload.originalOperation : undefined;
         const action = original ?? operation;
+        const lookup = mode === 'feeQuery';
+        const objectId = data(input, 'objectId');
+        if (action === 'raiseObjection') {
+          if (!supplement || !supplementId(objectId)) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+          const service = createRepairFeeObjection({ ...common, ...accounts.writeControl, resolveAccount, ...fee, store: supplement });
+          const result = lookup ? await service(input, true) : await ordered(objectId, async () => {
+            const accepted = await service(input, false);
+            return accepted?.status === 'admitted' ? service(input, false, 'apply') : accepted;
+          });
+          return result ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+        }
         if (action === 'withdraw' || action === 'withdrawChange' || action === 'propose' || action === 'proposeChange') {
-          if (!fee.proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+          const proposal = fee.proposal;
+          if (!proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           const service = action === 'withdraw' || action === 'withdrawChange' ? createRepairProposalWithdrawal : createLinkedRepairProposal;
-          return await service({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-            proposal: fee.proposal, bindProof: uploadService(resolveAccount)?.bind, readFile: files?.readFile,
-            readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
+          const run = async () => service({ ...common, ...accounts.writeControl, resolveAccount, ...fee, supplement,
+            proposal, bindProof: uploadService(resolveAccount)?.bind, readFile: files?.readFile,
+            readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, lookup);
+          return (supplement && !lookup && action === 'propose' && supplementId(objectId) ? await ordered(objectId, run) : await run())
             ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
         }
-        return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-          mayReadProof: proofService(resolveAccount)?.mayReadProof, readFile: files?.readFile,
-          readChange: lifecycle?.readChange, notify: insertRepairFeeNotice })(input, mode === 'feeQuery')
-          ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+        const service = feeService(resolveAccount);
+        const command = !lookup && supplement ? parseRepairFeeRequest(input) : null;
+        if (command?.operation === 'decide') {
+          const target = await runAtomic(async tx => {
+            const accountId = await resolveAccount(tx);
+            const version = await fee.readFee(tx, command.objectId);
+            return accountId && supplementRow(version) && version.approverId === accountId && supplementId(version.tradeId) ? version.tradeId : null;
+          });
+          if (target) return await ordered(target, async () => {
+            const ended = await runAtomic(async tx => {
+              const trade = await common.readTrade(tx, target);
+              return supplementRow(trade) && trade.state === 'ended';
+            });
+            if (!ended) return service.execute(input, false);
+            const accepted = await service.execute(input, false, true);
+            return accepted?.status === 'admitted' ? service.execute(input, false) : accepted;
+          });
+        }
+        return await service.execute(input, lookup) ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {
         if (!lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
@@ -313,7 +414,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     lifecycleQuery: (input: unknown, context: unknown) => handle('lifecycleQuery', input, context),
     fee: fee ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
     feeQuery: fee ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
-    expireTrade };
+    objection: supplement ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
+    objectionQuery: supplement ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
+    expireTrade, scanRepairSupplement };
 }
 function data(input: unknown, key: string): unknown {
   try {

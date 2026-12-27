@@ -2,10 +2,12 @@ import { parseRepairFeeRequest } from '../contracts/repair-public-command';
 import { parseOperationResultQuery } from '../contracts/operation-result-query';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { isCnyFen } from '../contracts/money';
-import type { CommandResult } from '../contracts/result';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
 import { finishOrdinaryDecision, ordinaryScope, type LinkedProposalPorts } from './repair-linked-proposal';
+import { buildRepairMainCommission, finishRepairSupplementAdmission, hasRepairSupplementAdmission, readRepairFeeObjections,
+  readRepairSupplementActive, repairRevisionWindow,
+  repairSupplementAdmission, repairSupplementWindow, supplementEligibility, supplementSnapshot, type RepairSupplementStore } from './repair-supplement';
 
 type Row = Record<string, unknown>;
 type Decide = Extract<NonNullable<ReturnType<typeof parseRepairFeeRequest>>, { operation: 'decide' }>;
@@ -37,6 +39,7 @@ export interface RepairFeePorts<T> {
 }
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
   readonly proposal?: LinkedProposalPorts<T>;
+  readonly supplement?: RepairSupplementStore<T>;
   readonly readContactVersion?: (tx: T, id: string) => Promise<unknown>;
   readonly readFile?: (tx: T, id: string) => Promise<unknown>;
   readonly mayReadProof?: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string, version: number, revision: number) => Promise<boolean>;
@@ -173,7 +176,12 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       ...(page.more ? { nextCursor: p.encodeCursor(account, stageId, previous) } : {}) } } as const;
   }
 
-  async function decide(tx: T, account: string, objectId: string, requestId: string, key: string, command?: Decide) {
+  function ordinaryPorts() {
+    return p.proposal?.ordinary && p.readContactVersion && p.readChange
+      ? { ...p, proposal: p.proposal, readContactVersion: p.readContactVersion, readChange: p.readChange } : null;
+  }
+
+  async function decide(tx: T, account: string, objectId: string, requestId: string, key: string, command?: Decide, admit = false) {
     const fee = await p.readFee(tx, objectId);
     if (!row(fee) || fee._id !== objectId || !id(fee.stageId) || !id(fee.tradeId) || fee.approverId !== account) {
       return rejected(requestId, 'FEE_NOT_VISIBLE');
@@ -199,14 +207,29 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     if (!command) return { status: 'unknown', requestId } as const;
     const { trade, tradeId, tradeVersion, stage } = current;
     const now = p.nowMilliseconds();
+    const store = trade.state === 'ended' ? p.supplement : undefined;
+    const supplement = store && positive(now) ? supplementEligibility(trade, await p.readSettlement(tx, tradeId), now) : null;
+    const input = { id: claim.documentId, actor: account, digest: digest ?? '', operation: 'fee.decide' as const,
+      target: objectId, version: command.expectedVersion, requestId, at: now };
+    const pendingAdmission = store && trade.supplementDecisionAdmissionId != null
+      ? await repairSupplementAdmission(store, tx, trade, input, false) : null;
+    if (typeof pendingAdmission === 'string') return rejected(requestId,
+      pendingAdmission === 'conflict' ? 'OPERATION_KEY_CONFLICT' : 'SUPPLEMENT_REQUEST_PENDING', 'business-rejected');
+    const receivedAt = pendingAdmission?.at ?? now;
+    const existingCommission = store ? await store.readCommission(tx, tradeId) : null;
     if (!positive(now) || !digest || !/^[a-f0-9]{64}$/.test(digest) || fee.state !== 'pending' || fee.version !== command.expectedVersion
       || trade.pendingFeeId !== objectId || tradeVersion >= Number.MAX_SAFE_INTEGER
-      || (trade.state !== 'active' && trade.state !== 'cancelled') || !id(trade.termsId)
-      || (fee.expiresAt !== undefined && (!positive(fee.expiresAt) || now > fee.expiresAt))) {
+      || (trade.state !== 'active' && trade.state !== 'cancelled' && (!supplement || existingCommission !== null)) || !id(trade.termsId)
+      || (fee.expiresAt !== undefined && (!positive(fee.expiresAt) || receivedAt > fee.expiresAt))
+      || (supplement && (supplement.until === null ? stage.activeVersionId !== undefined || fee.supplementSubmittedAt !== undefined
+        : !positive(fee.supplementSubmittedAt) || fee.supplementSubmittedAt > supplement.until
+          || fee.expiresAt !== fee.supplementSubmittedAt + repairRevisionWindow
+          || stage.activeVersionId !== supplement.settlement.supplementActiveFeeId))) {
       return rejected(requestId, 'FEE_VERSION_STALE', 'version-conflict');
     }
+    const factsVersion = supplement && trade.pendingFeeIdAtEnd === objectId && trade.terminalVersion === tradeVersion ? tradeVersion - 1 : tradeVersion;
     const facts = await p.readDecisionFacts(tx, tradeId, objectId);
-    if (!row(facts) || facts.tradeId !== tradeId || facts.tradeVersion !== tradeVersion || facts.feeId !== objectId
+    if (!row(facts) || facts.tradeId !== tradeId || facts.tradeVersion !== factsVersion || facts.feeId !== objectId
       || facts.feeVersion !== command.expectedVersion || facts.termsId !== trade.termsId
       || facts.complete !== true || facts.decideAllowed !== true) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
     const linked = facts.kind === 'linked-content' ? await linkedContent(tx, trade, fee, facts, command, account, current.other, now) : null;
@@ -214,12 +237,27 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       && fee.linkedChangeId == null && facts.linkedChangeId == null;
     if (!independent && !linked) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
     const managed = p.proposal?.ordinary || facts.baseFeeVersionId !== undefined || stage.stageNo !== undefined;
-    const ports = p.proposal?.ordinary && p.readContactVersion && p.readChange
-      ? { ...p, proposal: p.proposal, readContactVersion: p.readContactVersion, readChange: p.readChange } : null;
-    const ordinary = ports ? await ordinaryScope(ports, tx, trade, fee, now) : null;
-    if (managed && !ordinary) {
+    const ports = ordinaryPorts();
+    const ordinary = ports ? await ordinaryScope(ports, tx, trade, fee, receivedAt, !!supplement) : null;
+    if ((managed || supplement) && !ordinary) {
       return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
     }
+    if (admit && !supplement) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
+    if (store && supplement && admit) {
+      if (!pendingAdmission) {
+        await claimAccountWriteControl(tx, account, p);
+        await claimAccountWriteControl(tx, current.other, p);
+        const accepted = await repairSupplementAdmission(store, tx, trade, input, true);
+        if (typeof accepted === 'string' || !supplementSnapshot({ ...trade, supplementDecisionAdmissionId: accepted.id }, await p.readTrade(tx, tradeId))) {
+          throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
+        }
+      }
+      return { status: 'admitted', requestId } as const;
+    }
+    if (store && supplement && !pendingAdmission) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
+    const objection = store && supplement ? readRepairFeeObjections(await store.readFeeObjections(tx, tradeId), tradeId, supplement.until) : null;
+    if (store && !objection) throw new Error('SUPPLEMENT_OBJECTION_UNCONFIRMED');
+    if (pendingAdmission) requestId = pendingAdmission.requestId;
     await claimAccountWriteControl(tx, account, p);
     await claimAccountWriteControl(tx, current.other, p);
     if (await p.applyDecision(tx, { tradeId, tradeVersion, stageId: fee.stageId, feeId: objectId, feeVersion: command.expectedVersion,
@@ -227,11 +265,17 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       ...(linked ? { linkedContent: linked.link } : {}), ...(ordinary ? { amounts: ordinary.amounts } : {}) }) !== 1) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
+    const approved = command.decision === '同意';
+    const settlementPatch: Row = supplement ? approved ? {
+      state: objection?.blocking ? '异议中' : '补费中', supplementActiveFeeId: objectId,
+      ...(supplement.until === null ? { firstEffectiveAt: now, supplementUntil: now + repairSupplementWindow } : {}),
+    } : supplement.until === null ? { state: '待定' } : {} : {};
+    if (store && Object.keys(settlementPatch).length) await store.updateSettlement(tx, tradeId, settlementPatch);
+    if (store && pendingAdmission) await finishRepairSupplementAdmission(store, tx, tradeId, pendingAdmission.id, 'fee.decide', now);
     const after = await p.readFee(tx, objectId);
     const updated = await scope(tx, fee.stageId, account);
     const settlementRow = await p.readSettlement(tx, tradeId);
     const settlement = settlementProjection(settlementRow);
-    const approved = command.decision === '同意';
     const state = approved ? 'effective' : 'rejected';
     const version = command.expectedVersion + 1;
     if (!row(after) || after._id !== objectId || after.tradeId !== tradeId || after.stageId !== fee.stageId
@@ -239,6 +283,10 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       || after.version !== version || after.state !== state
       || !updated || updated.tradeId !== tradeId || updated.tradeVersion !== tradeVersion + 1
       || updated.trade.state !== trade.state || updated.other !== current.other || updated.trade.pendingFeeId !== null
+      || (pendingAdmission && (updated.trade.supplementDecisionAdmissionId !== null
+        || updated.trade.supplementObjectionAdmissionId !== trade.supplementObjectionAdmissionId
+        || updated.trade.endedAt !== trade.endedAt || updated.trade.firstFeeAtEnd !== trade.firstFeeAtEnd
+        || JSON.stringify(updated.trade.commissionTerms) !== JSON.stringify(trade.commissionTerms)))
       || updated.trade.dueAt !== trade.dueAt || updated.trade.demandRevisionId !== trade.demandRevisionId
       || updated.trade.roundId !== trade.roundId || updated.trade.policyId !== trade.policyId
       || (linked ? !await verifyContent(tx, trade, updated.trade, linked, objectId, command.expectedVersion, account, current.other, approved, now)
@@ -256,7 +304,7 @@ export function createRepairFeeService<T>(p: Ports<T>) {
         || after.willingToAdvance !== fee.willingToAdvance || after.advanceLimitFen !== fee.advanceLimitFen) {
         throw new Error('FEE_DECISION_UNCONFIRMED');
       }
-      await finishOrdinaryDecision(ports, tx, ordinary, updated.trade, approved, now);
+      await finishOrdinaryDecision(ports, tx, ordinary, updated.trade, approved, now, { settlement: settlementPatch });
     }
     const value = { state: approved ? '已生效' as const : '拒绝' as const, version, settlement };
     const receipt = { _id: claim.documentId, accountId: account, objectId,
@@ -272,7 +320,71 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     return { status: 'succeeded', requestId, value } as const;
   }
 
-  return async (input: unknown, lookup: boolean): Promise<CommandResult<unknown> | null> => {
+  async function scan(tradeId: string) {
+    return p.runAtomic(async tx => {
+      const store = p.supplement;
+      const trade = await p.readTrade(tx, tradeId);
+      const now = p.nowMilliseconds();
+      const deferred = { status: 'deferred' } as const;
+      if (!store || !row(trade) || trade._id !== tradeId || trade.contactAccessVersion !== 1 || !positive(now)
+        || !positive(trade.version) || trade.version >= Number.MAX_SAFE_INTEGER || !id(trade.publisherAccountId)
+        || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId) return deferred;
+      const eligibility = supplementEligibility(trade, await p.readSettlement(tx, tradeId), now);
+      if (!eligibility?.until || hasRepairSupplementAdmission(trade)) return deferred;
+      const active = await readRepairSupplementActive(p, tx, tradeId, eligibility.settlement);
+      if (!active) throw new Error('SUPPLEMENT_ACTIVE_FEE_UNCONFIRMED');
+      const prior = await store.readCommission(tx, tradeId);
+      if (prior !== null) {
+        const projected = row(prior) && positive(prior.formedAt) && prior.formedAt > eligibility.until && prior.formedAt <= now
+          ? buildRepairMainCommission(trade, eligibility.settlement, prior.formedAt) : null;
+        if (!projected || !supplementSnapshot(projected, prior) || trade.pendingFeeId != null) throw new Error('SUPPLEMENT_COMMISSION_UNCONFIRMED');
+        return { status: 'succeeded', value: projected } as const;
+      }
+      const objection = readRepairFeeObjections(await store.readFeeObjections(tx, tradeId), tradeId, eligibility.until);
+      if (!objection) throw new Error('SUPPLEMENT_OBJECTION_UNCONFIRMED');
+      const pendingId = trade.pendingFeeId;
+      const pending = id(pendingId) ? await p.readFee(tx, pendingId) : null;
+      if (pendingId != null && (!row(pending) || pending._id !== pendingId || pending.tradeId !== tradeId || pending.state !== 'pending'
+        || pending.stageId !== active.stage._id || !positive(pending.supplementSubmittedAt) || pending.supplementSubmittedAt > eligibility.until
+        || !positive(pending.expiresAt) || pending.expiresAt !== pending.supplementSubmittedAt + repairRevisionWindow)) {
+        throw new Error('SUPPLEMENT_PENDING_FEE_UNCONFIRMED');
+      }
+      const expired = row(pending) && positive(pending.expiresAt) && now > pending.expiresAt ? pending : null;
+      const commission = now > eligibility.until && (!pending || expired) && !objection.blocking
+        ? buildRepairMainCommission(trade, eligibility.settlement, now) : null;
+      if (!expired && !commission) return deferred;
+      for (const party of [trade.publisherAccountId, trade.applicantAccountId]) await claimAccountWriteControl(tx, party, p);
+      const tradePatch = { version: trade.version + 1, ...(expired ? { pendingFeeId: null } : {}) };
+      if (expired) {
+        const ports = ordinaryPorts();
+        const ordinary = ports && positive(expired.expiresAt) ? await ordinaryScope(ports, tx, trade, expired, expired.expiresAt, true) : null;
+        const patch = { state: 'expired', version: Number(expired.version) + 1, closedAt: now, closeReason: 'supplement-revision-timeout' };
+        if (!ordinary || !ports?.proposal.ordinary || await ports.proposal.ordinary.updateFee(tx, ordinary.feeId, patch) !== 1
+          || !supplementSnapshot({ ...expired, ...patch }, await p.readFee(tx, ordinary.feeId))) throw new Error('SUPPLEMENT_FEE_EXPIRY_UNCONFIRMED');
+        await store.updateTrade(tx, tradeId, tradePatch);
+        const updated = await p.readTrade(tx, tradeId);
+        if (!row(updated) || !supplementSnapshot({ ...trade, ...tradePatch }, updated)) throw new Error('SUPPLEMENT_TRADE_UNCONFIRMED');
+        await finishOrdinaryDecision(ports, tx, ordinary, updated, false, now, { expired: true });
+      } else {
+        // Include the same trade row as admission in the durable write set.
+        const clear = { supplementDecisionAdmissionId: null, supplementObjectionAdmissionId: null };
+        await store.updateTrade(tx, tradeId, clear);
+        if (!supplementSnapshot({ ...trade, ...clear }, await p.readTrade(tx, tradeId))) throw new Error('SUPPLEMENT_TRADE_UNCONFIRMED');
+      }
+      if (commission) {
+        await store.insertCommission(tx, tradeId, commission);
+        await store.updateSettlement(tx, tradeId, { state: '可计佣' });
+        if (!supplementSnapshot(commission, await store.readCommission(tx, tradeId))
+          || !supplementSnapshot({ ...eligibility.settlement, state: '可计佣' }, await p.readSettlement(tx, tradeId))) {
+          throw new Error('SUPPLEMENT_COMMISSION_UNCONFIRMED');
+        }
+        return { status: 'succeeded', value: commission } as const;
+      }
+      return { status: 'expired' } as const;
+    });
+  }
+
+  async function execute(input: unknown, lookup: boolean, admit = false) {
     const query = lookup ? parseOperationResultQuery(input) : null;
     const request = lookup ? null : parseRepairFeeRequest(input);
     const envelope = request ?? query;
@@ -282,11 +394,12 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       const account = await p.resolveAccount(tx);
       if (!account) return rejected(requestId, 'ACCESS_DENIED');
       if (request?.operation === 'history') return history(tx, account, objectId, request.cursor, requestId);
-      if (request?.operation === 'decide') return decide(tx, account, objectId, requestId, request.operationKey, request);
+      if (request?.operation === 'decide') return decide(tx, account, objectId, requestId, request.operationKey, request, admit);
       if (query) return decide(tx, account, objectId, requestId, query.payload.originalOperationKey);
       return null;
     });
-  };
+  }
+  return { execute, scan };
 }
 
 function rejected(requestId: string, code: string, category: 'forbidden' | 'invalid-input' | 'business-rejected' | 'version-conflict' = 'forbidden') {
