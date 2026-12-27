@@ -21,6 +21,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/entrypoints/request-writes-local.ts';
     export * from './apps/cloud-functions/src/entrypoints/verified-invocation-identity.ts';
     export * from './packages/shared/src/application/request-write-service.ts';
+    export { standaloneProofs, proofGrants, matchesUploadedProofs } from './packages/shared/src/application/repair-linked-proposal.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
     export * from './apps/cloud-functions/src/adapters/cloudbase-add-result.ts';
@@ -3843,11 +3844,11 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const { f, fees, changes, trades, bundle, runtime, notifications, now, applicant, output, collections, termsCollection } = setup;
   const stages = 'synthetic_linked_stages', settlements = 'synthetic_linked_settlements', decisionFacts = 'synthetic_linked_facts';
   const proposalFacts = 'synthetic_proposal_facts';
-  const revokeGrants = async (tx, revoke, at) => {
+  const revokeGrants = async (tx, revoke, at, reason = '费用撤回') => {
     for (const { id, version } of revoke) {
       const grant = await readCloudBaseTransactionDocument(tx, grants, id);
       if (grant?.version !== version || grant.state !== '生效') return false;
-      const result = await tx.collection(grants).doc(id).update({ version: version + 1, state: '撤销', revokedAt: at, reason: '费用撤回' });
+      const result = await tx.collection(grants).doc(id).update({ version: version + 1, state: '撤销', revokedAt: at, reason });
       if (result.updated !== 1) return false;
     }
     return true;
@@ -3909,7 +3910,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
           return Number(await revokeGrants(tx, revoke, at));
         },
       } } : {}),
-      async bind(tx, binding) {
+      async bind(tx, binding, writeFacts = add) {
         const { proposal, actor, reviewer, at, baseTermsId, previousVersion, changeId, feeId, stageId } = binding;
         const tradeId = proposal.objectId;
         const contentFirst = proposal.operation === 'fee.propose';
@@ -3928,7 +3929,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
         if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: feeId, version: proposal.expectedVersion + 1 })).updated !== 1) return 0;
         if (proofScope && (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: proposal.expectedVersion + 1,
           pendingChangeId: changeId, pendingFeeId: feeId, counterpartVersion: null })).updated !== 1) return 0;
-        return await add(tx, decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
+        return await writeFacts(tx, decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
           complete: true, decideAllowed: true, kind: 'linked-content', feeId, feeVersion, linkedChangeId: changeId,
           linkedChangeVersion: changeVersion }) ? 1 : 0;
       },
@@ -3945,25 +3946,26 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
     },
     encodeCursor: () => 'unused',
     decodeCursor: () => null,
-    async applyDecision(tx, input) {
+    async applyDecision(tx, input, ordinaryFee) {
       const { linkedContent: link, tradeId, stageId, feeId, feeVersion, tradeVersion } = input;
-      assert.ok(link);
+      assert.ok(link || ordinaryFee);
       const approve = input.decision === '同意';
-      const terms = await readCloudBaseTransactionDocument(tx, termsCollection, link.baseTermsId);
-      const termsId = 'linked-' + feeId;
-      if (approve) {
+      const terms = link && await readCloudBaseTransactionDocument(tx, termsCollection, link.baseTermsId);
+      const termsId = link ? 'linked-' + feeId : ordinaryFee.termsId;
+      if (approve && link) {
         const add = await tx.collection(termsCollection).add({ ...terms, _id: termsId, revision: link.termsRevision, version: 1,
           initialTermsId: link.initialTermsId, changeId: link.changeId, content: link.content, effectiveAt: input.at });
         if (requireSingleDocumentAddReceipt(add, 'transaction').documentId !== termsId) return 0;
       }
       if ((await tx.collection(fees).doc(feeId).update({ version: feeVersion + 1, state: approve ? 'effective' : 'rejected' })).updated !== 1) return 0;
-      if ((await tx.collection(changes).doc(link.changeId).update({ version: link.changeVersion + 1,
+      if (link && (await tx.collection(changes).doc(link.changeId).update({ version: link.changeVersion + 1,
         decidedAt: input.at, state: approve ? 'approved' : 'rejected' })).updated !== 1) return 0;
       if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1,
-        ...(approve ? { termsId, initialTermsId: link.initialTermsId } : {}) })).updated !== 1) return 0;
+        ...(approve && link ? { termsId, initialTermsId: link.initialTermsId } : {}) })).updated !== 1) return 0;
       if (approve && (await tx.collection(stages).doc(stageId).update({ activeVersionId: feeId })).updated !== 1) return 0;
       return (await tx.collection(settlements).doc(tradeId).update(approve
-        ? { termsId, state: '待定', serviceFen: 100 } : { state: '待定' })).updated;
+        ? { termsId, state: '待定', ...(ordinaryFee ? { serviceFen: ordinaryFee.serviceFen, expenseFen: ordinaryFee.expenseFen }
+          : { serviceFen: 100 }) } : { state: '待定' })).updated;
     },
   };
   const files = 'synthetic_fr87_files';
@@ -4009,7 +4011,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const visitor = { ...invocation, openId: 'visitor' };
   const list = caller => send('notification', { protocolVersion: 1, requestId: 'inbox-83', objectId: 'me', operation: 'list', payload: {} }, caller);
   return { ...setup, stages, settlements, decisionFacts, proposalFacts, gateway, send, lookup, worker, unmapped, dispatch, deliver, visitor, list,
-    bind, files, proofFiles, jobs, objects, fee };
+    bind, files, proofFiles, jobs, objects, fee, add, revokeGrants };
 }
 
 test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and decide the same versions atomically', async t => {
@@ -4557,6 +4559,15 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
 test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped grants and delivers one notice', async t => {
   const { verifyLinkedWithdrawal, proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
+});
+
+for (const author of ['publisher', 'provider']) test('FR00-91 synthetic decision ports switch proof access for ' + author, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyOrdinaryDecisions } = require('./helpers/fr00-91-ordinary-decision.cjs');
+  const fixture = linkedProposalFixture(t, proofScope, true);
+  await verifyOrdinaryDecisions({ ...fixture, invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch, fixtureHash, read: readCloudBaseTransactionDocument, rules: loaded.exports },
+  author === 'publisher' ? invocation : fixture.applicant);
 });
 
 test('FR00-90 candidate gateway authorizes standalone proofs, withdraws and reuses grants on binding', async t => {

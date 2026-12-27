@@ -3,6 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-91 keeps the synthetic decision experiment pending user confirmation', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-91[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /64 组夹具试验.*新旧版凭据四种组合.*首提创建决定事实.*绑定转换.*撤回或决定关闭/);
+  assert.match(section, /同意替换旧版并撤旧授权.*原票失效.*双方换票.*拒绝只撤本版.*旧生效版原票仍可读/);
+  assert.match(section, /映射待用户确认，候选接入待验.*FR00-91\]\(fr00-91-ordinary-decision\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-91-ordinary-decision.md'), 'utf8');
+  assert.match(detail, /FEE_FACTS_UNCONFIRMED/);
+  assert.match(detail, /新旧版均有凭据[\s\S]*仅旧版有凭据[\s\S]*仅新版有凭据[\s\S]*新旧版均无凭据/);
+});
+
 test('FR00-90 records candidate authorization, withdrawal, binding and remaining acceptance gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-90[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

@@ -8,10 +8,10 @@ function command(objectId, operation, key, payload, expectedVersion) {
     ...(expectedVersion === undefined ? {} : { expectedVersion }) };
 }
 
-async function verifyStandaloneProof(ctx) {
-  const { f, send, lookup, journey, gateway, invocation, applicant, visitor, owner, tables, grants, outbox, environmentId,
-    proofScope, files, jobs, objects, trades, fees, changes, stages, settlements, proposalFacts, decisionFacts, collections,
-    termsCollection, deliver, latch } = ctx;
+function standaloneChecks(ctx) {
+  const { f, send, lookup, tables, grants, outbox,
+    proofScope, files, jobs, trades, fees, changes, stages, settlements, proposalFacts, decisionFacts, collections,
+    termsCollection } = ctx;
   const receipts = collections.idempotency;
   const snapshot = () => [files, jobs, grants, proofScope, outbox, tables.controls, trades, fees, changes, stages,
     settlements, proposalFacts, decisionFacts, termsCollection, receipts].map(name => f.all(name));
@@ -52,50 +52,86 @@ async function verifyStandaloneProof(ctx) {
     const request = { protocolVersion: 1, objectId: stageId, operation: 'history', requestId: 'history', payload: {} };
     const result = await send('fee', request, caller);
     assert.equal(result.status, 'succeeded');
-    return result.value.items.find(row => row.feeVersionId === feeId).items[0];
+    return result.value.items.find(row => row.feeVersionId === feeId);
   };
+  return { unchanged, rollback, recover, issue, history };
+}
+
+async function standaloneStage(ctx, actor, name, oldProof = 'legacy') {
+  const { f, send, journey, invocation, applicant, owner, grants, environmentId,
+    proofScope, files, objects, trades, fees, stages, settlements, proposalFacts, gateway } = ctx;
+  const { issue } = standaloneChecks(ctx);
+  const reviewer = actor === invocation ? applicant : invocation;
+  const authorId = actor === invocation ? owner : 'applicant';
+  const reviewerId = actor === invocation ? 'applicant' : owner;
+  const { tradeId, termsId } = await journey(name);
+  const trade = f.read(trades, tradeId);
+  const stageId = 'stage-' + tradeId;
+  const activeId = 'active-' + tradeId;
+  const activeFile = oldProof ? 'proof-' + activeId : undefined;
+  const activeGrant = 'grant-' + activeId;
+  f.seed(stages, stageId, { tradeId, activeVersionId: activeId, historyIds: [activeId] });
+  f.seed(fees, activeId, { tradeId, stageId, version: 1, revision: 1, state: 'effective', name: '生效费用',
+    authorId, approverId: reviewerId, willingToAdvance: false, serviceFen: 0, expenseFen: 50,
+    items: [{ lineNo: 1, kind: '实际支出', name: '旧材料', amountFen: 50, ...(activeFile ? { proofIds: [activeFile] } : {}) }] });
+  let activeTicket;
+  if (activeFile) {
+    const uploaded = oldProof === 'uploaded';
+    const storageRef = uploaded ? 'private/' + activeFile : activeFile;
+    f.seed(files, activeFile, { tradeId, round: trade.round, feeVersionId: activeId, ownerId: authorId,
+      state: '可用', safetyState: '通过', purpose: '交易凭据', visibility: '按对象授权', version: uploaded ? 4 : 1,
+      storageRef, mime: 'image/png', sizeBytes: png.length,
+      ...(uploaded ? { contentDigest: require('node:crypto').createHash('sha256').update(png).digest('hex') } : {}) });
+    objects.set(storageRef, png);
+    const grantIds = uploaded ? [activeId + '_proof_0', activeId + '_proof_1'] : [activeGrant];
+    for (const [index, id] of grantIds.entries()) {
+      const authorReads = uploaded && index === 0;
+      const subjectId = authorReads ? reviewerId : authorId;
+      f.seed(grants, id, { tradeId, round: trade.round, feeVersionId: activeId, scope: '当次凭据',
+        viewerId: authorReads ? authorId : reviewerId, subjectId, state: '生效', version: 1, grantedAt: ctx.now(),
+        contactVersion: f.read(ctx.contactVersions, subjectId).contactVersion });
+    }
+    f.seed(proofScope, activeId, { complete: true, tradeId, round: trade.round, feeVersionId: activeId, grantIds,
+      ...(uploaded ? { fileIds: [activeFile] } : {}) });
+    activeTicket = await issue(activeFile, activeId, reviewer);
+    assert.deepEqual(await gateway.readRepairProof(activeTicket, reviewer), png);
+  }
+  f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', serviceFen: 0, expenseFen: 50 });
+  f.seed(proposalFacts, tradeId, { tradeId, termsId, actor: authorId, reviewer: reviewerId, tradeVersion: trade.version,
+    complete: true, allowed: true, kind: 'ordinary', pendingChangeId: null, pendingFeeId: null, counterpartVersion: null,
+    otherStagesFen: 0, withdrawalSafe: true });
+  const upload = async suffix => {
+    const result = await send('file', command('me', 'prepare', name + suffix, {
+      purpose: '交易凭据', mime: 'image/png', sizeBytes: png.length, target: { type: 'trades', id: tradeId } }), actor);
+    assert.equal(result.status, 'succeeded');
+    const { fileId, uploadTicket } = result.value;
+    assert.equal(await gateway.uploadRepairProof({ fileId, uploadTicket, bytes: png }, actor), true);
+    assert.equal((await send('file', command(fileId, 'complete', name + suffix + '-complete', {}, 1), actor)).status, 'succeeded');
+    assert.equal(await gateway.checkRepairProof(fileId, { source: 'internal-job', environmentId, scope: 'job.checkMedia', fileId }), true);
+    return fileId;
+  };
+  const propose = (fileId, suffix) => command(tradeId, 'propose', name + suffix, { stageId,
+    baseFeeVersionId: activeId, name: '工时', willingToAdvance: false,
+    items: [{ kind: '实际支出', name: '材料', amountYuan: '1.00', ...(fileId ? { proofIds: [fileId] } : {}) }] }, f.read(trades, tradeId).version);
+  return { tradeId, termsId, trade, stageId, activeId, activeFile, activeGrant, activeTicket, reviewer, authorId, reviewerId,
+    upload, propose };
+}
+
+async function verifyStandaloneProof(ctx) {
+  const { f, send, lookup, gateway, invocation, applicant, visitor, owner, tables, grants, outbox, environmentId,
+    proofScope, files, trades, fees, changes, stages, settlements, proposalFacts, decisionFacts, collections,
+    termsCollection, deliver, latch } = ctx;
+  const receipts = collections.idempotency;
+  const { unchanged, rollback, recover, issue, history: readPlan } = standaloneChecks(ctx);
+  const history = async (...args) => (await readPlan(...args)).items[0];
   for (const actor of [invocation, applicant]) {
     const reviewer = actor === invocation ? applicant : invocation;
     const authorId = actor === invocation ? owner : 'applicant';
     const reviewerId = actor === invocation ? 'applicant' : owner;
     for (const winner of ['withdraw', 'link']) {
       const name = '89-' + actor.openId + '-' + winner;
-      const { tradeId, termsId } = await journey(name);
-      const trade = f.read(trades, tradeId);
-      const stageId = 'stage-' + tradeId;
-      const activeId = 'active-' + tradeId;
-      const activeFile = 'proof-' + activeId;
-      const activeGrant = 'grant-' + activeId;
-      f.seed(stages, stageId, { tradeId, activeVersionId: activeId, historyIds: [activeId] });
-      f.seed(fees, activeId, { tradeId, stageId, version: 1, revision: 1, state: 'effective', name: '生效费用',
-        authorId, approverId: reviewerId, willingToAdvance: false, serviceFen: 0, expenseFen: 50,
-        items: [{ lineNo: 1, kind: '实际支出', name: '旧材料', amountFen: 50, proofIds: [activeFile] }] });
-      f.seed(files, activeFile, { tradeId, round: trade.round, feeVersionId: activeId, ownerId: authorId,
-        state: '可用', safetyState: '通过', purpose: '交易凭据', visibility: '按对象授权', version: 1,
-        storageRef: activeFile, mime: 'image/png', sizeBytes: png.length });
-      objects.set(activeFile, png);
-      f.seed(grants, activeGrant, { tradeId, round: trade.round, feeVersionId: activeId, scope: '当次凭据',
-        viewerId: reviewerId, subjectId: authorId, state: '生效', version: 1, grantedAt: ctx.now(),
-        contactVersion: f.read(ctx.contactVersions, authorId).contactVersion });
-      f.seed(proofScope, activeId, { complete: true, tradeId, round: trade.round, feeVersionId: activeId, grantIds: [activeGrant] });
-      const activeTicket = await issue(activeFile, activeId, reviewer);
-      assert.deepEqual(await gateway.readRepairProof(activeTicket, reviewer), png);
-      f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', serviceFen: 0, expenseFen: 50 });
-      f.seed(proposalFacts, tradeId, { tradeId, termsId, actor: authorId, reviewer: reviewerId, tradeVersion: trade.version,
-        complete: true, allowed: true, kind: 'ordinary', pendingChangeId: null, pendingFeeId: null, counterpartVersion: null, otherStagesFen: 0 });
-      const upload = async suffix => {
-        const result = await send('file', command('me', 'prepare', name + suffix, {
-          purpose: '交易凭据', mime: 'image/png', sizeBytes: png.length, target: { type: 'trades', id: tradeId } }), actor);
-        assert.equal(result.status, 'succeeded');
-        const { fileId, uploadTicket } = result.value;
-        assert.equal(await gateway.uploadRepairProof({ fileId, uploadTicket, bytes: png }, actor), true);
-        assert.equal((await send('file', command(fileId, 'complete', name + suffix + '-complete', {}, 1), actor)).status, 'succeeded');
-        assert.equal(await gateway.checkRepairProof(fileId, { source: 'internal-job', environmentId, scope: 'job.checkMedia', fileId }), true);
-        return fileId;
-      };
-      const propose = (fileId, suffix) => command(tradeId, 'propose', name + suffix, { stageId,
-        baseFeeVersionId: activeId, name: '工时', willingToAdvance: false,
-        items: [{ kind: '实际支出', name: '材料', amountYuan: '1.00', proofIds: [fileId] }] }, f.read(trades, tradeId).version);
+      const { tradeId, termsId, trade, stageId, activeId, activeFile, activeGrant, activeTicket, upload, propose } =
+        await standaloneStage(ctx, actor, name);
       const fileId = await upload('-file');
       for (const caller of [actor, reviewer, visitor]) assert.equal(await issue(fileId, activeId, caller), null);
       const request = propose(fileId, '-proposal');
@@ -298,4 +334,4 @@ async function verifyStandaloneProof(ctx) {
   }
 }
 
-module.exports = { verifyStandaloneProof };
+module.exports = { verifyStandaloneProof, standaloneChecks, standaloneStage, command, png };
