@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { createHash, generateKeyPairSync, randomBytes } = require('node:crypto');
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { basename, join } = require('node:path');
 const test = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { buildSync } = require('esbuild');
@@ -312,7 +312,20 @@ test('SP09 release bundles scope requests and retry timer failures with status-o
   assert.equal(manifest(withdrawalDir).dependencies['@cloudbase/node-sdk'], '3.18.7');
   assert.equal(manifest(withdrawalDir).dependencies['wx-server-sdk'], '4.0.2');
   assert.deepEqual(manifest(jobDir).dependencies, { '@cloudbase/node-sdk': '3.18.7' });
-  assert.deepEqual(JSON.parse(readFileSync(join(jobDir, 'config.json'), 'utf8')), { triggers: [sp09IdentityReceiptTrigger] });
+  const timerConfig = JSON.parse(readFileSync(join(jobDir, 'config.json'), 'utf8'));
+  // FR00-101: compare the release artifact with the independently recorded timer.
+  assert.deepEqual(timerConfig.triggers, [{
+    name: 'sp09IdentityReceiptExpiry', type: 'timer', config: '0 */5 * * * * *',
+  }]);
+  const [timer] = timerConfig.triggers;
+  const restored = {
+    FunctionName: basename(jobDir),
+    TriggerName: timer.name, Type: timer.type, TriggerDesc: timer.config,
+  };
+  assert.deepEqual(restored, {
+    FunctionName: 'sp09IdentityReceiptJob', TriggerName: 'sp09IdentityReceiptExpiry',
+    Type: 'timer', TriggerDesc: '0 */5 * * * * *',
+  });
 
   const { database, state } = storage();
   const calls = [];
@@ -336,7 +349,7 @@ test('SP09 release bundles scope requests and retry timer failures with status-o
   }
   const withdrawal = loadRelease(withdrawalDir);
   const job = loadRelease(jobDir);
-  const trigger = { Type: 'Timer', TriggerName: sp09IdentityReceiptTrigger.name };
+  const trigger = { Type: 'Timer', TriggerName: restored.TriggerName };
   assert.equal(await withdrawal({ mode: 'prepare' }), null);
   assert.deepEqual(await job(trigger), { status: 'rejected' });
   config.TRIGGER_SRC = 'timer';
