@@ -9,12 +9,13 @@ const until = start + 72 * hour;
 const submittedAt = start + 71 * hour;
 const expiresAt = start + 95 * hour;
 
-function candidateSupplementFixture(ctx) {
+function candidateSupplementFixture(ctx, makeBatch) {
   const { f, bind, proofFiles, invocation, applicant, owner, environmentId, trades, settlements, proposalFacts,
     stages, fees, decisionFacts, grants, tables, collections, outbox, proofScope, files, jobs } = ctx;
   const mapping = { admissions: 'synthetic_fr95_admissions', commissions: 'synthetic_fr95_commissions',
     objections: 'synthetic_fr95_objections', objectionNotes: 'synthetic_fr95_objection_notes' };
-  const supplement = { ...mapping, updateSettlement: async (tx, id, row) => (await tx.collection(settlements).doc(id).update(row)).updated };
+  const supplement = { ...mapping, updateSettlement: async (tx, id, row) => (await tx.collection(settlements).doc(id).update(row)).updated,
+    ...(makeBatch ? { batch: makeBatch(mapping) } : {}) };
   const bindSupplement = () => bind({ proofFiles, supplement });
   const gateway = bindSupplement();
   const send = (module, request, caller = invocation, target = gateway) => target.cloud({ module, request }, caller);

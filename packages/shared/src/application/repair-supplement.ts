@@ -24,6 +24,7 @@ export function supplementSnapshot(row: Row, value: unknown) {
 }
 
 export interface RepairSupplementStore<T> {
+  readonly ordering?: RepairSupplementOrdering<T>;
   readonly readAdmission: (tx: T, id: string) => Promise<unknown>;
   readonly insertAdmission: (tx: T, id: string, value: Row) => Promise<void>;
   readonly updateAdmission: (tx: T, id: string, patch: Row) => Promise<void>;
@@ -35,6 +36,20 @@ export interface RepairSupplementStore<T> {
   readonly writeFeeObjection: (tx: T, tradeId: string, value: Row, exists: boolean) => Promise<void>;
   readonly updateTrade: (tx: T, id: string, patch: Row) => Promise<void>;
   readonly updateSettlement: (tx: T, id: string, patch: Row) => Promise<void>;
+}
+
+export interface RepairSupplementOrdering<T> {
+  /** Persist the admission in the trade's ordering domain, in the same transaction as its pointer. */
+  readonly record: (tx: T, admission: Row) => Promise<{ readonly sequence: number }>;
+  /** A sealed watermark covers all durable ingress through this instant, including the instant itself. */
+  readonly coverage: (tx: T, tradeId: string) => Promise<unknown>;
+}
+
+export async function coversRepairSupplement<T>(ordering: RepairSupplementOrdering<T>, tx: T, tradeId: string, deadline: number, now: number) {
+  const evidence = await ordering.coverage(tx, tradeId);
+  return supplementRow(evidence) && evidence.tradeId === tradeId && supplementTime(evidence.through)
+    && evidence.through >= deadline && evidence.through <= now && Number.isSafeInteger(evidence.sequence)
+    && Number(evidence.sequence) >= 0 && evidence.pending === false;
 }
 
 interface FirstFeePorts<T> {
@@ -101,7 +116,7 @@ export function hasRepairSupplementAdmission(trade: Row) {
 
 export async function repairSupplementAdmission<T>(store: RepairSupplementStore<T>, tx: T, trade: Row,
   value: { id: string; actor: string; digest: string; operation: AdmissionOperation; target: string; subjectFeeId?: string; version: number;
-    requestId: string; at: number },
+    requestId: string; at: number; operationKey?: string; payload?: readonly unknown[] },
   admit: boolean) {
   const { id, actor, digest, operation, target, subjectFeeId, version, requestId, at } = value;
   const field = supplementAdmissionField(operation);
@@ -113,14 +128,26 @@ export async function repairSupplementAdmission<T>(store: RepairSupplementStore<
     if (!supplementSnapshot(identity, previous)) return 'conflict' as const;
     if (!supplementRow(previous) || !supplementTime(previous.receivedAt) || previous.receivedAt > at
       || !supplementId(previous.requestId)) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
+    if (store.ordering && (!supplementTime(previous.sequence) || !supplementId(value.operationKey)
+      || !Array.isArray(value.payload) || !supplementSnapshot({ operationKey: value.operationKey, payload: value.payload }, previous.original))) {
+      throw new Error('SUPPLEMENT_RECOVERY_INPUT_UNCONFIRMED');
+    }
     if (operation === 'trade.raiseObjection' && !supplementId(previous.subjectFeeId)) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
     return { id, at: previous.receivedAt, requestId: previous.requestId, subjectFeeId: previous.subjectFeeId };
   }
   if (!admit || previous !== null) return 'blocked' as const;
   const record = { ...identity, requestId, receivedAt: at, ...(subjectFeeId ? { subjectFeeId } : {}) };
-  await store.insertAdmission(tx, id, record);
+  let durable: Row = record;
+  if (store.ordering) {
+    if (!supplementId(value.operationKey) || !Array.isArray(value.payload)) throw new Error('SUPPLEMENT_RECOVERY_INPUT_UNCONFIRMED');
+    const original = { operationKey: value.operationKey, payload: value.payload };
+    const { sequence } = await store.ordering.record(tx, { ...record, original });
+    if (!supplementTime(sequence)) throw new Error('SUPPLEMENT_ADMISSION_ORDER_UNCONFIRMED');
+    durable = { ...record, original, sequence };
+  }
+  await store.insertAdmission(tx, id, durable);
   await store.updateTrade(tx, trade._id, { [field]: id });
-  if (!supplementSnapshot(record, await store.readAdmission(tx, id))) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
+  if (!supplementSnapshot(durable, await store.readAdmission(tx, id))) throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
   return { id, at, requestId, subjectFeeId };
 }
 
@@ -222,7 +249,8 @@ export function createRepairFeeObjection<T>(p: ObjectionPorts<T>) {
         for (const party of [trade.publisherAccountId, trade.applicantAccountId]) await claimAccountWriteControl(tx, party, p);
       }
       const admission = await repairSupplementAdmission(p.store, tx, trade, { id, actor, digest, operation: 'trade.raiseObjection',
-        target: tradeId, subjectFeeId: activeFeeId, version: command.expectedVersion, requestId: envelope.requestId, at }, phase === 'admit');
+        target: tradeId, subjectFeeId: activeFeeId, version: command.expectedVersion, requestId: envelope.requestId, at,
+        operationKey: key, payload: [command.expectedVersion, command.body, command.feeVersionId ?? null] }, phase === 'admit');
       if (typeof admission === 'string') {
         if (phase === 'apply') throw new Error('SUPPLEMENT_ADMISSION_UNCONFIRMED');
         return reject(admission === 'conflict' ? 'OPERATION_KEY_CONFLICT' : 'SUPPLEMENT_REQUEST_PENDING');

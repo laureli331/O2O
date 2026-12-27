@@ -5,7 +5,7 @@ import { isCnyFen } from '../contracts/money';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
 import { finishOrdinaryDecision, ordinaryScope, type LinkedProposalPorts } from './repair-linked-proposal';
-import { buildRepairMainCommission, finishRepairSupplementAdmission, hasRepairSupplementAdmission, readRepairFeeObjections,
+import { buildRepairMainCommission, coversRepairSupplement, finishRepairSupplementAdmission, hasRepairSupplementAdmission, readRepairFeeObjections,
   readRepairSupplementActive, repairRevisionWindow,
   repairSupplementAdmission, repairSupplementWindow, supplementEligibility, supplementSnapshot, type RepairSupplementStore } from './repair-supplement';
 
@@ -210,7 +210,8 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     const store = trade.state === 'ended' ? p.supplement : undefined;
     const supplement = store && positive(now) ? supplementEligibility(trade, await p.readSettlement(tx, tradeId), now) : null;
     const input = { id: claim.documentId, actor: account, digest: digest ?? '', operation: 'fee.decide' as const,
-      target: objectId, version: command.expectedVersion, requestId, at: now };
+      target: objectId, version: command.expectedVersion, requestId, at: now, operationKey: key,
+      payload: [command.expectedVersion, command.decision, command.reason ?? null, command.linkedChangeVersion ?? null] };
     const pendingAdmission = store && trade.supplementDecisionAdmissionId != null
       ? await repairSupplementAdmission(store, tx, trade, input, false) : null;
     if (typeof pendingAdmission === 'string') return rejected(requestId,
@@ -320,8 +321,10 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     return { status: 'succeeded', requestId, value } as const;
   }
 
-  async function scan(tradeId: string) {
+  async function scan(tradeId: string, guard?: (tx: T) => Promise<'allowed' | 'deferred' | 'rejected'>) {
     return p.runAtomic(async tx => {
+      const permission = await guard?.(tx);
+      if (permission && permission !== 'allowed') return { status: permission };
       const store = p.supplement;
       const trade = await p.readTrade(tx, tradeId);
       const now = p.nowMilliseconds();
@@ -353,6 +356,9 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       const commission = now > eligibility.until && (!pending || expired) && !objection.blocking
         ? buildRepairMainCommission(trade, eligibility.settlement, now) : null;
       if (!expired && !commission) return deferred;
+      const coveredDeadline = expired && positive(expired.expiresAt)
+        ? (commission ? Math.max(expired.expiresAt, eligibility.until) : expired.expiresAt) : eligibility.until;
+      if (store.ordering && !await coversRepairSupplement(store.ordering, tx, tradeId, coveredDeadline, now)) return deferred;
       for (const party of [trade.publisherAccountId, trade.applicantAccountId]) await claimAccountWriteControl(tx, party, p);
       const tradePatch = { version: trade.version + 1, ...(expired ? { pendingFeeId: null } : {}) };
       if (expired) {

@@ -3,6 +3,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-97 records local scan recovery, injected evidence and release gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-97[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /FR00-97\]\(fr00-97-repair-supplement-scan\.md\).*用户确认.*job\.scanDue.*每轮 3 页和 60 笔.*单笔与批量缺证延后.*原键只读查回.*一条主计佣.*合成夹具注入.*真实 PG 并发.*待验.*FR01 未放行.*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-97-repair-supplement-scan.md'), 'utf8');
+  assert.match(detail, /默认 20 笔，上限 50 笔.*首次派发 60 笔.*页内串行.*第 1、5、15 分钟.*只读复核/);
+  assert.match(detail, /第 60 笔.*原轮停止.*恢复页首次派发为零.*第 61 笔.*跨轮不重派/);
+  assert.match(detail, /夹具注入时钟、接收水位、交易顺序及提交冲突.*真实进程重启.*待验/);
+});
+
 test('FR00-96 records the batch experiment, unresolved ordering and release gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-96[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

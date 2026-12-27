@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
 import { createRepairProofAccess, type RepairProofFiles } from '../../../../packages/shared/src/application/repair-proof-access';
@@ -20,8 +20,10 @@ import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './ide
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
 import { readVerifiedInvocationIdentity } from '../entrypoints/verified-invocation-identity';
-import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, supplementRow,
-  type RepairSupplementStore } from '../../../../packages/shared/src/application/repair-supplement';
+import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, supplementRow, supplementSnapshot, supplementTime,
+  type RepairSupplementOrdering, type RepairSupplementStore } from '../../../../packages/shared/src/application/repair-supplement';
+import { createRepairSupplementScan, discoverRepairScanItem, inspectRepairScanItem, parseRepairScanInput,
+  validRepairScanCheckpoint, type RepairScanSource } from '../../../../packages/shared/src/application/repair-supplement-scan';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
@@ -35,6 +37,12 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
       readonly objections: string;
       readonly objectionNotes: string;
       readonly updateSettlement: (tx: SelectionTransaction, tradeId: string, patch: Record<string, unknown>) => Promise<unknown>;
+      readonly batch?: {
+        readonly checkpoints: string;
+        readonly parked: string;
+        readonly ordering: RepairSupplementOrdering<SelectionTransaction>;
+        readonly source: RepairScanSource<SelectionTransaction>;
+      };
     };
     readonly proofFiles?: Pick<RepairProofFiles<SelectionTransaction>, 'readFile'> & {
       readonly upload?: Omit<RepairProofUpload<SelectionTransaction>, 'readFile' | 'readPrivateFile' | 'digestBytes'>;
@@ -83,10 +91,16 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
   }
   const supplementConfig = trusted.supplement;
+  const batch = supplementConfig?.batch;
   if (supplementConfig !== undefined) {
     if (!supplementConfig || !lifecycle || !ordinary?.createStage || !fee?.proposal?.createFirst
       || typeof supplementConfig.updateSettlement !== 'function') throw new Error('REPAIR_SUPPLEMENT_INVALID_CONFIGURATION');
     const mapping = [supplementConfig.admissions, supplementConfig.commissions, supplementConfig.objections, supplementConfig.objectionNotes];
+    if (batch !== undefined) {
+      if (!batch || ![batch.ordering?.record, batch.ordering?.coverage, batch.source?.open, batch.source?.page,
+        batch.source?.listDueReviews].every(fn => typeof fn === 'function')) throw new Error('REPAIR_SUPPLEMENT_INVALID_CONFIGURATION');
+      mapping.push(batch.checkpoints, batch.parked);
+    }
     const existing = new Set([...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
       ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections)]);
     if (!mapping.every(name => supplementId(name) && !existing.has(name)) || new Set(mapping).size !== mapping.length) {
@@ -141,6 +155,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     }
   }
   const supplement: RepairSupplementStore<SelectionTransaction> | undefined = supplementConfig && {
+    ordering: batch?.ordering,
     readAdmission: (tx, id) => read(tx, supplementConfig.admissions, id),
     insertAdmission: (tx, id, fields) => insert(tx, supplementConfig.admissions, id, fields),
     updateAdmission: (tx, id, fields) => update(tx, supplementConfig.admissions, id, fields),
@@ -205,6 +220,60 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         || !supplementId(data(job, 'requestId'))) return { status: 'rejected' };
       return await ordered(tradeId, () => feeService(async () => null).scan(tradeId));
     } catch { return { status: 'unknown' }; }
+  }
+  const scanBatch = batch && supplement && fee ? createRepairSupplementScan<SelectionTransaction>({
+    source: batch.source, atomic: runAtomic, now: config.time.nowMilliseconds, token: randomUUID,
+    async read(tx) {
+      const row = await read(tx, batch.checkpoints, 'scan');
+      if (row === null) return null;
+      if (typeof row.checkpoint !== 'string') throw new Error('REPAIR_SCAN_CHECKPOINT_UNCONFIRMED');
+      const value: unknown = JSON.parse(row.checkpoint);
+      if (!validRepairScanCheckpoint(value)) throw new Error('REPAIR_SCAN_CHECKPOINT_UNCONFIRMED');
+      return value;
+    },
+    async write(tx, checkpoint, exists) {
+      const row = { checkpoint: JSON.stringify(checkpoint) };
+      if (exists) await update(tx, batch.checkpoints, 'scan', row);
+      else await insert(tx, batch.checkpoints, 'scan', row);
+      if (!supplementSnapshot(row, await read(tx, batch.checkpoints, 'scan'))) throw new Error('REPAIR_SCAN_CHECKPOINT_UNCONFIRMED');
+    },
+    async park(tx, parked) {
+      const id = parked.item.tradeId;
+      const record = { ...parked, retryAt: parked.retryAt ?? null };
+      if (await read(tx, batch.parked, id) === null) await insert(tx, batch.parked, id, record);
+      else await update(tx, batch.parked, id, record);
+      if (!supplementSnapshot(record, await read(tx, batch.parked, id))) throw new Error('REPAIR_SCAN_PARK_UNCONFIRMED');
+    },
+    async discover(tx, tradeId, at) {
+      const trade = await common.readTrade(tx, tradeId);
+      if (!supplementRow(trade) || trade._id !== tradeId || !supplementId(trade.objectId)) return null;
+      const demand = await common.readDemand(tx, trade.objectId);
+      if (!supplementRow(demand) || demand.kind !== 'repair' || await supplement.readCommission(tx, tradeId) !== null) return null;
+      return discoverRepairScanItem(trade, await fee.readSettlement(tx, tradeId),
+        supplementId(trade.pendingFeeId) ? await fee.readFee(tx, trade.pendingFeeId) : null, at);
+    },
+    async inspect(tx, item) {
+      const { tradeId, pendingId } = item;
+      return inspectRepairScanItem(item, await common.readTrade(tx, tradeId), await fee.readSettlement(tx, tradeId),
+        await supplement.readCommission(tx, tradeId), pendingId ? await fee.readFee(tx, pendingId) : null, config.time.nowMilliseconds());
+    },
+    scan: (item, guard) => ordered(item.tradeId, () => feeService(async () => null).scan(item.tradeId, guard)),
+  }) : undefined;
+  async function scanDue(objectId: unknown, input: unknown, context: unknown) {
+    if (!scanBatch || !lifecycle || objectId !== 'scan') return { status: 'rejected' } as const;
+    let job: unknown;
+    try { job = lifecycle.readVerifiedInternalInvocation(context); }
+    catch { return { status: 'rejected' } as const; }
+    const requestId = data(job, 'requestId');
+    const round = data(job, 'roundId');
+    const roundSequence = data(job, 'roundSequence');
+    const parsed = parseRepairScanInput(input);
+    if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.scanDue' || data(job, 'objectId') !== 'scan'
+      || data(job, 'environmentId') !== config.expectedEnvironmentId || !supplementId(requestId) || !supplementId(round)
+      || !supplementTime(roundSequence) || !parsed) {
+      return { status: 'rejected' } as const;
+    }
+    return scanBatch(parsed, round, roundSequence, requestId);
   }
   function accountResolver(context: unknown) {
     let identity;
@@ -416,7 +485,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     feeQuery: fee ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
     objection: supplement ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
     objectionQuery: supplement ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
-    expireTrade, scanRepairSupplement };
+    expireTrade, scanRepairSupplement, scanDue };
 }
 function data(input: unknown, key: string): unknown {
   try {

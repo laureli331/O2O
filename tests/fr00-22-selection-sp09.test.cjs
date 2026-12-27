@@ -157,6 +157,10 @@ function fixture(context, demandKind, settings = {}) {
             sessions.delete(transactionId);
             throw new Error('synthetic concurrent notice conflict');
           }
+          if (id.startsWith('synthetic_fr97_') && JSON.stringify(records.get(id)) !== JSON.stringify(session.snapshot.get(id))) {
+            sessions.delete(transactionId);
+            throw new Error('synthetic concurrent scan conflict');
+          }
         }
         for (const [id, row] of session.writes) records.set(id, row);
         sessions.delete(transactionId);
@@ -4610,6 +4614,13 @@ for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit bound
   const { verifyBatchScan } = require('./helpers/fr00-96-batch-scan.cjs');
   await verifyBatchScan({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
     environmentId, proofScope, latch, demands, shared: loaded.exports, readDocument: readCloudBaseTransactionDocument }, mode);
+});
+
+for (const mode of ['pagination', 'resume', 'coverage', 'budget', 'takeover', 'park failure', 'admission recovery']) test('FR00-97 candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyCandidateBatch } = require('./helpers/fr00-97-batch-scan.cjs');
+  await verifyCandidateBatch({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch, demands, readDocument: readCloudBaseTransactionDocument }, mode);
 });
 
 for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {

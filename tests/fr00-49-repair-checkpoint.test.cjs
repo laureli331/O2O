@@ -72,6 +72,8 @@ test('维修调度交接保留验收边界和独立首项的两条路径', () =>
   assert.match(handoff, /维修新阶段本地通过.*FR00-93\]\(fr00-93-new-stages\.md\).*同名独立编号.*保留编号与历史.*原键只读查回.*回读错配回滚.*通知去重通过/);
   assert.match(handoff, /首次补费夹具试验通过.*FR00-94\]\(fr00-94-supplement\.md\).*6 组竞争.*第 71 小时.*第 95 小时.*待用户确认.*正式持久化排序及候选接入待验/);
   assert.match(handoff, /首次补费本地候选通过.*FR00-95\]\(fr00-95-repair-supplement-candidate\.md\).*先持久化受理.*扫描等待.*只读查回及重放.*唯一主计佣.*独立绑定竞争及回滚通过.*正式持久化、真实 PG 并发和真机待验/);
-  assert.match(handoff, /维修首次补费批量夹具试验通过.*FR00-96\]\(fr00-96-repair-supplement-batch\.md\).*首次受理尚未提交.*先确认扫描范围、分页、试跑限额和可信接收顺序/);
+  assert.match(handoff, /维修首次补费批量夹具试验通过.*FR00-96\]\(fr00-96-repair-supplement-batch\.md\).*首次受理尚未提交/);
+  assert.match(handoff, /维修首次补费批量候选本地通过.*FR00-97\]\(fr00-97-repair-supplement-scan\.md\).*用户确认.*预算触顶.*单笔和批量缺证延后.*原键只读查回.*一条主计佣.*合成夹具注入.*PG 并发待验/);
+  assert.match(handoff, /隔离环境停服仅据用户通知.*复核环境恢复、余额与费用.*另行确认授权/);
   assert.match(handoff, /后续验收[\s\S]*正式受理和扫描的排序证据、重启恢复以及真实跨实例验收.*实际凭据、新阶段正式落库、地址和时限变更另行验收/);
 });
