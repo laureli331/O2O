@@ -6,17 +6,17 @@ const { test } = require('node:test');
 const readDoc = (name) => readFileSync(join(__dirname, '../docs', name), 'utf8');
 const handoff = readDoc('fr00-103-receipt-timer-readonly-handoff.md');
 
-test('FR00-103 distinguishes the isolated environment mapping from one candidate query', () => {
+test('FR00-103 distinguishes the confirmed query scope from independent CloudBase mapping evidence', () => {
   assert.match(handoff, /调度侧未自行发出云端请求/);
   assert.match(handoff, /https:\/\/console\.cloud\.tencent\.com\/api\/explorer\?Action=DescribeEnvs&Product=tcb&Version=2018-06-08/);
   assert.match(handoff, /只填 `EnvId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，`Region` 留空/);
   assert.match(handoff, /`Response\.EnvList` 中仅核对 `EnvId` 精确匹配的一条记录，摘录其 `Functions` 中的 `Namespace` 和 `Region`/);
   assert.match(handoff, /https:\/\/console\.cloud\.tencent\.com\/api\/explorer\?Action=ListTriggers&Product=scf&Version=2018-04-16/);
-  assert.match(handoff, /`Region` \| 已证实的 SCF 地域。候选为上海 `ap-shanghai`/);
+  assert.match(handoff, /`Region` \| 用户确认本次为上海 `ap-shanghai`/);
   assert.match(handoff, /`FunctionName` \| `sp09IdentityReceiptJob`/);
-  assert.match(handoff, /`Namespace` \| 显式填写已证实的 SCF 命名空间。候选为 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
-  assert.match(handoff, /账号关联已核实、SCF 地域和命名空间尚缺证据时，可用表内候选值只读试一次/);
-  assert.match(handoff, /候选命中时仍待 CloudBase 或腾讯云支持证实归属/);
+  assert.match(handoff, /`Namespace` \| 用户确认本次为 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
+  assert.match(handoff, /本次请求的地域和命名空间与隔离目标匹配/);
+  assert.match(handoff, /若审批需要独立的 CloudBase 到 SCF 归属凭证，再按下节补证/);
 });
 
 test('FR00-103 carries success and failure evidence while keeping CAM and credentials read-only', () => {
@@ -34,6 +34,7 @@ test('FR00-103 carries success and failure evidence while keeping CAM and creden
 
 test('FR00-103 records the user-provided response while keeping ownership and update permission pending', () => {
   assert.match(handoff, /`RequestId` \| `df999953-5354-4f65-88fe-63ca68c32ffe`/);
+  assert.match(handoff, /`Region`、`Namespace` \| 用户确认本次请求使用 `ap-shanghai`、`o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
   assert.match(handoff, /`TotalCount` \| `1`/);
   assert.match(handoff, /`TriggerName`、`Type` \| `sp09IdentityReceiptExpiry`、`timer`/);
   assert.match(handoff, /`Qualifier` \| `\$LATEST`/);
@@ -42,9 +43,8 @@ test('FR00-103 records the user-provided response while keeping ownership and up
   assert.match(handoff, /`CustomArgument`、`Description`、`BoundResources` \| 均为空/);
   assert.match(handoff, /`AddTime` \| `2026-12-16 18:47:28`，时区未提供/);
   assert.match(handoff, /`ModTime` \| `2026-12-27 18:11:19`，时区未提供/);
-  assert.match(handoff, /用户尚未回传查询参数、登录身份或 CAM 策略/);
-  assert.match(handoff, /`Region`、`Namespace` 及与目标隔离 EnvID 的归属仍需核实/);
-  assert.match(handoff, /`scf:UpdateTriggerStatus` 的有效权限和 CloudBase 托管资源对原位更新的支持也待证/);
+  assert.match(handoff, /复用已有查询及其 `RequestId`/);
+  assert.match(handoff, /待核实腾讯云账号和操作身份、`scf:UpdateTriggerStatus` 的有效 CAM 权限和 CloudBase 对托管触发器原位更新的支持/);
 });
 
 test('FR00-103 is linked from release planning and dispatch with existing approval gates', () => {
@@ -53,7 +53,8 @@ test('FR00-103 is linked from release planning and dispatch with existing approv
     const entry = content.split('\n').find((line) => line.includes('[FR00-103]'));
     assert.match(entry, /\[FR00-103\]\(fr00-103-receipt-timer-readonly-handoff\.md\)/);
     assert.match(entry, /df999953-5354-4f65-88fe-63ca68c32ffe/);
-    assert.match(entry, /请求参数、隔离环境归属和原位更新权限待证/);
+    assert.match(entry, /上海 `ap-shanghai`、隔离命名空间 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
+    assert.match(entry, /账号身份、原位更新 CAM 权限及 CloudBase 托管资源支持待证/);
     assert.match(entry, /暂停、恢复及删除重建待批，现金批准额 ¥0/);
     assert.match(content, /FR01 未放行/);
     assert.match(content, /OPPO B (?:来源探针)?挂起/);

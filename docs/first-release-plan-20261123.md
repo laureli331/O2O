@@ -2,7 +2,7 @@
 
 #### FR00-103 隔离 SP09 定时器只读取证交接
 
-[FR00-103](fr00-103-receipt-timer-readonly-handoff.md) 已记录用户提供的 `ListTriggers` 回包，请求 `df999953-5354-4f65-88fe-63ca68c32ffe` 返回唯一同名定时器，绑定 `$LATEST`，启用且可用。请求参数、隔离环境归属和原位更新权限待证。暂停、恢复及删除重建待批，现金批准额 ¥0，FR01 未放行，OPPO B 挂起，A3-03 保持 HOLD，12/31 维修真机端到端修复检查点不变。
+[FR00-103](fr00-103-receipt-timer-readonly-handoff.md) 用户确认 `ListTriggers` 请求 `df999953-5354-4f65-88fe-63ca68c32ffe` 使用上海 `ap-shanghai`、隔离命名空间 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`。回包中唯一同名定时器绑定 `$LATEST`，启用且可用。账号身份、原位更新 CAM 权限及 CloudBase 托管资源支持待证。暂停、恢复及删除重建待批，现金批准额 ¥0，FR01 未放行，OPPO B 挂起，A3-03 保持 HOLD，12/31 维修真机端到端修复检查点不变。
 
 #### FR00-102 隔离 SP09 定时器只读核验准备
 
