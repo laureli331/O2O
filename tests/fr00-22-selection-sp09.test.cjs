@@ -3869,6 +3869,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
   const fee = {
     proposal: {
       ...(enableUpload ? { ordinary: {
+        createStage: async (tx, row) => Number(await add(tx, stages, row)),
         createFacts: async (tx, row) => Number(await add(tx, decisionFacts, row)),
         updateFacts: update(decisionFacts), updateScope: update(proposalFacts), updateFee: update(fees), updateGrant: update(grants),
       } } : {}),
@@ -3968,7 +3969,11 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
         decidedAt: input.at, state: approve ? 'approved' : 'rejected' })).updated !== 1) return 0;
       if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1,
         ...(approve && link ? { termsId, initialTermsId: link.initialTermsId } : {}) })).updated !== 1) return 0;
-      if (approve && (await tx.collection(stages).doc(stageId).update({ activeVersionId: feeId })).updated !== 1) return 0;
+      if (approve) {
+        const stage = enableUpload && await readCloudBaseTransactionDocument(tx, stages, stageId);
+        const patch = stage?.stageNo ? { version: stage.version + 1, updatedAt: input.at } : {};
+        if ((await tx.collection(stages).doc(stageId).update({ activeVersionId: feeId, ...patch })).updated !== 1) return 0;
+      }
       const patch = amounts ? (approve ? { termsId, ...amounts } : {})
         : (approve ? { termsId, state: '待定', serviceFen: 100 } : { state: '待定' });
       return (await tx.collection(settlements).doc(tradeId).update(patch)).updated;
@@ -4584,6 +4589,14 @@ test('FR00-92 content-first binding and the next revision use current terms and 
   for (const author of [invocation, scene.applicant]) {
     for (const decision of ['同意', '拒绝']) await verifyRevisionChain(scene, author, decision);
   }
+});
+
+for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyNewStages } = require('./helpers/fr00-93-new-stages.cjs');
+  const scene = { ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch };
+  await verifyNewStages(scene, mode);
 });
 
 test('FR00-90 candidate gateway authorizes standalone proofs, withdraws and reuses grants on binding', async t => {

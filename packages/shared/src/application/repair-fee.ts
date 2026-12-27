@@ -213,7 +213,7 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     const independent = facts.kind === 'independent-ordinary' && command.linkedChangeVersion === undefined
       && fee.linkedChangeId == null && facts.linkedChangeId == null;
     if (!independent && !linked) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
-    const managed = p.proposal?.ordinary || facts.baseFeeVersionId !== undefined;
+    const managed = p.proposal?.ordinary || facts.baseFeeVersionId !== undefined || stage.stageNo !== undefined;
     const ports = p.proposal?.ordinary && p.readContactVersion && p.readChange
       ? { ...p, proposal: p.proposal, readContactVersion: p.readContactVersion, readChange: p.readChange } : null;
     const ordinary = ports ? await ordinaryScope(ports, tx, trade, fee, now) : null;

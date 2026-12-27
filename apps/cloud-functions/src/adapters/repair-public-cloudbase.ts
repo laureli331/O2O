@@ -66,7 +66,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
   }
   const ordinary = fee?.proposal?.ordinary;
-  if (ordinary !== undefined && (!ordinary || !grants || ![ordinary.createFacts, ordinary.updateFacts,
+  if (ordinary !== undefined && (!ordinary || !grants
+    || (ordinary.createStage !== undefined && typeof ordinary.createStage !== 'function')
+    || ![ordinary.createFacts, ordinary.updateFacts,
     ordinary.updateScope, ordinary.updateFee, ordinary.updateGrant].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
   }

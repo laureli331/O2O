@@ -3,6 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-93 records stage creation and the remaining release gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-93[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /同名独立编号.*保留编号与历史.*原键只读查回.*首次补费窗口.*PG 并发及真机待验.*FR00-93\]\(fr00-93-new-stages\.md\).*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-93-new-stages.md'), 'utf8');
+  assert.match(detail, /3 个阶段、5 个历史版本.*12 次阶段.*12 次费用/);
+  assert.match(detail, /FR00\/SP08 未通过，FR01 未放行/);
+});
+
 test('FR00-92 records confirmed candidate decisions and remaining acceptance gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-92[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

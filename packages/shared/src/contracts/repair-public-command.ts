@@ -142,7 +142,7 @@ export function parseLinkedRepairProposal(input: unknown) {
     }
     if (operation !== 'propose' || !only(payload, ['stageId', 'baseFeeVersionId', 'name', 'items', 'willingToAdvance', 'advanceLimitYuan', 'linkedChangeId'])
       || (payload.linkedChangeId !== undefined && !id(payload.linkedChangeId))
-      || (payload.stageId !== undefined && !id(payload.stageId)) || (!payload.linkedChangeId && !payload.stageId)
+      || (payload.stageId !== undefined && !id(payload.stageId))
       || (payload.baseFeeVersionId !== undefined && !id(payload.baseFeeVersionId))
       || (payload.baseFeeVersionId !== undefined && !payload.stageId) || typeof payload.willingToAdvance !== 'boolean'
       || !Array.isArray(payload.items) || !validateFeePlanItemCount(payload.items.length).ok) return null;

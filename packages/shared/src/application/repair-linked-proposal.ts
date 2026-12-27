@@ -23,6 +23,8 @@ interface LinkedWithdrawalPorts<T> {
 }
 
 interface OrdinaryStorage<T> {
+  /** Insert a new stage only. The complete ordered stageIds belong to the trusted proposal scope. */
+  readonly createStage?: (tx: T, stage: Row) => Promise<unknown>;
   readonly createFacts: (tx: T, facts: Row) => Promise<unknown>;
   readonly updateFacts: (tx: T, feeId: string, patch: Row) => Promise<unknown>;
   readonly updateScope: (tx: T, tradeId: string, patch: Row) => Promise<unknown>;
@@ -119,8 +121,12 @@ async function recordProposal<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: 
   at: number, receiptId: string, digest: string, proposalId: string, version: number, result: object) {
   if (!id(trade.objectId) || !positive(trade.round)) throw new Error('PROPOSAL_NOTICE_SOURCE_INVALID');
   const { operation, requestId, objectId: tradeId } = proposal;
-  await p.createReceipt(tx, receiptId, { _id: receiptId, accountId: actor, objectId: tradeId, operation, requestId,
-    digest, tradeVersion: proposal.expectedVersion + 1, proposedAt: at, ...result });
+  const receipt = { _id: receiptId, accountId: actor, objectId: tradeId, operation, requestId,
+    digest, tradeVersion: proposal.expectedVersion + 1, proposedAt: at, ...result };
+  await p.createReceipt(tx, receiptId, receipt);
+  if (p.proposal.ordinary && !sameSnapshot(receipt, await p.readReceipt(tx, receiptId))) {
+    throw new Error('PROPOSAL_RECEIPT_UNCONFIRMED');
+  }
   await p.notify(tx, { tradeId, objectId: trade.objectId, round: trade.round, receiptId, proposalId, version,
     operation, requestId, recipientId: reviewer, at });
 }
@@ -132,21 +138,22 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
   const proposalId = receiptId + (isChange ? '_change' : '_fee');
   if (!p.proposal.createFirst || facts.counterpartVersion !== null || facts.pendingFeeId !== null || facts.pendingChangeId !== null
     || trade.pendingFeeId != null || (isChange ? proposal.baseTermsId !== trade.termsId
-      : !isCnyFen(facts.otherStagesFen + proposal.serviceFen + proposal.expenseFen))) return null;
-  const stageId = isChange ? null : proposal.stageId;
+      : facts.stageIds === undefined && !isCnyFen(facts.otherStagesFen + proposal.serviceFen + proposal.expenseFen))) return null;
+  const stageId = isChange ? undefined : proposal.stageId ?? receiptId + '_stage';
   const stage = stageId ? await p.readStage(tx, stageId) : null;
-  if (!isChange && (!id(stageId) || !row(stage) || !await validStage(p, tx, stage, stageId, tradeId)
-    || (stage.activeVersionId ?? null) !== (proposal.baseFeeVersionId ?? null))) return null;
+  const plan = isChange ? null : await prepareStage(p, tx, trade, facts, proposal, stage, stageId, now);
+  if (!isChange && !plan) return null;
   const storage = isChange ? undefined : p.proposal.ordinary;
-  const basis = storage && !isChange ? await ordinaryBasis(p, tx, trade, proposal, facts.otherStagesFen) : null;
-  if (storage && (!basis || !await ordinaryProofs(p, tx, trade, basis.active, now))) return null;
+  const basis = plan?.basis;
   await claimAccountWriteControl(tx, actor, p);
   await claimAccountWriteControl(tx, reviewer, p);
   const withProofs = !isChange && hasProofs(proposal.items);
   if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, true)) {
     throw new RepairProofRejected();
   }
-  if (await p.proposal.createFirst(tx, { proposal, actor, reviewer, at: now, proposalId }) !== 1) {
+  if (plan) await writeStageScope(p, tx, tradeId, plan, facts);
+  const input = isChange ? proposal : { ...proposal, stageId };
+  if (await p.proposal.createFirst(tx, { proposal: input, actor, reviewer, at: now, proposalId }) !== 1) {
     throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
   }
   const updated = await p.readTrade(tx, tradeId);
@@ -160,29 +167,30 @@ async function createFirst<T>(p: Ports<T>, tx: T, proposal: Proposal, trade: Row
     || updated.demandRevisionId !== trade.demandRevisionId || updated.contactAccessVersion !== trade.contactAccessVersion
     || updated.initialTermsId !== trade.initialTermsId || updated.confirmedAt !== trade.confirmedAt
     || updated.applicantAccountId !== trade.applicantAccountId || (updated.pendingFeeId ?? null) !== (isChange ? null : proposalId)
-    || !currentScope(nextFacts, updated, actor, reviewer) || nextFacts.otherStagesFen !== facts.otherStagesFen
+    || !currentScope(nextFacts, updated, actor, reviewer) || nextFacts.otherStagesFen !== (basis?.otherStagesFen ?? facts.otherStagesFen)
     || nextFacts.counterpartVersion !== 1 || nextFacts.pendingFeeId !== (isChange ? null : proposalId)
     || nextFacts.pendingChangeId !== (isChange ? proposalId : null)
     || !pending(created, proposalId, tradeId, actor, reviewer, now) || created.version !== 1
     || created.linkedChangeId != null || created.feeVersionId != null || created.expectedFeeVersion != null
     || (isChange ? !matchesChange(created, proposal.baseTermsId, proposal.content) || created.receivedAt !== now
-      : created.kind === 'content' || created.stageId !== stageId || !matchesFee(created, proposal) || !row(nextStage) || !row(stage)
+      : created.kind === 'content' || created.stageId !== stageId || !matchesFee(created, proposal) || !row(nextStage) || !plan
         || (withProofs && !positive(created.revision))
-        || nextStage._id !== stage._id || nextStage.tradeId !== tradeId || nextStage.activeVersionId !== stage.activeVersionId)
+        || !matchesStage(plan, nextStage, created))
     || !id(terms._id) || JSON.stringify(await p.readTerms(tx, terms._id)) !== JSON.stringify(terms)) {
     throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
   }
   const value = isChange ? { changeId: proposalId, version: 1, state: '待确认' }
-    : { stageId: proposal.stageId, feeVersionId: proposalId, version: 1, serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen };
+    : { stageId, feeVersionId: proposalId, version: 1, serviceFen: proposal.serviceFen, expenseFen: proposal.expenseFen };
   if (storage && basis && !isChange) {
-    const decision = { ...decisionBase(p, updated, terms, basis, proposalId, proposal, digest, facts.otherStagesFen),
+    const decision = { ...decisionBase(p, updated, terms, basis, proposalId, created, digest, basis.otherStagesFen),
       kind: 'independent-ordinary', feeVersion: 1 };
     if (await storage.createFacts(tx, decision) !== 1 || !sameSnapshot(decision, await p.readDecisionFacts(tx, tradeId, proposalId))) {
       throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
     }
   }
   await recordProposal(p, tx, proposal, trade, actor, reviewer, now, receiptId, digest, proposalId, value.version,
-    { standalone: true, ...value, ...(withProofs ? { proofDigest: p.sha256(JSON.stringify(proposal.items)) } : {}) });
+    { standalone: true, ...value, ...stageReceipt(nextStage, created),
+      ...(withProofs ? { proofDigest: p.sha256(JSON.stringify(proposal.items)) } : {}) });
   if (storage && !await ordinaryScope(p, tx, updated, created, now)) throw new Error('PROPOSAL_CREATE_UNCONFIRMED');
   return value;
 }
@@ -203,6 +211,20 @@ function recoverFirst(prior: Row, current: unknown, actor: string, reviewer: str
     || !isCnyFen(prior.serviceFen) || !isCnyFen(prior.expenseFen) || current.serviceFen !== prior.serviceFen
     || current.expenseFen !== prior.expenseFen) return null;
   return { stageId: prior.stageId, feeVersionId: proposalId, version: 1, serviceFen: prior.serviceFen, expenseFen: prior.expenseFen };
+}
+
+function stageReceipt(stage: unknown, fee: Row) {
+  return row(stage) && positive(stage.stageNo) ? { stageNo: stage.stageNo, revision: fee.revision } : {};
+}
+
+async function verifiedStageReceipt<T>(p: Ports<T>, tx: T, prior: Row, fee: Row) {
+  if (!p.proposal.ordinary && prior.stageNo === undefined && prior.revision === undefined) return true;
+  if (!id(fee.stageId)) return false;
+  const stage = await p.readStage(tx, fee.stageId);
+  if (!row(stage) || stage._id !== fee.stageId || stage.tradeId !== fee.tradeId) return false;
+  if (stage.stageNo === undefined) return prior.stageNo === undefined && prior.revision === undefined;
+  return positive(stage.stageNo) && prior.stageNo === stage.stageNo && positive(fee.revision) && prior.revision === fee.revision
+    && Array.isArray(stage.historyIds) && stage.historyIds[stage.historyIds.length - fee.revision] === fee._id;
 }
 
 async function currentTerms<T>(p: Pick<Ports<T>, 'readTerms'>, tx: T, trade: Row) {
@@ -405,8 +427,9 @@ async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, act
     || decision.linkedChangeVersion !== change.version || (decision.round !== undefined && decision.round !== trade.round)) return null;
   const terms = await currentTerms(p, tx, trade);
   const agreement = await feeAgreement(p, tx, trade, fee, facts.otherStagesFen);
-  if (!terms || !agreement || !id(agreement.stage.activeVersionId) || !row(agreement.active) || !row(agreement.settlement)
-    || !id(fee.stageId) || fee.stageId === proposalSourceId(feeId, false) + '_stage'
+  if (!terms || !agreement || (!p.proposal.ordinary && (!id(agreement.stage.activeVersionId) || !row(agreement.active)))
+    || !row(agreement.settlement)
+    || !id(fee.stageId) || (!p.proposal.ordinary && fee.stageId === proposalSourceId(feeId, false) + '_stage')
     || !Array.isArray(fee.items) || !fee.items.length || fee.items.length > 20 || !id(fee.name) || typeof fee.willingToAdvance !== 'boolean'
     || (fee.willingToAdvance ? !isCnyFen(fee.advanceLimitFen) : fee.advanceLimitFen !== undefined)) return null;
   let serviceFen = 0, expenseFen = 0;
@@ -459,27 +482,125 @@ async function verifyGrants<T>(ports: LinkedWithdrawalPorts<T> | undefined, tx: 
 type OrdinaryReads<T> = Pick<Ports<T>, 'readStage' | 'readFee' | 'readSettlement' | 'readTerms' | 'readReceipt'
   | 'readContactVersion' | 'readFile' | 'sha256' | 'proposal' | 'readDecisionFacts' | 'readChange'>;
 
+/** The trusted scope includes every stage, including those whose first revision was declined or withdrawn. */
+async function stageOrder<T>(p: OrdinaryReads<T>, tx: T, trade: Row, facts: Row, currentId: string, pendingId?: string) {
+  const ids = facts.stageIds;
+  if (!Array.isArray(ids) || !ids.every(id) || new Set(ids).size !== ids.length || !id(trade._id)) return null;
+  const settlement = await p.readSettlement(tx, trade._id);
+  if (!row(settlement) || settlement.tradeId !== trade._id || settlement.termsId !== trade.termsId) return null;
+  let serviceFen = 0, expenseFen = 0;
+  const stages = [];
+  for (const [index, stageId] of ids.entries()) {
+    const stage = await p.readStage(tx, stageId);
+    if (!row(stage) || stage._id !== stageId || stage.tradeId !== trade._id || stage.stageNo !== index + 1
+      || !id(stage.name) || Array.from(stage.name).length > 30 || !positive(stage.version)
+      || !Array.isArray(stage.historyIds) || !stage.historyIds.length || !stage.historyIds.every(id)
+      || new Set(stage.historyIds).size !== stage.historyIds.length) return null;
+    if (stageId === currentId && pendingId && stage.historyIds[0] !== pendingId) return null;
+    const history = [];
+    for (const [offset, feeId] of stage.historyIds.entries()) {
+      const fee = await p.readFee(tx, feeId);
+      if (!row(fee) || fee._id !== feeId || fee.tradeId !== trade._id || fee.stageId !== stageId
+        || fee.revision !== stage.historyIds.length - offset || !positive(fee.version)) return null;
+      if (feeId === pendingId && stageId === currentId && !offset) {
+        if (fee.state !== 'pending') return null;
+      } else if (feeId === stage.activeVersionId) {
+        if (fee.state !== 'effective' || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen)) return null;
+        serviceFen += fee.serviceFen;
+        expenseFen += fee.expenseFen;
+      } else if (fee.state !== 'rejected' && fee.state !== 'withdrawn'
+        && (fee.state !== 'superseded' || !id(stage.activeVersionId))) return null;
+      if (feeId !== pendingId) history.push(fee);
+    }
+    if (stage.activeVersionId !== undefined && (!id(stage.activeVersionId) || !stage.historyIds.includes(stage.activeVersionId))) return null;
+    stages.push({ stageId, stageNo: stage.stageNo, name: stage.name, version: stage.version, activeVersionId: stage.activeVersionId, history });
+  }
+  if (settlement.serviceFen !== serviceFen || settlement.expenseFen !== expenseFen || !isCnyFen(serviceFen + expenseFen)) return null;
+  return { ids, stages, digest: p.sha256(JSON.stringify(stages)), settlement, total: serviceFen + expenseFen };
+}
+
+async function prepareStage<T>(p: Ports<T>, tx: T, trade: Row, facts: Row & { otherStagesFen: number },
+  proposal: Extract<Proposal, { operation: 'fee.propose' }>, stage: unknown, stageId: unknown, now: number) {
+  if (!id(stageId) || !id(trade._id)) return null;
+  const storage = p.proposal.ordinary;
+  if (!proposal.stageId) {
+    if (!storage?.createStage || stage !== null || proposal.baseFeeVersionId !== undefined) return null;
+    const order = await stageOrder(p, tx, trade, facts, stageId);
+    if (!order || order.ids.includes(stageId) || facts.otherStagesFen !== order.total
+      || !isCnyFen(order.total + proposal.serviceFen + proposal.expenseFen)) return null;
+    const insert: Row = { _id: stageId, tradeId: trade._id, stageNo: order.ids.length + 1, name: proposal.name,
+      createdAt: now, updatedAt: now, version: 1, historyIds: [] };
+    const orderDigest = p.sha256(JSON.stringify([...order.stages,
+      { stageId, stageNo: insert.stageNo, name: insert.name, version: insert.version, history: [] }]));
+    return { stage: insert, insert, revision: 1, basis: { stage: insert, settlement: order.settlement, active: null,
+      baseFeeVersionId: null, baseVersion: null, orderDigest, otherStagesFen: facts.otherStagesFen } };
+  }
+  if (!row(stage) || !await validStage(p, tx, stage, stageId, trade._id)
+    || (stage.activeVersionId ?? null) !== (proposal.baseFeeVersionId ?? null)) return null;
+  if (!storage) return { stage };
+  const basis = await ordinaryBasis(p, tx, trade, proposal, facts);
+  if (!basis || (basis.active && !await ordinaryProofs(p, tx, trade, basis.active, now))) return null;
+  return { stage, basis, revision: stage.stageNo !== undefined && Array.isArray(stage.historyIds) ? stage.historyIds.length + 1 : undefined };
+}
+
+async function writeStageScope<T>(p: Ports<T>, tx: T, tradeId: string, plan: NonNullable<Awaited<ReturnType<typeof prepareStage>>>, facts: Row) {
+  if (!plan.basis?.orderDigest) return;
+  const storage = p.proposal.ordinary;
+  const stage = plan.insert;
+  if (!storage || !Array.isArray(facts.stageIds)
+    || (stage && (!storage.createStage || !id(stage._id) || await storage.createStage(tx, stage) !== 1
+      || !sameSnapshot(stage, await p.readStage(tx, stage._id))))
+    || await storage.updateScope(tx, tradeId, { otherStagesFen: plan.basis.otherStagesFen,
+      ...(stage ? { stageIds: [...facts.stageIds, stage._id] } : {}) }) !== 1) {
+    throw new Error('FEE_STAGE_UNCONFIRMED');
+  }
+}
+
+function matchesStage(plan: NonNullable<Awaited<ReturnType<typeof prepareStage>>>, after: Row, fee: Row) {
+  const before = plan.stage;
+  if (plan.revision === undefined) return after._id === before._id && after.tradeId === before.tradeId
+    && after.activeVersionId === before.activeVersionId;
+  return fee.revision === plan.revision && Array.isArray(before.historyIds)
+    && sameSnapshot(before, after, { historyIds: [fee._id, ...before.historyIds] });
+}
+
 function decisionBase<T>(p: OrdinaryReads<T>, trade: Row, terms: Row, basis: NonNullable<Awaited<ReturnType<typeof ordinaryBasis>>>,
   feeId: string, fee: Row, proposalDigest: string, otherStagesFen: number) {
   return { _id: feeId, feeId, tradeId: trade._id, tradeVersion: trade.version, termsId: trade.termsId,
     stageId: fee.stageId, baseFeeVersionId: basis.baseFeeVersionId, baseVersion: basis.baseVersion, otherStagesFen,
+    ...(basis.orderDigest ? { orderDigest: basis.orderDigest, revision: fee.revision } : {}),
     termsDigest: p.sha256(JSON.stringify(terms)), baseDigest: p.sha256(JSON.stringify(basis.active)),
     settlementDigest: p.sha256(JSON.stringify(basis.settlement)), detailDigest: p.sha256(JSON.stringify(fee.items)),
     feeDigest: p.sha256(JSON.stringify([fee.name, fee.willingToAdvance, fee.advanceLimitFen, fee.serviceFen, fee.expenseFen])),
     proposalDigest, complete: true, decideAllowed: true };
 }
 
-async function ordinaryBasis<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row, otherStagesFen: number) {
-  const agreement = await feeAgreement(p, tx, trade, fee, otherStagesFen);
-  if (!agreement || !row(agreement.active) || !row(agreement.settlement)) return null;
+async function ordinaryBasis<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row, facts: Row & { otherStagesFen: number }) {
+  const preparing = !id(fee._id) && facts.stageIds !== undefined;
+  const agreement = await feeAgreement(p, tx, trade, fee, preparing ? 0 : facts.otherStagesFen);
+  if (!agreement || !row(agreement.settlement)) return null;
   const { active, settlement, stage } = agreement;
+  const order = stage.stageNo !== undefined || facts.stageIds !== undefined
+    ? await stageOrder(p, tx, trade, facts, String(stage._id), id(fee._id) ? fee._id : undefined) : null;
+  if ((stage.stageNo !== undefined || facts.stageIds !== undefined) && (!id(stage._id) || !order?.ids.includes(stage._id)
+    || (preparing && facts.otherStagesFen !== order.total))) return null;
+  if (active === null) {
+    if (!order || stage.activeVersionId !== undefined || settlement.serviceFen !== order.settlement.serviceFen
+      || settlement.expenseFen !== order.settlement.expenseFen || !isCnyFen(settlement.serviceFen) || !isCnyFen(settlement.expenseFen)
+      || settlement.serviceFen + settlement.expenseFen !== facts.otherStagesFen) return null;
+    return { active, settlement, stage, baseFeeVersionId: null, baseVersion: null, orderDigest: order.digest,
+      otherStagesFen: facts.otherStagesFen };
+  }
+  if (!row(active)) return null;
   const { _id: baseFeeVersionId, version: baseVersion } = active;
   if (!id(baseFeeVersionId) || !positive(baseVersion) || baseVersion >= Number.MAX_SAFE_INTEGER) return null;
   if (!isCnyFen(active.serviceFen) || !isCnyFen(active.expenseFen) || !isCnyFen(settlement.serviceFen)
     || !isCnyFen(settlement.expenseFen) || settlement.serviceFen < active.serviceFen || settlement.expenseFen < active.expenseFen
-    || !isCnyFen(settlement.serviceFen + settlement.expenseFen)
-    || settlement.serviceFen + settlement.expenseFen !== active.serviceFen + active.expenseFen + otherStagesFen) return null;
-  return { active, settlement, stage, baseFeeVersionId, baseVersion };
+    || !isCnyFen(settlement.serviceFen + settlement.expenseFen)) return null;
+  const otherStagesFen = settlement.serviceFen + settlement.expenseFen - active.serviceFen - active.expenseFen;
+  if ((!preparing && otherStagesFen !== facts.otherStagesFen) || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen)
+    || !isCnyFen(otherStagesFen + fee.serviceFen + fee.expenseFen)) return null;
+  return { active, settlement, stage, baseFeeVersionId, baseVersion, orderDigest: order?.digest, otherStagesFen };
 }
 
 async function ordinaryProofs<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row, now: number) {
@@ -548,9 +669,10 @@ export async function ordinaryScope<T>(p: OrdinaryReads<T>, tx: T, trade: Row, f
     || facts.pendingChangeId !== (linkedChangeId ?? null) || facts.counterpartVersion !== (linkedChangeId ? null : 1)
     || (facts.round !== undefined && facts.round !== trade.round) || !row(decision)) return null;
   const terms = await currentTerms(p, tx, trade);
-  const basis = await ordinaryBasis(p, tx, trade, fee, facts.otherStagesFen);
+  const basis = await ordinaryBasis(p, tx, trade, fee, facts);
   const source = await proposalSource(p, tx, feeId, false, trade, actor, now);
   if (!terms || !basis || !source || !id(source.digest)
+    || (basis.orderDigest && (source.stageNo !== basis.stage.stageNo || source.revision !== fee.revision))
     || !sameSnapshot(decisionBase(p, trade, terms, basis, feeId, fee, source.digest, facts.otherStagesFen),
       decision, { kind: linkedChangeId ? 'linked-content' : 'independent-ordinary', feeVersion: fee.version, ...(linkedChangeId ? { linkedChangeId,
         linkedChangeVersion: 3 - fee.version, bindingDigest: decision.bindingDigest, contentDigest: decision.contentDigest } : {}) })
@@ -570,28 +692,39 @@ export async function ordinaryScope<T>(p: OrdinaryReads<T>, tx: T, trade: Row, f
       || (contentFirst && (binding.standalone !== true || !recoverFirst(binding, change, actor, reviewer)))
       || second.standalone !== undefined || second.changeId !== linkedChangeId || second.changeVersion !== change.version
       || second.feeId !== feeId || second.feeVersion !== fee.version || second.stageId !== fee.stageId
+      || (basis.orderDigest && (second.stageNo !== basis.stage.stageNo || second.revision !== fee.revision))
       || second.serviceFen !== fee.serviceFen || second.expenseFen !== fee.expenseFen) return null;
   }
   const next = await ordinaryProofs(p, tx, trade, fee, now);
-  const old = await ordinaryProofs(p, tx, trade, basis.active, now);
-  if (!next || !old || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen)
-    || !isCnyFen(basis.active.serviceFen) || !isCnyFen(basis.active.expenseFen)
+  const old = basis.active ? await ordinaryProofs(p, tx, trade, basis.active, now) : null;
+  if (!next || (basis.active && !old) || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen)
     || !isCnyFen(basis.settlement.serviceFen) || !isCnyFen(basis.settlement.expenseFen)) return null;
-  const amounts = { serviceFen: basis.settlement.serviceFen - basis.active.serviceFen + fee.serviceFen,
-    expenseFen: basis.settlement.expenseFen - basis.active.expenseFen + fee.expenseFen };
-  return { ...basis, terms, source, binding, facts, decision, old, next, amounts, feeId, tradeId };
+  const serviceFen = basis.active ? basis.active.serviceFen : 0;
+  const expenseFen = basis.active ? basis.active.expenseFen : 0;
+  if (!isCnyFen(serviceFen) || !isCnyFen(expenseFen)) return null;
+  const amounts = { serviceFen: basis.settlement.serviceFen - serviceFen + fee.serviceFen,
+    expenseFen: basis.settlement.expenseFen - expenseFen + fee.expenseFen };
+  const originalTotal = basis.settlement.serviceFen + basis.settlement.expenseFen;
+  return { ...basis, terms, source, binding, facts, decision, old, next, amounts, feeId, tradeId, originalTotal };
 }
 
 export async function finishOrdinaryDecision<T>(p: OrdinaryReads<T>, tx: T, scope: NonNullable<Awaited<ReturnType<typeof ordinaryScope>>>,
   updated: Row, approved: boolean, now: number) {
   const storage = p.proposal.ordinary;
   const { active, baseFeeVersionId, baseVersion, settlement, amounts, facts, decision, old, next, feeId, tradeId } = scope;
-  const replacement = approved ? { version: baseVersion + 1, state: 'superseded' } : {};
+  const replacement = approved && baseVersion !== null ? { version: baseVersion + 1, state: 'superseded' } : {};
   const revoked = approved ? old : next;
   const reason = approved ? '费用替换' : '费用拒绝';
-  const clear = { tradeVersion: updated.version, termsId: updated.termsId, pendingFeeId: null, pendingChangeId: null, counterpartVersion: null };
-  if (!storage || (approved && await storage.updateFee(tx, baseFeeVersionId, replacement) !== 1)) throw new Error('FEE_DECISION_UNCONFIRMED');
-  for (const { id, version } of revoked.grants) {
+  const clear = { tradeVersion: updated.version, termsId: updated.termsId, pendingFeeId: null, pendingChangeId: null, counterpartVersion: null,
+    ...(scope.orderDigest ? { otherStagesFen: approved ? amounts.serviceFen + amounts.expenseFen
+      : scope.originalTotal } : {}) };
+  if (scope.orderDigest && (!id(scope.stage._id) || !positive(scope.stage.version)
+    || !sameSnapshot(scope.stage, await p.readStage(tx, scope.stage._id),
+      approved ? { activeVersionId: feeId, version: scope.stage.version + 1, updatedAt: now } : {}))) {
+    throw new Error('FEE_STAGE_UNCONFIRMED');
+  }
+  if (!storage || (approved && baseFeeVersionId && await storage.updateFee(tx, baseFeeVersionId, replacement) !== 1)) throw new Error('FEE_DECISION_UNCONFIRMED');
+  for (const { id, version } of revoked?.grants ?? []) {
     if (await storage.updateGrant(tx, id, { version: version + 1, state: '撤销', revokedAt: now, reason }) !== 1) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
@@ -599,15 +732,16 @@ export async function finishOrdinaryDecision<T>(p: OrdinaryReads<T>, tx: T, scop
   if (await storage.updateScope(tx, tradeId, clear) !== 1 || await storage.updateFacts(tx, feeId, { decideAllowed: false }) !== 1
     || !sameSnapshot(facts, await p.proposal.readFacts(tx, tradeId), clear)
     || !sameSnapshot(decision, await p.readDecisionFacts(tx, tradeId, feeId), { decideAllowed: false })
-    || !sameSnapshot(active, await p.readFee(tx, baseFeeVersionId), replacement)
+    || (active && (!baseFeeVersionId || !sameSnapshot(active, await p.readFee(tx, baseFeeVersionId), replacement)))
     || !sameSnapshot(settlement, await p.readSettlement(tx, tradeId), approved ? { ...amounts, termsId: updated.termsId } : {})
     || !id(scope.terms._id) || !sameSnapshot(scope.terms, await p.readTerms(tx, scope.terms._id))
     || !id(scope.source._id) || !sameSnapshot(scope.source, await p.readReceipt(tx, scope.source._id))
     || (scope.binding && (!id(scope.binding._id) || !sameSnapshot(scope.binding, await p.readReceipt(tx, scope.binding._id))))) {
     throw new Error('FEE_DECISION_UNCONFIRMED');
   }
-  await verifyOrdinaryProofs(p, tx, revoked, now, reason);
-  await verifyOrdinaryProofs(p, tx, approved ? next : old);
+  if (revoked) await verifyOrdinaryProofs(p, tx, revoked, now, reason);
+  const retained = approved ? next : old;
+  if (retained) await verifyOrdinaryProofs(p, tx, retained);
 }
 
 async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, actor: string, reviewer: string,
@@ -621,6 +755,7 @@ async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, 
   const tradeVersion = trade.version + 1;
   const changeVersion = change.version + 1;
   const feeVersion = fee.version + 1;
+  const restore = 'ordinary' in scope && scope.ordinary?.orderDigest ? { otherStagesFen: scope.ordinary.originalTotal } : {};
   await claimAccountWriteControl(tx, actor, p);
   await claimAccountWriteControl(tx, reviewer, p);
   if (await ports.withdraw(tx, { tradeId, tradeVersion: trade.version, changeId, changeVersion: change.version,
@@ -628,18 +763,19 @@ async function withdrawLinked<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, 
     || !sameSnapshot(change, await p.readChange(tx, changeId), { version: changeVersion, state: 'withdrawn', withdrawnAt: now })
     || !sameSnapshot(fee, await p.readFee(tx, feeId), { version: feeVersion, state: 'withdrawn', withdrawnAt: now })
     || !sameSnapshot(trade, await p.readTrade(tx, tradeId), { version: tradeVersion, pendingFeeId: null })
-    || !sameSnapshot(facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingChangeId: null, pendingFeeId: null, counterpartVersion: null })
+    || (restore.otherStagesFen !== undefined && await p.proposal.ordinary?.updateScope(tx, tradeId, restore) !== 1)
+    || !sameSnapshot(facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingChangeId: null, pendingFeeId: null, counterpartVersion: null, ...restore })
     || !sameSnapshot(decision, await p.readDecisionFacts(tx, tradeId, feeId), { decideAllowed: false })
     || !id(terms._id) || !sameSnapshot(terms, await p.readTerms(tx, terms._id))
     || !id(stage._id) || !sameSnapshot(stage, await p.readStage(tx, stage._id))
-    || !row(active) || !id(active._id) || !sameSnapshot(active, await p.readFee(tx, active._id))
+    || (active !== null && (!row(active) || !id(active._id) || !sameSnapshot(active, await p.readFee(tx, active._id))))
     || !row(settlement) || !sameSnapshot(settlement, await p.readSettlement(tx, tradeId))
     || !id(first._id) || !sameSnapshot(first, await p.readReceipt(tx, first._id))
     || !id(binding._id) || !sameSnapshot(binding, await p.readReceipt(tx, binding._id))) {
     throw new Error('PROPOSAL_WITHDRAW_UNCONFIRMED');
   }
   if ('ordinary' in scope && scope.ordinary) {
-    await verifyOrdinaryProofs(p, tx, scope.ordinary.old);
+    if (scope.ordinary.old) await verifyOrdinaryProofs(p, tx, scope.ordinary.old);
     await verifyOrdinaryProofs(p, tx, scope.ordinary.next, now);
   } else if ('proof' in scope && scope.proof) await verifyGrants(ports, tx, feeId, { proof: scope.proof, grants }, now);
   return { changeId, feeId, changeVersion, feeVersion, demandId: trade.objectId, round: trade.round };
@@ -712,13 +848,15 @@ export function createRepairProposalWithdrawal<T>(p: Ports<T>) {
         if (!scope) return reject(closed);
         const evidence = 'evidence' in scope ? scope.evidence : null;
         const revoke = evidence?.grants.map(({ id, version }) => ({ id, version }));
+        const restore = 'ordinary' in scope && scope.ordinary?.orderDigest ? { otherStagesFen: scope.ordinary.originalTotal } : {};
         await claimAccountWriteControl(tx, actor, p);
         await claimAccountWriteControl(tx, reviewer, p);
         if (await p.proposal.withdrawFirst(tx, { operation, proposalId, proposalVersion: command.expectedVersion,
           tradeId, tradeVersion: trade.version, actor, at: now, ...(revoke ? { revoke } : {}) }) !== 1
           || !sameSnapshot(proposal, await readProposal(tx, proposalId), { state: 'withdrawn', version, withdrawnAt: now })
           || !sameSnapshot(trade, await p.readTrade(tx, tradeId), { version: tradeVersion, pendingFeeId: null })
-          || !sameSnapshot(scope.facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingFeeId: null, pendingChangeId: null, counterpartVersion: null })
+          || (restore.otherStagesFen !== undefined && await p.proposal.ordinary?.updateScope(tx, tradeId, restore) !== 1)
+          || !sameSnapshot(scope.facts, await p.proposal.readFacts(tx, tradeId), { tradeVersion, pendingFeeId: null, pendingChangeId: null, counterpartVersion: null, ...restore })
           || !id(scope.terms._id) || !sameSnapshot(scope.terms, await p.readTerms(tx, scope.terms._id))
           || !id(scope.source._id) || !sameSnapshot(scope.source, await p.readReceipt(tx, scope.source._id))
           || ('stage' in scope && (!id(scope.stage._id) || !sameSnapshot(scope.stage, await p.readStage(tx, scope.stage._id))
@@ -732,7 +870,7 @@ export function createRepairProposalWithdrawal<T>(p: Ports<T>) {
             || !sameSnapshot(decision, await p.readDecisionFacts(tx, tradeId, proposalId), { decideAllowed: false })) {
             throw new Error('PROPOSAL_WITHDRAW_UNCONFIRMED');
           }
-          await verifyOrdinaryProofs(p, tx, old);
+          if (old) await verifyOrdinaryProofs(p, tx, old);
           await verifyOrdinaryProofs(p, tx, next, now);
         } else if (evidence) await verifyGrants(p.proposal.linkedWithdrawal, tx, proposalId, evidence, now);
       }
@@ -784,7 +922,9 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
           if (!id(proposalId)) return reject('RESULT_NOT_VISIBLE');
           const current = operation === 'trade.proposeChange' ? await p.readChange(tx, proposalId) : await p.readFee(tx, proposalId);
           const value = recoverFirst(prior, current, actor, reviewer);
-          if (!value) return reject('RESULT_NOT_VISIBLE');
+          if (!value || (operation === 'fee.propose' && (!row(current) || !await verifiedStageReceipt(p, tx, prior, current)))) {
+            return reject('RESULT_NOT_VISIBLE');
+          }
           const original = { status: 'succeeded', requestId: prior.requestId, value } as const;
           return proposal ? original : { status: 'succeeded', requestId, value: { original } } as const;
         }
@@ -797,7 +937,8 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
           || change.reviewerId !== reviewer || fee.approverId !== reviewer || change.feeVersionId !== prior.feeId
           || fee.linkedChangeId !== prior.changeId || fee.stageId !== prior.stageId
           || !positive(change.version) || change.version < prior.changeVersion || !positive(fee.version) || fee.version < prior.feeVersion
-          || !isCnyFen(prior.serviceFen) || !isCnyFen(prior.expenseFen)) return reject('RESULT_NOT_VISIBLE');
+          || !isCnyFen(prior.serviceFen) || !isCnyFen(prior.expenseFen)
+          || !await verifiedStageReceipt(p, tx, prior, fee)) return reject('RESULT_NOT_VISIBLE');
         const value = operation === 'trade.proposeChange' ? { changeId: prior.changeId, version: prior.changeVersion, state: '待确认' }
           : { stageId: prior.stageId, feeVersionId: prior.feeId, version: prior.feeVersion, serviceFen: prior.serviceFen, expenseFen: prior.expenseFen };
         const original = { status: 'succeeded', requestId: prior.requestId, value } as const;
@@ -812,7 +953,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const facts = await p.proposal.readFacts(tx, tradeId);
       if (!terms || !currentScope(facts, trade, actor, reviewer)) return reject('PROPOSAL_FACTS_UNCONFIRMED');
       const isChange = proposal.operation === 'trade.proposeChange';
-      if (!isChange && hasProofs(proposal.items) && (!p.bindProof || !proposal.stageId)) return reject('PROPOSAL_STALE');
+      if (!isChange && hasProofs(proposal.items) && !p.bindProof) return reject('PROPOSAL_STALE');
       if (isChange ? !proposal.linkedFeeVersionId : !proposal.linkedChangeId) {
         const value = await createFirst(p, tx, proposal, trade, terms, facts, actor, reviewer, now, claim.documentId, digest);
         return value ? { status: 'succeeded', requestId, value } as const : reject('PROPOSAL_STALE');
@@ -833,20 +974,17 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const expenseFen = isChange ? opposite.expenseFen : proposal.expenseFen;
       const content = isChange ? proposal.content : row(opposite.proposal) && Object.keys(opposite.proposal).length === 1 ? opposite.proposal.content : null;
       if (!id(stageId) || !id(content) || !isCnyFen(serviceFen) || !isCnyFen(expenseFen)
-        || !isCnyFen(facts.otherStagesFen + serviceFen + expenseFen)) return reject('PROPOSAL_STALE');
+        || (facts.stageIds === undefined && !isCnyFen(facts.otherStagesFen + serviceFen + expenseFen))) return reject('PROPOSAL_STALE');
       const stage = await p.readStage(tx, stageId);
-      if (isChange || proposal.stageId) {
-        if (!row(stage) || !await validStage(p, tx, stage, stageId, tradeId)
-          || (!isChange && (stage.activeVersionId ?? null) !== (proposal.baseFeeVersionId ?? null))) return reject('PROPOSAL_STALE');
-      } else if (stage !== null) return reject('PROPOSAL_STALE');
+      const plan = isChange ? null : await prepareStage(p, tx, trade, facts, proposal, stage, stageId, now);
+      if (isChange ? !row(stage) || !await validStage(p, tx, stage, stageId, tradeId) : !plan) return reject('PROPOSAL_STALE');
       const items = isChange ? opposite.items : proposal.items;
       const withProofs = hasProofs(items);
       const ordinary = isChange && p.proposal.ordinary ? await ordinaryScope(p, tx, trade, opposite, now) : null;
       if (isChange && p.proposal.ordinary && !ordinary) return reject('PROPOSAL_STALE');
-      const basis = !isChange && p.proposal.ordinary ? await ordinaryBasis(p, tx, trade, proposal, facts.otherStagesFen) : null;
+      const basis = plan?.basis;
       const source = basis ? await proposalSource(p, tx, changeId, true, trade, actor, now) : null;
-      if (!isChange && p.proposal.ordinary && (!basis || !source || !id(source.digest)
-        || !await ordinaryProofs(p, tx, trade, basis.active, now))) return reject('PROPOSAL_STALE');
+      if (!isChange && p.proposal.ordinary && (!basis || !source || !id(source.digest))) return reject('PROPOSAL_STALE');
       await claimAccountWriteControl(tx, actor, p);
       await claimAccountWriteControl(tx, reviewer, p);
       const standalone = isChange && withProofs ? await standaloneProofs(p, tx, trade, opposite, now, facts) : null;
@@ -858,6 +996,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       if (withProofs && !await p.bindProof?.(tx, trade, actor, reviewer, feeId, items, !isChange)) {
         throw new RepairProofRejected();
       }
+      if (plan) await writeStageScope(p, tx, tradeId, plan, facts);
       if (await p.proposal.bind(tx, { proposal, actor, reviewer, at: now, baseTermsId: trade.termsId,
         previousVersion: opposite.version, changeId, feeId, stageId }) !== 1) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
       const updated = await p.readTrade(tx, tradeId);
@@ -868,8 +1007,8 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const feeVersion = isChange ? opposite.version + 1 : 1;
       const linked = { kind: 'linked-content', tradeVersion: trade.version + 1, feeVersion, linkedChangeId: changeId,
         linkedChangeVersion: changeVersion, contentDigest: p.sha256(JSON.stringify(content)) };
-      if (basis && source && id(source.digest)) {
-        const created = { ...decisionBase(p, { ...trade, version: trade.version + 1 }, terms, basis, feeId, proposal, digest, facts.otherStagesFen),
+      if (basis && source && id(source.digest) && row(fee)) {
+        const created = { ...decisionBase(p, { ...trade, version: trade.version + 1 }, terms, basis, feeId, fee, digest, basis.otherStagesFen),
           ...linked, bindingDigest: source.digest };
         if (await p.proposal.ordinary?.createFacts(tx, created) !== 1
           || !sameSnapshot(created, await p.readDecisionFacts(tx, tradeId, feeId))) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
@@ -880,12 +1019,12 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
           || !sameSnapshot(ordinary.decision, await p.readDecisionFacts(tx, tradeId, feeId), patch)
           || !sameSnapshot(ordinary.facts, await p.proposal.readFacts(tx, tradeId),
             { tradeVersion: trade.version + 1, pendingChangeId: changeId, counterpartVersion: null })
-          || !sameSnapshot(ordinary.active, await p.readFee(tx, ordinary.baseFeeVersionId))
+          || (ordinary.active && (!ordinary.baseFeeVersionId || !sameSnapshot(ordinary.active, await p.readFee(tx, ordinary.baseFeeVersionId))))
           || !sameSnapshot(ordinary.settlement, await p.readSettlement(tx, tradeId))
           || !id(ordinary.source._id) || !sameSnapshot(ordinary.source, await p.readReceipt(tx, ordinary.source._id))) {
           throw new Error('PROPOSAL_BIND_UNCONFIRMED');
         }
-        await verifyOrdinaryProofs(p, tx, ordinary.old);
+        if (ordinary.old) await verifyOrdinaryProofs(p, tx, ordinary.old);
         await verifyOrdinaryProofs(p, tx, ordinary.next);
       }
       const decision = await p.readDecisionFacts(tx, tradeId, feeId);
@@ -902,14 +1041,14 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
           || fee.advanceLimitFen !== opposite.advanceLimitFen || JSON.stringify(fee.items) !== JSON.stringify(opposite.items)
           : change.receivedAt !== opposite.receivedAt || change.expiresAt !== opposite.expiresAt || !matchesFee(fee, proposal))
         || !row(updatedStage) || updatedStage._id !== stageId || updatedStage.tradeId !== tradeId
-        || updatedStage.activeVersionId !== (row(stage) ? stage.activeVersionId : undefined)
+        || (plan ? !matchesStage(plan, updatedStage, fee) : !row(stage) || !sameSnapshot(stage, updatedStage))
         || !row(decision) || decision.tradeId !== tradeId || decision.tradeVersion !== updated.version || decision.termsId !== trade.termsId
         || decision.kind !== 'linked-content' || decision.complete !== true || decision.feeId !== feeId || decision.feeVersion !== feeVersion
         || decision.linkedChangeId !== changeId || decision.linkedChangeVersion !== changeVersion) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
       if (standalone) await verifyGrants(p.proposal.linkedWithdrawal, tx, feeId, standalone.evidence);
       await recordProposal(p, tx, proposal, trade, actor, reviewer, now, claim.documentId, digest,
         isChange ? changeId : feeId, isChange ? changeVersion : feeVersion,
-        { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen,
+        { changeId, changeVersion, feeId, feeVersion, stageId, serviceFen, expenseFen, ...stageReceipt(updatedStage, fee),
           ...(!isChange && withProofs ? { proofDigest: p.sha256(JSON.stringify(items)) } : {}) });
       if (p.proposal.ordinary && !await ordinaryScope(p, tx, updated, fee, now)) throw new Error('PROPOSAL_BIND_UNCONFIRMED');
       const value = isChange ? { changeId, version: changeVersion, state: '待确认' }
