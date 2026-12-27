@@ -40,7 +40,7 @@ const envelopePrivateKeyPem = envelopeKeys.privateKey.export({ type: 'pkcs8', fo
 const envelopePublicModulus = Buffer.from(envelopeKeys.publicKey.export({ format: 'jwk' }).n, 'base64url').toString('hex');
 const secureRandom = { async getRandomValues({ length }) { return { randomValues: Uint8Array.from(randomBytes(length)).buffer }; } };
 
-function storage() {
+function storage(onRead = () => {}) {
   const state = new Map();
   const snapshot = () => structuredClone(state);
   const session = (records, transaction, changed = new Set()) => ({
@@ -55,6 +55,7 @@ function storage() {
         orderBy: field => query(match, field, maximum),
         limit: limit => query(match, order, limit),
         async get() {
+          onRead(name, maximum);
           const values = matching(match);
           if (order) values.sort((a, b) => a[order] - b[order]);
           return { data: values.slice(0, maximum) };
@@ -148,9 +149,10 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
   const principal = { appId: 'wx1234567890abcdef', openId: 'original' };
   let context = { APPID: principal.appId, OPENID: principal.openId };
   let withdrawalsEnabled = true;
+  let currentTime = now;
   const main = createSp09IdentityWithdrawalMain(database, {
     expectedWechatAppId: principal.appId, signingKey: '3'.repeat(64), envelopePrivateKeyPem,
-    getWXContext: () => context, clock: () => now,
+    getWXContext: () => context, clock: () => currentTime,
     withdrawalsEnabled: () => withdrawalsEnabled,
   });
   const wire = [];
@@ -206,6 +208,15 @@ test('SP09 formal entry uses trusted WeChat context, preserves sign-in and revea
     { status: 'completed' });
   assert.deepEqual(await invoke({ ...query, credential: 'f'.repeat(64) }),
     { status: 'unavailable' });
+  // Skip all scheduled sweeps and check the query boundary while the receipt still exists.
+  const expiry = now + 7 * 24 * 60 * 60 * 1000;
+  const [receipt] = [...state.values()].filter(row => row.operationId === prepared.operationId);
+  assert.equal(receipt.expiresAtMs, expiry);
+  currentTime = expiry - 1;
+  assert.deepEqual(await invoke(query), { status: 'completed' });
+  currentTime = expiry;
+  assert.deepEqual(await invoke(query), { status: 'unavailable' });
+  assert.equal(state.has(`${names.receipts}/${receipt._id}`), true);
   assert.equal(JSON.stringify([...state.values()]).includes(prepared.credential), false);
   const platformLog = JSON.stringify(wire);
   for (const secret of [prepared.operationId, prepared.credential, prepared.ticket]) assert.ok(!platformLog.includes(secret));
@@ -251,15 +262,48 @@ test('SP09 formal entry contains a server exception after decrypting a receipt q
 });
 
 test('SP09 job defines five-minute cadence and emits only aggregate metrics', async () => {
-  const { database } = storage();
   const receipts = sp09IdentityCollections.receipts;
+  const readLimits = [];
+  const { database } = storage((name, limit) => {
+    assert.equal(name, receipts);
+    readLimits.push(limit);
+  });
   await database.collection(receipts).add({ _id: 'expired', expiresAtMs: now, status: 'completed' });
   assert.equal(sp09IdentityReceiptTrigger.config, '0 */5 * * * * *');
   const reported = [];
   const job = createSp09IdentityReceiptJob(database, async metrics => { reported.push(metrics); }, () => now);
   assert.deepEqual(await job(), { scanned: 1, deleted: 1, failed: 0, backlogMs: 0, alert: false });
+  readLimits.length = 0;
   assert.deepEqual(await job(), { scanned: 0, deleted: 0, failed: 0, backlogMs: 0, alert: false });
+  assert.deepEqual(readLimits, [100, 1]);
   assert.deepEqual(reported.map(item => item.deleted), [1, 0]);
+});
+
+test('FR00-100 resuming SP09 after missed ticks drains only due receipts in bounded batches', async () => {
+  const { database, state } = storage();
+  const receipts = sp09IdentityCollections.receipts;
+  const table = database.collection(receipts);
+  const reports = [];
+  const interval = 5 * 60_000;
+  let clock = now;
+  const job = createSp09IdentityReceiptJob(database, async metrics => { reports.push(metrics); }, () => clock);
+  for (let index = 0; index < 101; index++) {
+    await table.add({ _id: `due-${index}`, expiresAtMs: now, status: 'completed' });
+  }
+  await table.add({ _id: 'active', expiresAtMs: now + 6 * interval, status: 'completed' });
+  await database.collection(sp09IdentityCollections.controls).add({ _id: 'control', revision: 1 });
+
+  // Model the pause by skipping three ticks. No scheduler or platform API is involved.
+  clock += 3 * interval;
+  assert.equal(state.size, 103);
+  assert.deepEqual(reports, []);
+  assert.deepEqual(await job(), { scanned: 100, deleted: 100, failed: 0, backlogMs: 3 * interval, alert: true });
+  clock += interval;
+  assert.deepEqual(await job(), { scanned: 1, deleted: 1, failed: 0, backlogMs: 0, alert: false });
+  clock += interval;
+  assert.deepEqual(await job(), { scanned: 0, deleted: 0, failed: 0, backlogMs: 0, alert: false });
+  assert.deepEqual(reports.map(metrics => metrics.alert), [true, false, false]);
+  assert.deepEqual([...state.keys()], [`${receipts}/active`, `${sp09IdentityCollections.controls}/control`]);
 });
 
 test('SP09 release bundles scope requests and retry timer failures with status-only logs', async () => {
