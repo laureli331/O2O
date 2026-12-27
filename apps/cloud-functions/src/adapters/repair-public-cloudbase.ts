@@ -65,6 +65,11 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     fee.readDecisionFacts, fee.applyDecision, fee.readSettlement].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
   }
+  const ordinary = fee?.proposal?.ordinary;
+  if (ordinary !== undefined && (!ordinary || !grants || ![ordinary.createFacts, ordinary.updateFacts,
+    ordinary.updateScope, ordinary.updateFee, ordinary.updateGrant].every(fn => typeof fn === 'function'))) {
+    throw new Error('REPAIR_FEE_INVALID_CONFIGURATION');
+  }
   if (lifecycle !== undefined && (!lifecycle || ![lifecycle.readLifecycle, lifecycle.readChange, lifecycle.updateChange,
     lifecycle.readAccountScope, lifecycle.verifyPhone, lifecycle.updatePhone, lifecycle.readVerifiedInternalInvocation].every(fn => typeof fn === 'function'))) {
     throw new Error('REPAIR_LIFECYCLE_INVALID_CONFIGURATION');
@@ -249,12 +254,12 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           if (!fee.proposal || !lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           const service = action === 'withdraw' || action === 'withdrawChange' ? createRepairProposalWithdrawal : createLinkedRepairProposal;
           return await service({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-            proposal: fee.proposal, bindProof: uploadService(resolveAccount)?.bind,
+            proposal: fee.proposal, bindProof: uploadService(resolveAccount)?.bind, readFile: files?.readFile,
             readChange: lifecycle.readChange, notify: insertRepairProposalNotice })(input, mode === 'feeQuery')
             ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
         }
         return await createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee,
-          mayReadProof: proofService(resolveAccount)?.mayReadProof,
+          mayReadProof: proofService(resolveAccount)?.mayReadProof, readFile: files?.readFile,
           readChange: lifecycle?.readChange, notify: insertRepairFeeNotice })(input, mode === 'feeQuery')
           ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }

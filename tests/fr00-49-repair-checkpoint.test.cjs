@@ -66,7 +66,8 @@ test('维修调度交接保留验收边界和独立首项的两条路径', () =>
   assert.match(handoff, /凭据访问本地通过.*FR00-87\]\(fr00-87-repair-proof-access\.md\).*读中撤回.*生效版可重新签票并读取/);
   assert.match(handoff, /凭据上传本地通过.*FR00-88\]\(fr00-88-repair-proof-upload\.md\).*模拟检测.*双向授权.*联动撤回.*拒绝独立撤回/);
   assert.match(handoff, /独立待定凭据映射已确认.*FR00-89\]\(fr00-89-standalone-proof\.md\).*确认前的夹具试验/);
-  assert.match(handoff, /独立待定凭据本地通过.*FR00-90\]\(fr00-90-standalone-proof\.md\).*候选网关.*4 组.*同步授权.*各自签票.*只撤本版授权.*重提须新文件.*绑定复用原授权.*两项同笔撤回.*独立决定事实.*待验/);
-  assert.match(handoff, /独立普通费用决定夹具试验通过.*FR00-91\]\(fr00-91-ordinary-decision\.md\).*64 组.*测试端口.*先请用户确认映射.*当前候选缺少独立决定事实时仍拒绝决定/);
+  assert.match(handoff, /独立待定凭据本地通过.*FR00-90\]\(fr00-90-standalone-proof\.md\).*候选网关.*4 组.*同步授权.*各自签票.*只撤本版授权.*重提须新文件.*绑定复用原授权.*两项同笔撤回.*独立决定事实.*见 FR00-92/);
+  assert.match(handoff, /独立普通费用决定夹具试验通过.*FR00-91\]\(fr00-91-ordinary-decision\.md\).*64 组.*测试端口.*用户已确认三项映射/);
+  assert.match(handoff, /独立普通费用决定本地通过.*FR00-92\]\(fr00-92-ordinary-decision\.md\).*候选网关验证 64 组竞争与 4 组内容先发.*同意替换旧版并撤旧授权.*原生效版原票保留.*回读错配回滚.*原键只读查回.*双方结果通知去重通过.*PG 并发及真机待验/);
   assert.match(handoff, /后续验收[\s\S]*实际凭据、新阶段落库、首次补费、地址和时限变更另行验收/);
 });

@@ -57,7 +57,7 @@ function standaloneChecks(ctx) {
   return { unchanged, rollback, recover, issue, history };
 }
 
-async function standaloneStage(ctx, actor, name, oldProof = 'legacy') {
+async function standaloneStage(ctx, actor, name, oldProof = 'uploaded') {
   const { f, send, journey, invocation, applicant, owner, grants, environmentId,
     proofScope, files, objects, trades, fees, stages, settlements, proposalFacts, gateway } = ctx;
   const { issue } = standaloneChecks(ctx);
@@ -151,10 +151,15 @@ async function verifyStandaloneProof(ctx) {
       assert.deepEqual(scope.fileIds, [fileId]);
       assert.deepEqual(scope.grantIds.map(id => f.read(grants, id).viewerId), [authorId, reviewerId]);
       assert.equal(f.read(files, fileId).feeVersionId, feeId);
-      assert.equal(f.read(decisionFacts, feeId), undefined);
+      assert.equal(f.read(decisionFacts, feeId).kind, 'independent-ordinary');
       for (const decision of ['同意', '拒绝']) {
-        const result = await unchanged(() => send('fee', command(feeId, 'decide', name + decision, { decision }, 1), reviewer));
-        assert.equal(result.error.code, 'FEE_FACTS_UNCONFIRMED');
+        f.setReadOverride((table, id, row) => table === decisionFacts && id === feeId ? {} : row);
+        try {
+          const result = await unchanged(() => send('fee', command(feeId, 'decide', name + decision, { decision }, 1), reviewer));
+          assert.equal(result.error.code, 'FEE_FACTS_UNCONFIRMED');
+        } finally {
+          f.setReadOverride(undefined);
+        }
       }
       const withdrawal = command(feeId, 'withdraw', name + '-withdraw', {}, 1);
       const binding = command(tradeId, 'proposeChange', name + '-link', {
@@ -211,7 +216,7 @@ async function verifyStandaloneProof(ctx) {
         await rollback(async () => assert.equal((await link()).status, 'unknown'), table, true);
       }
       for (const table of [changes, decisionFacts, receipts, outbox]) {
-        await rollback(async () => assert.equal((await link()).status, 'unknown'), table, false);
+        await rollback(async () => assert.equal((await link()).status, 'unknown'), table, table === decisionFacts);
       }
       assert.deepEqual(await gateway.readRepairProof(tickets[0], actor), png);
       const reading = latch(), finishRead = latch();
@@ -279,7 +284,7 @@ async function verifyStandaloneProof(ctx) {
       } else {
         assert.equal(f.read(fees, feeId).state, 'withdrawn');
         assert.equal(f.all(changes).some(row => row.tradeId === tradeId), false);
-        assert.equal(f.read(decisionFacts, feeId), undefined);
+        assert.equal(f.read(decisionFacts, feeId).decideAllowed, false);
         assert.equal((await unchanged(link)).status, 'rejected');
         assert.deepEqual((await recover('fee', withdrawal, actor)).value, { state: '撤回', version: 2 });
         const events = f.all(outbox).filter(row => row.proposalId === feeId);

@@ -55,8 +55,9 @@ async function verifyProofUpload(ctx) {
       const stageId = 'stage-' + tradeId;
       const activeVersionId = 'active-' + tradeId;
       f.seed(stages, stageId, { tradeId, activeVersionId });
-      f.seed(fees, activeVersionId, { tradeId, stageId, version: 1, revision: 1, state: 'effective', serviceFen: 50, expenseFen: 0 });
-      f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', serviceFen: 50 });
+      f.seed(fees, activeVersionId, { tradeId, stageId, version: 1, revision: 1, state: 'effective', authorId,
+        approverId: reviewerId, serviceFen: 50, expenseFen: 0, items: [{ lineNo: 1, kind: '服务费', name: '旧工时', amountFen: 50 }] });
+      f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', serviceFen: 50, expenseFen: 0 });
       f.seed(proposalFacts, tradeId, { tradeId, termsId, actor: authorId, reviewer: reviewerId, tradeVersion: trade.version,
         complete: true, allowed: true, kind: 'ordinary', pendingChangeId: null, pendingFeeId: null, counterpartVersion: null, otherStagesFen: 0 });
       const request = prepare(tradeId, name + '-prepare');
@@ -191,7 +192,7 @@ async function verifyProofUpload(ctx) {
         f.setReadOverride(undefined);
       }
       const submit = () => send(second, secondRequest, actor);
-      for (const table of [decisionFacts, receipts, outbox]) await rollback(submit, table);
+      for (const table of [decisionFacts, receipts, outbox]) await rollback(submit, table, table === decisionFacts && first === 'fee');
       if (second === 'fee') {
         for (const table of [grants, proofScope]) await rollback(submit, table);
       }

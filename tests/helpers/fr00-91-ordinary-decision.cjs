@@ -3,123 +3,6 @@
 const assert = require('node:assert/strict');
 const { command, png, standaloneChecks, standaloneStage } = require('./fr00-89-standalone-proof.cjs');
 
-// The candidate owns identity, version checks, transaction boundaries, receipts and notices.
-// Only this fixture supplies the missing trusted decision facts and their atomic transitions.
-function decisionPorts(ctx) {
-  const { fee, add, read, trades, fees, decisionFacts, proposalFacts, collections, grants, revokeGrants,
-    fixtureHash, runtime, proofFiles, rules, now } = ctx;
-  const { proposal } = fee;
-  const proofPorts = {
-    proposal, readReceipt: (tx, id) => read(tx, collections.idempotency, id),
-    readContactVersion: runtime.publicRepair.readContactVersion,
-    sha256: value => require('node:crypto').createHash('sha256').update(value).digest('hex'),
-  };
-  const update = async (tx, table, id, patch) => (await tx.collection(table).doc(id).update(patch)).updated === 1;
-  const close = (tx, id) => update(tx, decisionFacts, id, { decideAllowed: false });
-
-  async function checkProof(tx, trade, row) {
-    const ids = row.items.flatMap(line => line.proofIds ?? []);
-    if (!ids.length) return (await proposal.linkedWithdrawal.readProofScope(tx, row._id)) === null ? [] : null;
-    const evidence = await rules.proofGrants(proposal.linkedWithdrawal, tx, trade, row._id, row.authorId, row.approverId);
-    if (!evidence || !rules.matchesUploadedProofs(row, evidence)) return null;
-    for (const { grant } of evidence.grants) {
-      const contact = await proofPorts.readContactVersion(tx, grant.subjectId);
-      if (contact?.contactVersion !== grant.contactVersion || contact.active !== true) return null;
-    }
-    for (const id of ids) {
-      const file = await proofFiles.readFile(tx, id);
-      if (file?.tradeId !== trade._id || file.round !== trade.round || file.feeVersionId !== row._id
-        || file.ownerId !== row.authorId || file.state !== '可用' || file.safetyState !== '通过'
-        || file.purpose !== '交易凭据' || file.visibility !== '按对象授权' || file.version !== 4
-        || file.storageRef !== 'private/' + id || !/^[a-f0-9]{64}$/.test(file.contentDigest)) return null;
-    }
-    return evidence.grants;
-  }
-
-  async function current(tx, tradeId, feeId) {
-    const facts = await fee.readDecisionFacts(tx, tradeId, feeId);
-    const trade = await read(tx, trades, tradeId);
-    const row = await fee.readFee(tx, feeId);
-    const source = await proposal.readFacts(tx, tradeId);
-    if (!facts || !row || !trade || !source || facts._id !== feeId || facts.feeId !== feeId
-      || facts.tradeId !== tradeId || facts.tradeVersion !== trade.version || facts.feeVersion !== row.version
-      || facts.termsId !== trade.termsId || facts.complete !== true || facts.decideAllowed !== true
-      || facts.stageId !== row.stageId || facts.detailDigest !== fixtureHash(row.items)
-      || trade.pendingFeeId !== feeId || trade.state !== 'active' || row.tradeId !== tradeId || row.state !== 'pending'
-      || source.tradeId !== tradeId || source.termsId !== trade.termsId || source.tradeVersion !== trade.version
-      || source.kind !== 'ordinary' || source.complete !== true || source.allowed !== true
-      || source.pendingFeeId !== feeId || source.actor !== row.authorId || source.reviewer !== row.approverId
-      || source.pendingChangeId !== (row.linkedChangeId ?? null)
-      || source.counterpartVersion !== (row.linkedChangeId ? null : row.version)
-      || facts.kind !== (row.linkedChangeId ? 'linked-content' : 'independent-ordinary')) return null;
-    const stage = await fee.readStage(tx, row.stageId);
-    const active = await fee.readFee(tx, facts.baseFeeVersionId);
-    const settlement = await fee.readSettlement(tx, tradeId);
-    if (stage?.tradeId !== tradeId || stage.activeVersionId !== facts.baseFeeVersionId
-      || active?.state !== 'effective' || active.tradeId !== tradeId || active.stageId !== stage._id
-      || active.version !== facts.baseVersion || settlement?.termsId !== trade.termsId
-      || settlement.tradeId !== tradeId || settlement.serviceFen !== active.serviceFen
-      || settlement.expenseFen !== active.expenseFen) return null;
-    const receipt = await proofPorts.readReceipt(tx, feeId.slice(0, -4));
-    if (receipt?.operation !== 'fee.propose' || receipt.standalone !== true || receipt.accountId !== row.authorId
-      || receipt.feeVersionId !== feeId || receipt.stageId !== row.stageId || receipt.objectId !== tradeId
-      || receipt.serviceFen !== row.serviceFen || receipt.expenseFen !== row.expenseFen
-      || receipt.tradeVersion !== trade.version - (row.linkedChangeId ? 1 : 0)) return null;
-    const nextGrants = await checkProof(tx, trade, row);
-    const oldGrants = await checkProof(tx, trade, active);
-    if (!nextGrants || !oldGrants || receipt.proofDigest !== (nextGrants.length ? facts.detailDigest : undefined)) return null;
-    if (nextGrants.length && !row.linkedChangeId && !await rules.standaloneProofs(proofPorts, tx, trade, row, now(), source)) return null;
-    return { trade, row, active, nextGrants, oldGrants };
-  }
-
-  return {
-    ...fee,
-    proposal: {
-      ...proposal,
-      async createFirst(tx, input) {
-        const { proposal: request, proposalId: feeId } = input;
-        const created = await proposal.createFirst(tx, input);
-        if (created !== 1 || request.operation !== 'fee.propose') return created;
-        const trade = await read(tx, trades, request.objectId);
-        const base = await fee.readFee(tx, request.baseFeeVersionId);
-        return Number(await add(tx, decisionFacts, { _id: feeId, feeId, tradeId: trade._id, tradeVersion: trade.version,
-          termsId: trade.termsId, stageId: request.stageId, baseFeeVersionId: base._id, baseVersion: base.version,
-          detailDigest: fixtureHash(request.items), feeVersion: 1, complete: true, decideAllowed: true, kind: 'independent-ordinary' }));
-      },
-      async withdrawFirst(tx, input) {
-        if (input.operation !== 'fee.withdraw') return proposal.withdrawFirst(tx, input);
-        if (!await current(tx, input.tradeId, input.proposalId) || await proposal.withdrawFirst(tx, input) !== 1) return 0;
-        return Number(await close(tx, input.proposalId));
-      },
-      async bind(tx, input) {
-        if (input.proposal.operation !== 'trade.proposeChange') return proposal.bind(tx, input);
-        if (!await current(tx, input.proposal.objectId, input.feeId)) return 0;
-        return proposal.bind(tx, input, (tx, table, { _id, ...facts }) => update(tx, table, _id, facts));
-      },
-    },
-    async applyDecision(tx, input) {
-      const { feeId, tradeId, at } = input;
-      const evidence = await current(tx, tradeId, feeId);
-      if (!evidence) return 0;
-      const { row, active, trade, nextGrants, oldGrants } = evidence;
-      const approved = input.decision === '同意';
-      if (await fee.applyDecision(tx, input, { ...row, termsId: trade.termsId }) !== 1) return 0;
-      if (approved && !await update(tx, fees, active._id, { state: 'superseded', version: active.version + 1 })) return 0;
-      const revoke = approved ? oldGrants : nextGrants;
-      if (!await revokeGrants(tx, revoke, at, approved ? '费用替换' : '费用拒绝')) return 0;
-      const next = await read(tx, trades, tradeId);
-      if (!await update(tx, proposalFacts, tradeId, { tradeVersion: next.version, termsId: next.termsId,
-        pendingFeeId: null, pendingChangeId: null, counterpartVersion: null }) || !await close(tx, feeId)) return 0;
-      if ((await fee.readDecisionFacts(tx, tradeId, feeId))?.decideAllowed !== false) return 0;
-      for (const { id, version } of revoke) {
-        const grant = await read(tx, grants, id);
-        if (grant?.state !== '撤销' || grant.version !== version + 1 || grant.revokedAt !== at) return 0;
-      }
-      return 1;
-    },
-  };
-}
-
 async function runCase(scene, actor, decision, oldProof, withProof, rival, first) {
   const { f, gateway, send, lookup, visitor, trades, fees, changes, stages, settlements, proposalFacts,
     decisionFacts, collections, grants, files, proofScope, outbox, termsCollection, latch, deliver } = scene;
@@ -130,7 +13,7 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
   const reject = async run => assert.equal((await unchanged(run)).status, 'rejected');
   const loseResponse = () => f.onCommit(() => { f.onCommit(undefined); return true; });
 
-  const name = ['91', actor.openId, decision === '同意' ? 'yes' : 'no', oldProof ? 'old' : 'none',
+  const name = ['92', actor.openId, decision === '同意' ? 'yes' : 'no', oldProof ? 'old' : 'none',
     withProof ? 'file' : 'text', rival, first].join('-');
   const { tradeId, termsId, trade, stageId, activeId, activeFile, reviewer, reviewerId, authorId, upload, propose } =
     await standaloneStage(scene, actor, name, oldProof ? 'uploaded' : null);
@@ -182,19 +65,56 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
     [proposalFacts, tradeId, { allowed: false }], [stages, stageId, { activeVersionId: feeId }],
     [fees, activeId, { version: 2 }], [fees, feeId, { items: [{ ...pending.items[0], name: '篡改' }] }],
     [receipts, feeId.slice(0, -4), { standalone: false }]];
+  if (first === 'decide' && rival === 'link') {
+    missing.push([decisionFacts, feeId, { baseVersion: 2 }], [decisionFacts, feeId, { stageId: 'other' }],
+      [decisionFacts, feeId, { proposalDigest: 'a'.repeat(64) }], [proposalFacts, tradeId, { otherStagesFen: 1 }],
+      [settlements, tradeId, { expenseFen: 49 }], [termsCollection, termsId, { content: '错配' }],
+      [fees, feeId, { name: '错配' }], [receipts, feeId.slice(0, -4), { tradeVersion: trade.version }]);
+    if (oldProof) missing.push([proofScope, activeId, { fileIds: [] }], [files, activeFile, { ownerId: reviewerId }],
+      [grants, activeId + '_proof_1', { contactVersion: 123 }]);
+  }
   if (withProof) missing.push([proofScope, feeId, { complete: false }], [proofScope, feeId, { grantIds: [] }],
     [grants, feeId + '_proof_0', { state: '撤销' }], [files, fileId, { feeVersionId: activeId }],
     [receipts, feeId.slice(0, -4), { proofDigest: undefined }]);
   for (const [table, id, patch] of missing) {
     f.setReadOverride((key, target, value) => key === table && target === id ? { ...value, ...patch } : value);
     try {
-      assert.notEqual((await unchanged(actions.decide)).status, 'succeeded');
+      assert.equal((await unchanged(actions.decide)).status, 'rejected');
+      if (first === 'decide' && rival === 'link') {
+        await reject(actions.withdraw);
+        await reject(actions.link);
+        if (withProof) assert.equal(await gateway.readRepairProof(tickets[0], actor), null);
+      }
     } finally {
       f.setReadOverride(undefined);
     }
   }
   for (const table of [decisionFacts, fees, trades, settlements, proposalFacts, receipts, outbox]) await fail(actions.decide, table);
   if (decision === '同意') await fail(actions.decide, stages);
+  if (first === 'decide' && rival === 'link') {
+    for (const [table, id, marker, patch] of [
+      [decisionFacts, feeId, row => row.decideAllowed === false, { decideAllowed: true }],
+      [proposalFacts, tradeId, row => row.pendingFeeId === null, { counterpartVersion: 1 }],
+      [fees, feeId, row => row.state !== 'pending', { expenseFen: 77 }],
+      [settlements, tradeId, row => row.expenseFen === 100, { expenseFen: 99 }],
+      [fees, activeId, row => row.state === 'superseded', { version: 1 }],
+    ]) {
+      if (decision === '拒绝' && (table === settlements || id === activeId)) continue;
+      f.setReadOverride((key, target, row) => key === table && target === id && marker(row) ? { ...row, ...patch } : row);
+      try {
+        assert.equal((await unchanged(actions.decide)).status, 'unknown');
+      } finally {
+        f.setReadOverride(undefined);
+      }
+    }
+    f.setReadOverride((key, id, row) => key === receipts && row?.operation === 'fee.decide' && row.objectId === feeId
+      ? { ...row, digest: 'a'.repeat(64) } : row);
+    try {
+      assert.equal((await unchanged(actions.decide)).status, 'unknown');
+    } finally {
+      f.setReadOverride(undefined);
+    }
+  }
   if (decision === '同意' ? oldProof : withProof) {
     await fail(actions.decide, grants);
     f.setReadOverride((table, id, row) => table === grants && row?.state === '撤销' ? { ...row, version: 1 } : row);
@@ -229,7 +149,8 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
   if (first === 'link') {
     const changeId = winner.value.changeId;
     assert.deepEqual(f.read(decisionFacts, feeId), { ...facts, kind: 'linked-content', feeVersion: 2,
-      tradeVersion: trade.version + 2, linkedChangeId: changeId, linkedChangeVersion: 1 });
+      tradeVersion: trade.version + 2, linkedChangeId: changeId, linkedChangeVersion: 1,
+      bindingDigest: f.read(receipts, changeId.slice(0, -7)).digest, contentDigest: scene.fixtureHash('合成履约文本') });
     assert.deepEqual(f.all(grants).filter(g => g.tradeId === tradeId), grantsBefore);
     await reject(actions.decide);
     await reject(() => send('fee', { ...decide, expectedVersion: 2 }, reviewer));
@@ -237,6 +158,7 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
     await reject(() => send('fee', { ...linked, payload: { decision, linkedChangeVersion: 2 } }, reviewer));
     const apply = () => send('fee', linked, reviewer);
     await fail(apply, decisionFacts);
+    await rollback(async () => assert.equal((await apply()).status, 'unknown'), changes, true);
     if (decision === '同意') await rollback(async () => assert.equal((await apply()).status, 'unknown'), termsCollection, false);
     loseResponse();
     assert.equal((await apply()).status, 'unknown');
@@ -303,14 +225,7 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
   }
 }
 
-async function verifyOrdinaryDecisions(ctx, actor) {
-  const { bind, proofFiles } = ctx;
-  const gateway = bind({ fee: decisionPorts(ctx), proofFiles });
-  const send = (module, request, caller) => gateway.cloud({ module, request }, caller);
-  const lookup = (module, objectId, operation, originalOperationKey, caller) => send('operation',
-    { protocolVersion: 1, requestId: 'lookup91', objectId, operation: 'getResult',
-      payload: { module, originalOperation: operation, originalOperationKey } }, caller);
-  const scene = { ...ctx, send, lookup, gateway };
+async function verifyOrdinaryDecisions(scene, actor) {
   for (const decision of ['同意', '拒绝']) {
     for (const [oldProof, withProof] of [[true, true], [false, false], [true, false], [false, true]]) {
       for (const rival of ['withdraw', 'link']) {
@@ -322,4 +237,68 @@ async function verifyOrdinaryDecisions(ctx, actor) {
   }
 }
 
-module.exports = { verifyOrdinaryDecisions };
+async function verifyRevisionChain(scene, actor, result) {
+  const { f, send, fees, trades, proposalFacts, decisionFacts, settlements, gateway, collections, changes } = scene;
+  const { unchanged, recover, issue } = standaloneChecks(scene);
+  const name = '92-chain-' + actor.openId + '-' + result;
+  const { tradeId, termsId, activeId, trade, reviewer, upload, propose } = await standaloneStage(scene, actor, name);
+  f.seed(proposalFacts, tradeId, { ...f.read(proposalFacts, tradeId), otherStagesFen: 550 });
+  const initial = { ...f.read(settlements, tradeId), serviceFen: 300, expenseFen: 300,
+    firstEffectiveAt: trade.confirmedAt, supplementUntil: trade.confirmedAt + 72 * 3600000 };
+  f.seed(settlements, tradeId, initial);
+  const first = command(tradeId, 'proposeChange', name + '-content',
+    { baseTermsId: termsId, proposal: { content: '合成履约文本' } }, trade.version);
+  const changeId = (await send('trade', first, actor)).value.changeId;
+  const file = await upload('-proof');
+  const second = propose(file, '-fee');
+  second.payload.linkedChangeId = changeId;
+  const feeId = (await send('fee', second, actor)).value.feeVersionId;
+  const facts = f.read(decisionFacts, feeId);
+  assert.equal(facts.kind, 'linked-content');
+  assert.equal(facts.linkedChangeVersion, 2);
+  assert.equal(facts.baseFeeVersionId, activeId);
+  const decide = command(feeId, 'decide', name + '-decide', { decision: result, linkedChangeVersion: 2 }, 1);
+  const ticket = await issue(file, feeId, actor);
+  assert.deepEqual(await gateway.readRepairProof(ticket, actor), png);
+  for (const [table, id, patch] of [[changes, changeId, { proposal: { content: '篡改' } }],
+    [collections.idempotency, changeId.slice(0, -7), { standalone: false }],
+    [collections.idempotency, feeId.slice(0, -4), { feeVersion: 2 }]]) {
+    f.setReadOverride((key, target, row) => key === table && target === id ? { ...row, ...patch } : row);
+    try {
+      assert.equal((await unchanged(() => send('fee', decide, reviewer))).status, 'rejected');
+    } finally {
+      f.setReadOverride(undefined);
+    }
+  }
+  const outcome = await send('fee', decide, reviewer);
+  assert.equal(outcome.status, 'succeeded');
+  assert.equal(f.read(decisionFacts, feeId).decideAllowed, false);
+  assert.equal(f.read(trades, tradeId).termsId, result === '同意' ? 'linked-' + feeId : termsId);
+  assert.equal(f.read(fees, activeId).state, result === '同意' ? 'superseded' : 'effective');
+  assert.equal(f.read(settlements, tradeId).serviceFen, 300);
+  assert.equal(f.read(settlements, tradeId).expenseFen, result === '同意' ? 350 : 300);
+  assert.equal(await gateway.readRepairProof(ticket, actor), null);
+  await recover('fee', decide, reviewer);
+  if (result === '拒绝') return;
+  const newTicket = await issue(file, feeId, actor);
+  const next = propose(undefined, '-next');
+  next.payload.baseFeeVersionId = feeId;
+  next.payload.items = [{ kind: '服务费', name: '检修', amountYuan: '99994.50' }];
+  assert.equal((await unchanged(() => send('fee', next, actor))).status, 'rejected');
+  next.payload.items[0].amountYuan = '99994.49';
+  const nextId = (await send('fee', next, actor)).value.feeVersionId;
+  assert.equal(f.read(decisionFacts, nextId).baseVersion, 2);
+  const approve = command(nextId, 'decide', name + '-approve', { decision: '同意' }, 1);
+  const response = await send('fee', approve, reviewer);
+  assert.equal(response.status, 'succeeded');
+  assert.equal(response.value.settlement.serviceFen, 9999749);
+  assert.equal(response.value.settlement.expenseFen, 250);
+  assert.equal(response.value.settlement.firstEffectiveAt, initial.firstEffectiveAt);
+  assert.equal(response.value.settlement.supplementUntil, initial.supplementUntil);
+  assert.equal(f.read(fees, feeId).state, 'superseded');
+  assert.equal(await gateway.readRepairProof(newTicket, actor), null);
+  await recover('fee', decide, reviewer);
+  await recover('fee', second, actor);
+}
+
+module.exports = { verifyOrdinaryDecisions, verifyRevisionChain };

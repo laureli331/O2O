@@ -3865,8 +3865,13 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
     const historyIds = [row._id, ...(stage.historyIds ?? [])];
     return (await tx.collection(stages).doc(row.stageId).update({ historyIds })).updated === 1;
   };
+  const update = (table) => async (tx, id, patch) => (await tx.collection(table).doc(id).update(patch)).updated;
   const fee = {
     proposal: {
+      ...(enableUpload ? { ordinary: {
+        createFacts: async (tx, row) => Number(await add(tx, decisionFacts, row)),
+        updateFacts: update(decisionFacts), updateScope: update(proposalFacts), updateFee: update(fees), updateGrant: update(grants),
+      } } : {}),
       readFacts: (tx, id) => readCloudBaseTransactionDocument(tx, proposalFacts, id),
       async createFirst(tx, { proposal, actor, reviewer, at, proposalId }) {
         const tradeId = proposal.objectId;
@@ -3910,7 +3915,7 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
           return Number(await revokeGrants(tx, revoke, at));
         },
       } } : {}),
-      async bind(tx, binding, writeFacts = add) {
+      async bind(tx, binding) {
         const { proposal, actor, reviewer, at, baseTermsId, previousVersion, changeId, feeId, stageId } = binding;
         const tradeId = proposal.objectId;
         const contentFirst = proposal.operation === 'fee.propose';
@@ -3929,7 +3934,8 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
         if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: feeId, version: proposal.expectedVersion + 1 })).updated !== 1) return 0;
         if (proofScope && (await tx.collection(proposalFacts).doc(tradeId).update({ tradeVersion: proposal.expectedVersion + 1,
           pendingChangeId: changeId, pendingFeeId: feeId, counterpartVersion: null })).updated !== 1) return 0;
-        return await writeFacts(tx, decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
+        if (enableUpload) return 1;
+        return await add(tx, decisionFacts, { _id: feeId, tradeId, tradeVersion: proposal.expectedVersion + 1, termsId: baseTermsId,
           complete: true, decideAllowed: true, kind: 'linked-content', feeId, feeVersion, linkedChangeId: changeId,
           linkedChangeVersion: changeVersion }) ? 1 : 0;
       },
@@ -3946,12 +3952,12 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
     },
     encodeCursor: () => 'unused',
     decodeCursor: () => null,
-    async applyDecision(tx, input, ordinaryFee) {
-      const { linkedContent: link, tradeId, stageId, feeId, feeVersion, tradeVersion } = input;
-      assert.ok(link || ordinaryFee);
+    async applyDecision(tx, input) {
+      const { linkedContent: link, tradeId, stageId, feeId, feeVersion, tradeVersion, amounts } = input;
+      assert.ok(link || amounts);
       const approve = input.decision === '同意';
       const terms = link && await readCloudBaseTransactionDocument(tx, termsCollection, link.baseTermsId);
-      const termsId = link ? 'linked-' + feeId : ordinaryFee.termsId;
+      const termsId = link ? 'linked-' + feeId : (await readCloudBaseTransactionDocument(tx, trades, tradeId)).termsId;
       if (approve && link) {
         const add = await tx.collection(termsCollection).add({ ...terms, _id: termsId, revision: link.termsRevision, version: 1,
           initialTermsId: link.initialTermsId, changeId: link.changeId, content: link.content, effectiveAt: input.at });
@@ -3963,9 +3969,9 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
       if ((await tx.collection(trades).doc(tradeId).update({ pendingFeeId: null, version: tradeVersion + 1,
         ...(approve && link ? { termsId, initialTermsId: link.initialTermsId } : {}) })).updated !== 1) return 0;
       if (approve && (await tx.collection(stages).doc(stageId).update({ activeVersionId: feeId })).updated !== 1) return 0;
-      return (await tx.collection(settlements).doc(tradeId).update(approve
-        ? { termsId, state: '待定', ...(ordinaryFee ? { serviceFen: ordinaryFee.serviceFen, expenseFen: ordinaryFee.expenseFen }
-          : { serviceFen: 100 }) } : { state: '待定' })).updated;
+      const patch = amounts ? (approve ? { termsId, ...amounts } : {})
+        : (approve ? { termsId, state: '待定', serviceFen: 100 } : { state: '待定' });
+      return (await tx.collection(settlements).doc(tradeId).update(patch)).updated;
     },
   };
   const files = 'synthetic_fr87_files';
@@ -4561,13 +4567,23 @@ test('FR00-86 candidate gateway withdraws both linked proposals, revokes scoped 
   await verifyLinkedWithdrawal({ ...linkedProposalFixture(t, proofScope), invocation, owner, tables, grants, outbox, notices, fixtureHash, latch });
 });
 
-for (const author of ['publisher', 'provider']) test('FR00-91 synthetic decision ports switch proof access for ' + author, async t => {
+for (const author of ['publisher', 'provider']) test('FR00-92 candidate gateway switches proof access for ' + author, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyOrdinaryDecisions } = require('./helpers/fr00-91-ordinary-decision.cjs');
   const fixture = linkedProposalFixture(t, proofScope, true);
   await verifyOrdinaryDecisions({ ...fixture, invocation, owner, tables, grants, outbox,
-    environmentId, proofScope, latch, fixtureHash, read: readCloudBaseTransactionDocument, rules: loaded.exports },
+    environmentId, proofScope, latch, fixtureHash },
   author === 'publisher' ? invocation : fixture.applicant);
+});
+
+test('FR00-92 content-first binding and the next revision use current terms and preserve other stages', async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyRevisionChain } = require('./helpers/fr00-91-ordinary-decision.cjs');
+  const scene = { ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch };
+  for (const author of [invocation, scene.applicant]) {
+    for (const decision of ['同意', '拒绝']) await verifyRevisionChain(scene, author, decision);
+  }
 });
 
 test('FR00-90 candidate gateway authorizes standalone proofs, withdraws and reuses grants on binding', async t => {

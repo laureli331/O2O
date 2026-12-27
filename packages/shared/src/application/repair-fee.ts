@@ -5,6 +5,7 @@ import { isCnyFen } from '../contracts/money';
 import type { CommandResult } from '../contracts/result';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
+import { finishOrdinaryDecision, ordinaryScope, type LinkedProposalPorts } from './repair-linked-proposal';
 
 type Row = Record<string, unknown>;
 type Decide = Extract<NonNullable<ReturnType<typeof parseRepairFeeRequest>>, { operation: 'decide' }>;
@@ -31,10 +32,13 @@ export interface RepairFeePorts<T> {
   /** Applies the exact decision in this transaction, including the linked change and appended terms when present. */
   readonly applyDecision: (tx: T, input: { tradeId: string; tradeVersion: number; stageId: string; feeId: string;
     feeVersion: number; actor: string; decision: Decide['decision']; reason?: string; at: number; requestId: string;
-    linkedContent?: LinkedContentDecision }) => Promise<unknown>;
+    linkedContent?: LinkedContentDecision; amounts?: { serviceFen: number; expenseFen: number } }) => Promise<unknown>;
   readonly readSettlement: (tx: T, tradeId: string) => Promise<unknown>;
 }
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
+  readonly proposal?: LinkedProposalPorts<T>;
+  readonly readContactVersion?: (tx: T, id: string) => Promise<unknown>;
+  readonly readFile?: (tx: T, id: string) => Promise<unknown>;
   readonly mayReadProof?: (tx: T, accountId: string, tradeId: string, feeId: string, proofId: string, version: number, revision: number) => Promise<boolean>;
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
   readonly resolveAccount: (tx: T) => Promise<string | null>;
@@ -209,11 +213,18 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     const independent = facts.kind === 'independent-ordinary' && command.linkedChangeVersion === undefined
       && fee.linkedChangeId == null && facts.linkedChangeId == null;
     if (!independent && !linked) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+    const managed = p.proposal?.ordinary || facts.baseFeeVersionId !== undefined;
+    const ports = p.proposal?.ordinary && p.readContactVersion && p.readChange
+      ? { ...p, proposal: p.proposal, readContactVersion: p.readContactVersion, readChange: p.readChange } : null;
+    const ordinary = ports ? await ordinaryScope(ports, tx, trade, fee, now) : null;
+    if (managed && !ordinary) {
+      return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+    }
     await claimAccountWriteControl(tx, account, p);
     await claimAccountWriteControl(tx, current.other, p);
     if (await p.applyDecision(tx, { tradeId, tradeVersion, stageId: fee.stageId, feeId: objectId, feeVersion: command.expectedVersion,
       actor: account, decision: command.decision, reason: command.reason, at: now, requestId,
-      ...(linked ? { linkedContent: linked.link } : {}) }) !== 1) {
+      ...(linked ? { linkedContent: linked.link } : {}), ...(ordinary ? { amounts: ordinary.amounts } : {}) }) !== 1) {
       throw new Error('FEE_DECISION_UNCONFIRMED');
     }
     const after = await p.readFee(tx, objectId);
@@ -239,9 +250,21 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     if (!id(trade.objectId) || !positive(trade.round) || updated.trade.objectId !== trade.objectId || updated.trade.round !== trade.round) {
       throw new Error('FEE_NOTICE_SOURCE_UNCONFIRMED');
     }
+    if (ports && ordinary) {
+      if (JSON.stringify(after.items) !== JSON.stringify(fee.items) || after.serviceFen !== fee.serviceFen
+        || after.expenseFen !== fee.expenseFen || after.name !== fee.name || after.revision !== fee.revision
+        || after.willingToAdvance !== fee.willingToAdvance || after.advanceLimitFen !== fee.advanceLimitFen) {
+        throw new Error('FEE_DECISION_UNCONFIRMED');
+      }
+      await finishOrdinaryDecision(ports, tx, ordinary, updated.trade, approved, now);
+    }
     const value = { state: approved ? '已生效' as const : '拒绝' as const, version, settlement };
-    await p.createReceipt(tx, claim.documentId, { _id: claim.documentId, accountId: account, objectId,
-      tradeId, stageId: fee.stageId, operation: 'fee.decide', requestId, digest, decidedAt: now, value });
+    const receipt = { _id: claim.documentId, accountId: account, objectId,
+      tradeId, stageId: fee.stageId, operation: 'fee.decide', requestId, digest, decidedAt: now, value };
+    await p.createReceipt(tx, claim.documentId, receipt);
+    if (ordinary && JSON.stringify(await p.readReceipt(tx, claim.documentId)) !== JSON.stringify(receipt)) {
+      throw new Error('FEE_DECISION_UNCONFIRMED');
+    }
     for (const recipientId of [account, current.other]) {
       await p.notify(tx, { tradeId, objectId: trade.objectId, round: trade.round, receiptId: claim.documentId, feeId: objectId,
         recipientId, state: value.state, version, at: now, requestId });
