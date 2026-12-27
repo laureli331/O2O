@@ -22,6 +22,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './apps/cloud-functions/src/entrypoints/verified-invocation-identity.ts';
     export * from './packages/shared/src/application/request-write-service.ts';
     export { standaloneProofs, proofGrants, matchesUploadedProofs } from './packages/shared/src/application/repair-linked-proposal.ts';
+    export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
     export * from './apps/cloud-functions/src/adapters/cloudbase-add-result.ts';
@@ -4602,6 +4603,13 @@ for (const mode of ['eligibility', 'deadlines', 'races', 'atomicity']) test('FR0
   const { verifyCandidateSupplement } = require('./helpers/fr00-95-supplement.cjs');
   await verifyCandidateSupplement({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
     environmentId, proofScope, latch }, mode);
+});
+
+for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit boundary']) test('FR00-96 synthetic batch supplement: ' + mode, { timeout: 10000 }, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { verifyBatchScan } = require('./helpers/fr00-96-batch-scan.cjs');
+  await verifyBatchScan({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
+    environmentId, proofScope, latch, demands, shared: loaded.exports, readDocument: readCloudBaseTransactionDocument }, mode);
 });
 
 for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {

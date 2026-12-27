@@ -9,9 +9,9 @@ const until = start + 72 * hour;
 const submittedAt = start + 71 * hour;
 const expiresAt = start + 95 * hour;
 
-async function verifyCandidateSupplement(ctx, mode) {
-  const { f, bind, proofFiles, invocation, applicant, visitor, owner, environmentId, now, trades, settlements, proposalFacts,
-    stages, fees, decisionFacts, grants, tables, collections, outbox, proofScope, files, jobs, latch } = ctx;
+function candidateSupplementFixture(ctx) {
+  const { f, bind, proofFiles, invocation, applicant, owner, environmentId, trades, settlements, proposalFacts,
+    stages, fees, decisionFacts, grants, tables, collections, outbox, proofScope, files, jobs } = ctx;
   const mapping = { admissions: 'synthetic_fr95_admissions', commissions: 'synthetic_fr95_commissions',
     objections: 'synthetic_fr95_objections', objectionNotes: 'synthetic_fr95_objection_notes' };
   const supplement = { ...mapping, updateSettlement: async (tx, id, row) => (await tx.collection(settlements).doc(id).update(row)).updated };
@@ -32,9 +32,6 @@ async function verifyCandidateSupplement(ctx, mode) {
     assert.deepEqual(snapshot(), before);
     return { result, writes: f.calls.slice(offset).filter(call => /insertDocument|modifyDocument/.test(call.action)) };
   };
-  const reject = async work => assert.equal((await unchanged(work)).result.status, 'rejected');
-  const processed = tradeId => f.all(mapping.admissions).filter(record => record.tradeId === tradeId);
-
   async function open(name) {
     f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
     const { tradeId, termsId, dueAt } = await ctx.journey('fr95-' + name);
@@ -78,20 +75,21 @@ async function verifyCandidateSupplement(ctx, mode) {
 
   async function first(name, options = {}) {
     const data = await open(name);
+    const effectiveAt = options.effectiveAt ?? start;
     const oldFile = options.proofs ? await data.upload('-old-proof') : undefined;
     const newFile = options.proofs ? await data.upload('-new-proof') : undefined;
     await data.end();
     assert.equal(data.readTrade().firstFeeAtEnd, 'unknown');
-    f.setClock(start - 100);
+    f.setClock(effectiveAt - 100);
     const request = data.propose('first', options.amount ?? '10.10', undefined, oldFile);
     const base = await data.submit(request);
     assert.equal(base.expiresAt, undefined);
     assert.equal(data.balance().serviceFen, undefined);
-    f.setClock(start);
+    f.setClock(effectiveAt);
     const accepted = await send('fee', data.decide('approve', base.feeVersionId), applicant);
     assert.equal(accepted.status, 'succeeded', JSON.stringify(accepted));
-    assert.equal(data.balance().firstEffectiveAt, start);
-    assert.equal(data.balance().supplementUntil, until);
+    assert.equal(data.balance().firstEffectiveAt, effectiveAt);
+    assert.equal(data.balance().supplementUntil, effectiveAt + 72 * hour);
     return { ...data, base, newFile, request };
   }
   const revised = async (name, options = {}) => {
@@ -112,6 +110,15 @@ async function verifyCandidateSupplement(ctx, mode) {
     assert.deepEqual(replay.writes, []);
     return replay.result.value;
   }
+  return { mapping, gateway, send, lookup, scan, unchanged, bindSupplement, job, open, first, revised, recovery };
+}
+
+async function verifyCandidateSupplement(ctx, mode) {
+  const { f, invocation, applicant, visitor, fees, trades, settlements, proposalFacts,
+    decisionFacts, grants, collections, outbox, proofScope, latch } = ctx;
+  const { mapping, gateway, send, lookup, scan, unchanged, bindSupplement, job, open, first, revised, recovery } = candidateSupplementFixture(ctx);
+  const reject = async work => assert.equal((await unchanged(work)).result.status, 'rejected');
+  const processed = tradeId => f.all(mapping.admissions).filter(record => record.tradeId === tradeId);
   if (mode === 'eligibility') {
     const existing = await open('existing');
     f.seed(settlements, existing.tradeId, { ...existing.balance(), serviceFen: 0, expenseFen: 0 });
@@ -387,4 +394,4 @@ async function verifyCandidateSupplement(ctx, mode) {
   }
 }
 
-module.exports = { verifyCandidateSupplement };
+module.exports = { candidateSupplementFixture, verifyCandidateSupplement, start, hour, until, expiresAt };

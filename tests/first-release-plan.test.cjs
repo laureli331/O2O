@@ -3,6 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-96 records the batch experiment, unresolved ordering and release gates', () => {
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-96[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /FR00-96\]\(fr00-96-repair-supplement-batch\.md\).*同截止分页.*页中断恢复.*首次受理尚未提交.*待确认.*正式批量入口.*FR01 未放行.*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-96-repair-supplement-batch.md'), 'utf8');
+  assert.match(detail, /固定可信发现时间.*每笔仍按可信当前处理时间/);
+  assert.match(detail, /无法证明已覆盖该截止之前的受理，先延后/);
+});
+
 test('FR00-95 records the integrated deadline rules and keeps the release gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-95[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
