@@ -17,7 +17,7 @@
 | `AddTime` | `2026-12-16 18:47:28`，时区未提供 |
 | `ModTime` | `2026-12-27 18:11:19`，时区未提供 |
 
-本次请求的地域和命名空间与隔离目标匹配。回包显示该范围内恰好一条同名定时器，绑定 `$LATEST`，取证时处于启用且可用状态，cron 为每五分钟一次。复用已有查询及其 `RequestId`。待核实腾讯云账号和操作身份、`scf:UpdateTriggerStatus` 的有效 CAM 权限和 CloudBase 对托管触发器原位更新的支持。若审批需要独立的 CloudBase 到 SCF 归属凭证，再按下节补证。
+本次请求的地域和命名空间与隔离目标匹配。用户确认当前登录身份为腾讯云主账号。结合该账号的成功回包，确认当前账号能在精确命名空间读取目标定时器。回包显示该范围内恰好一条同名定时器，绑定 `$LATEST`，取证时处于启用且可用状态，cron 为每五分钟一次。复用已有查询及其 `RequestId`。若审批需要独立的 CloudBase 到 SCF 归属凭证，再按下节补证。
 
 ## 独立核对隔离环境和 SCF 归属
 
@@ -40,20 +40,23 @@
 
 空集仅说明本次查询范围无结果。若回读为空、找不到函数、出现鉴权错误或返回多项匹配，保留 `Response.Error.Code`、脱敏 `Response.Error.Message` 和 `Response.RequestId`（以实际回包为准）。若没有回包，记录页面实际提示和无 `RequestId`，到此停止。 [TriggerInfo 字段](https://cloud.tencent.com/document/api/583/17244)
 
-## 只读查看现有 CAM 权限
+## 主账号权限与 CloudBase 托管支持
 
-1. 子用户或协作者进入 [CAM 控制台](https://console.cloud.tencent.com/cam) → 用户 → 用户列表 → 目标身份 → 权限，查看直接关联和随组关联。当前为角色会话时，打开 [CAM 角色](https://console.cloud.tencent.com/cam/role) → 目标角色 → 权限 → 权限策略，核对所登录的角色和现有策略。若本人只有查询权限、无法读取策略，可由已有 CAM 查看权限的人提供针对同一身份的脱敏节选。 [腾讯云子用户权限说明](https://www.tencentcloud.com/zh/document/product/598/32650) · [角色权限界面](https://cloud.tencent.com/document/product/598/19389)
-2. 打开相关现有策略详情，按 `Effect`、`Action`、`Resource`、`Condition` 核对匹配规则、通配符、显式拒绝、权限边界及角色会话限制。`scf:ListTriggers` 是函数资源级权限。`scf:UpdateTriggerStatus` 是操作级写权限，资源项为 `*`，可受 IP 条件限制。列表成功只证实当次读取，更新的 CAM 有效权限与 CloudBase 托管资源支持仍须分别证明。页面不可见或策略不全时将权限记为待证。不要试发写接口，也不要创建账号、开通服务、关联或修改策略。 [SCF CAM 授权表](https://cloud.tencent.com/document/product/598/70005) · [CAM 策略说明](https://cloud.tencent.com/document/product/598/38503)
+腾讯云 CAM 文档说明主账号默认拥有全部策略。子用户直接或随组关联策略的截图不适用于本次主账号身份。`scf:ListTriggers` 是函数资源级权限。`scf:UpdateTriggerStatus` 是操作级写权限，资源项为 `*`，可受 IP 条件限制。对这条 CloudBase 托管定时器能否通过 SCF 原位启停，仍待平台确认，尚未执行写验证。 [CAM 用户类型](https://cloud.tencent.com/document/product/598/13665) · [SCF CAM 授权表](https://cloud.tencent.com/document/product/598/70005)
+
+[FR00-101 控制台记录](fr00-101-receipt-timer-recovery.md) 中，国内 SCF 上海控制台曾提示账号未授权 SCF 访问 COS、CMQ、CLS、APIGW 等服务。该服务授权提示与此次成功列表回包及目标定时器原位更新的关系待腾讯云解释。本轮维持只读，保留现有授权。
+
+若今后拟执行者改为子用户、协作者或角色，由已有 CAM 查看权限的人核对该身份的现有策略和会话限制。用户列表 → 目标身份 → 权限，查看直接关联和随组关联。角色走 [CAM 角色](https://console.cloud.tencent.com/cam/role) → 目标角色 → 权限 → 权限策略。查看策略的 `Effect`、`Action`、`Resource`、`Condition`、显式拒绝及权限边界。 [CAM 控制台](https://console.cloud.tencent.com/cam) · [腾讯云子用户权限说明](https://www.tencentcloud.com/zh/document/product/598/32650) · [角色权限界面](https://cloud.tencent.com/document/product/598/19389)
 
 ## 补齐脱敏证据
 
-本次只需补已有回包未覆盖的身份和权限证据。若需要审阅该次调用记录，可按已有 `RequestId` 查看 API Explorer 调用历史。 [API Explorer 调用历史](https://cloud.tencent.com/document/product/1278/46697)
+本次主要补 CloudBase 托管支持及历史服务授权提示的解释。若需要审阅该次调用记录，可按已有 `RequestId` 查看 API Explorer 调用历史。 [API Explorer 调用历史](https://cloud.tencent.com/document/product/1278/46697)
 
 | 项目 | 摘录 |
 | --- | --- |
-| 身份 | 主账号脱敏标识、发出该请求的登录身份类型及脱敏标识。若拟执行操作的身份不同，另行记录 |
+| 身份 | 用户已确认主账号。若拟执行操作的身份不同，另行记录脱敏标识和身份类型 |
 | 独立归属 | 若审批要求独立凭证，补 CloudBase 或腾讯云支持对 EnvID 和 SCF 资源映射的确认 |
-| CAM | 核对的是哪个脱敏身份、直接/随组/角色策略的名称或脱敏标识、策略类型、相关动作及资源范围、允许或拒绝、适用条件和边界、看不到的项目 |
+| CAM | 若拟执行者改为子用户、协作者或角色，补其已有策略、动作、资源范围、允许或拒绝、适用条件和边界 |
 | 托管资源 | CloudBase 对通过 SCF 原位启停该托管触发器的官方说明或支持答复 |
 
 保留 `Enable` 的原始整数、`AvailableStatus` 的原值及版本或别名 `Qualifier`，并区分字段缺失、`null` 和空串。原始 `TriggerDesc` 与自定义参数留在受控位置，对话只贴相关脱敏字段。若配置含敏感值，保留 cron 表达式及非敏感键，其余标为已遮盖。勿贴 `SecretId`、`SecretKey`、`Token`、`Authorization`、Cookie、密码、登录二维码、验证码、会话链接、完整账号标识或其他环境数据。
@@ -62,4 +65,4 @@
 
 ## 本地验证
 
-Node 20.19.3 运行引用首发计划或调度交接的测试及 SP09 测试，共 164 项通过。回归覆盖已确认参数、原始回包、待补证据及交接入口。
+Node 20.19.3 运行引用首发计划或调度交接的测试及 SP09 测试，共 164 项通过。回归覆盖已确认身份和参数、原始回包、托管支持待证状态及交接入口。

@@ -27,12 +27,13 @@ test('FR00-103 carries success and failure evidence while keeping CAM and creden
   assert.match(handoff, /用户列表 → 目标身份 → 权限，查看直接关联和随组关联/);
   assert.match(handoff, /CAM 角色[^\n]+目标角色 → 权限 → 权限策略/);
   assert.match(handoff, /`Effect`、`Action`、`Resource`、`Condition`/);
-  assert.match(handoff, /列表成功只证实当次读取，更新的 CAM 有效权限与 CloudBase 托管资源支持仍须分别证明/);
-  assert.match(handoff, /不要试发写接口，也不要创建账号、开通服务、关联或修改策略/);
+  assert.match(handoff, /主账号默认拥有全部策略。子用户直接或随组关联策略的截图不适用于本次主账号身份/);
+  assert.match(handoff, /对这条 CloudBase 托管定时器能否通过 SCF 原位启停，仍待平台确认，尚未执行写验证/);
+  assert.match(handoff, /该服务授权提示与此次成功列表回包及目标定时器原位更新的关系待腾讯云解释。本轮维持只读，保留现有授权/);
   assert.match(handoff, /勿贴 `SecretId`、`SecretKey`、`Token`、`Authorization`、Cookie/);
 });
 
-test('FR00-103 records the user-provided response while keeping ownership and update permission pending', () => {
+test('FR00-103 records the user-provided response and confirmed primary account identity', () => {
   assert.match(handoff, /`RequestId` \| `df999953-5354-4f65-88fe-63ca68c32ffe`/);
   assert.match(handoff, /`Region`、`Namespace` \| 用户确认本次请求使用 `ap-shanghai`、`o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
   assert.match(handoff, /`TotalCount` \| `1`/);
@@ -44,7 +45,7 @@ test('FR00-103 records the user-provided response while keeping ownership and up
   assert.match(handoff, /`AddTime` \| `2026-12-16 18:47:28`，时区未提供/);
   assert.match(handoff, /`ModTime` \| `2026-12-27 18:11:19`，时区未提供/);
   assert.match(handoff, /复用已有查询及其 `RequestId`/);
-  assert.match(handoff, /待核实腾讯云账号和操作身份、`scf:UpdateTriggerStatus` 的有效 CAM 权限和 CloudBase 对托管触发器原位更新的支持/);
+  assert.match(handoff, /用户确认当前登录身份为腾讯云主账号。结合该账号的成功回包，确认当前账号能在精确命名空间读取目标定时器/);
 });
 
 test('FR00-103 is linked from release planning and dispatch with existing approval gates', () => {
@@ -54,7 +55,8 @@ test('FR00-103 is linked from release planning and dispatch with existing approv
     assert.match(entry, /\[FR00-103\]\(fr00-103-receipt-timer-readonly-handoff\.md\)/);
     assert.match(entry, /df999953-5354-4f65-88fe-63ca68c32ffe/);
     assert.match(entry, /上海 `ap-shanghai`、隔离命名空间 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`/);
-    assert.match(entry, /账号身份、原位更新 CAM 权限及 CloudBase 托管资源支持待证/);
+    assert.match(entry, /用户确认当前为腾讯云主账号/);
+    assert.match(entry, /CloudBase 托管资源的原位启停支持及历史 SCF 服务授权提示待平台核实/);
     assert.match(entry, /暂停、恢复及删除重建待批，现金批准额 ¥0/);
     assert.match(content, /FR01 未放行/);
     assert.match(content, /OPPO B (?:来源探针)?挂起/);
