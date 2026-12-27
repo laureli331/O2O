@@ -4616,7 +4616,11 @@ for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit bound
     environmentId, proofScope, latch, demands, shared: loaded.exports, readDocument: readCloudBaseTransactionDocument }, mode);
 });
 
-for (const mode of ['pagination', 'resume', 'coverage', 'budget', 'takeover', 'park failure', 'admission recovery']) test('FR00-97 candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
+const batchCases = [
+  ['FR00-97', ['pagination', 'resume', 'coverage', 'budget', 'takeover', 'park failure', 'admission recovery']],
+  ['FR00-98', ['pagination counts', 'lookup counts']],
+];
+for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyCandidateBatch } = require('./helpers/fr00-97-batch-scan.cjs');
   await verifyCandidateBatch({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,

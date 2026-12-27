@@ -3,6 +3,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-98 separates proposed request ceilings, estimated billing and approved spending', () => {
+  const { phases, limits, calculate } = require('../tools/fr00-98-repair-pg-budget.cjs');
+  const detail = fs.readFileSync(path.join(root, 'docs/fr00-98-repair-pg-acceptance.md'), 'utf8');
+  const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
+  const section = plan.match(/(#### FR00-98[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];
+  assert.match(section, /FR00-98\]\(fr00-98-repair-pg-acceptance\.md\).*真实 PG 并发、持久化分页和原键查回待验.*隔离验收须另审.*FR01 未放行.*OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
+  const rows = [...detail.matchAll(/^\| ([^|]+) \| (\d+) \| (\d+) \| /gm)]
+    .map(([, name, mutation, read]) => ({ name, mutation: Number(mutation), read: Number(read) }));
+  const totals = calculate();
+  assert.deepEqual(rows, [...phases, { name: '合计', mutation: totals.mutation, read: totals.read }]);
+  assert.deepEqual([totals.entries, totals.sdk, totals.api, totals.buckets], [48, 4352, 4400, 7]);
+  assert.deepEqual([limits.mutationSdk, limits.readSdk], [128, 16]);
+  assert.deepEqual([totals.points.postgres, totals.estimate, limits.reservePoints, limits.approvedCashYuan], [99.75, 165, 200, 0]);
+  assert.match(detail, /完全空闲段 CPU 为 0.*171 点\/小时.*4104 点\/天/);
+  assert.match(detail, /未知时冻结写入.*禁止自动重试或清理/);
+  assert.match(detail, /无法确定清理上界及预留时禁止启动/);
+});
+
 test('FR00-97 records local scan recovery, injected evidence and release gates', () => {
   const plan = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
   const section = plan.match(/(#### FR00-97[^\n]*[\s\S]*?)(?=\n#### |$)/)?.[1];

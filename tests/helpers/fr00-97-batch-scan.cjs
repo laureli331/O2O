@@ -91,6 +91,73 @@ async function verifyCandidateBatch(ctx, mode) {
   };
   const main = data => f.read(s.mapping.commissions, data.tradeId);
 
+  if (mode === 'pagination counts') {
+    const items = [];
+    for (const label of ['a', 'b', 'c', 'd']) items.push(await s.first('fr98-' + label));
+    await cover(items, until);
+    f.setClock(until + 1);
+    const offset = f.calls.length;
+    const head = await scan(1, 'fr98-head', { batchSize: 2 });
+    const firstCalls = f.calls.length - offset;
+    assert.deepEqual([head.processed, head.deferred, typeof head.nextCursor], [2, 0, 'string']);
+    const checkpoint = host.current();
+    const ordered = items.map(item => item.tradeId).sort();
+    assert.deepEqual([checkpoint.after.dueAt, checkpoint.after.tradeId], [until, ordered[1]]);
+    const late = await s.first('fr98-late', { effectiveAt: start - 1 });
+    await cover([late], until);
+    f.setClock(until + 2);
+    const tailOffset = f.calls.length;
+    const tail = await scan(1, 'fr98-tail', { cursor: head.nextCursor, batchSize: 2 }, s.bindSupplement());
+    const tailCalls = f.calls.length - tailOffset;
+    assert.deepEqual(tail, { processed: 2, deferred: 0 });
+    assert.deepEqual([host.current().view, host.current().watermark, host.current().at],
+      [checkpoint.view, checkpoint.watermark, checkpoint.at]);
+    assert.equal(main(late), undefined);
+    assert.deepEqual(f.all(s.mapping.commissions).map(row => row.tradeId).sort(), ordered);
+    const nextOffset = f.calls.length;
+    assert.deepEqual(await scan(2, 'fr98-new', { batchSize: 2 }, s.bindSupplement()), { processed: 1, deferred: 0 });
+    assert.equal(f.read(views, host.current().view).previousWatermark, checkpoint.watermark);
+    assert.equal(f.all(s.mapping.commissions).length, 5);
+    assert.equal(main(late).commissionFen, 51);
+    assert.deepEqual([firstCalls, tailCalls, f.calls.length - nextOffset], [115, 97, 77]);
+    return;
+  }
+
+  if (mode === 'lookup counts') {
+    for (const decision of [true, false]) {
+      const module = decision ? 'fee' : 'trade';
+      const data = await s.revised('fr98-' + module);
+      const request = decision ? data.decide('accept', data.next.feeVersionId) : data.object('dispute', data.base);
+      f.setClock(decision ? expiresAt : until);
+      f.onCommit(session => {
+        if (![...session.writes.keys()].some(key => key.startsWith(ctx.collections.idempotency + '/'))) return;
+        f.onCommit(undefined);
+        return true;
+      });
+      const offset = f.calls.length;
+      assert.equal((await s.send(module, request, applicant)).status, 'unknown');
+      const submitCalls = f.calls.length - offset;
+      const target = s.bindSupplement();
+      const queryOffset = f.calls.length;
+      const query = await s.unchanged(() => s.lookup(module, request, applicant, target));
+      const queryCalls = f.calls.length - queryOffset;
+      assert.deepEqual(query.writes, []);
+      assert.equal(query.result.status, 'succeeded');
+      assert.equal(query.result.value.original.requestId, request.requestId);
+      const wrong = await s.unchanged(() => s.lookup(module, request, ctx.invocation, target));
+      assert.notEqual(wrong.result.status, 'succeeded');
+      assert.deepEqual(wrong.writes, []);
+      const changed = structuredClone(request);
+      if (decision) changed.payload.decision = '拒绝';
+      else changed.payload.body = '变更异议';
+      const mismatch = await s.unchanged(() => s.send(module, changed, applicant, target));
+      assert.equal(mismatch.result.status, 'rejected');
+      assert.deepEqual(mismatch.writes, []);
+      assert.deepEqual([submitCalls, queryCalls], decision ? [105, 7] : [53, 6]);
+    }
+    return;
+  }
+
   if (mode === 'pagination') {
     const early = await s.revised('candidate-early', { submittedAt: start + 20 * hour });
     const due = start + 44 * hour;
