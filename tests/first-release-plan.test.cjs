@@ -38,6 +38,9 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   assert.equal(scenarioLimit, maxPoints);
   assert.equal((scenarioBalance - scenarioUse - scenarioLimit).toFixed(2), scenarioResult.toFixed(2));
   assert.match(evidence, /按目标资源筛选的 L3 明细.*2026-12.*未出账.*o2o-f09-pg-test-d2fdhy2c3aaa4c3a.*云开发个人版.*仅见 1 条包年包月续费.*¥29\.90.*待结、按量抵扣及未来增量现金仍待证/);
+  assert.match(evidence, /PostgreSQL 实例.*postgres-72kxqvre.*运行中.*17\.11.*v17\.11_r1\.27.*微型.*20\.60 MB.*逐段计费对账/);
+  assert.match(evidence, /PostgreSQL 全部角色视图.*URL 对应目标环境的角色页.*截图未显示环境头.*可见部分.*系统角色.*新建角色.*灰显.*4\/2048 活跃连接.*cloudbase_postgres_postgres_72kxqvre.*连接来源、执行主体、完整角色清单、实际授权和逐行权限均待证/);
+  assert.match(evidence, /优先查目标隔离环境的候选云函数与 OPA 列表。已有候选物理绑定时，再看 A\/B\/R 的运行角色和目标集合生效权限/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
