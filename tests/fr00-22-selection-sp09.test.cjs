@@ -296,6 +296,10 @@ function fixture(context, demandKind, settings = {}) {
     sha256Utf8Hex: (value) => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex') };
   const writeQuery = (settings.queryBinder ?? createCloudBaseLocalRequestWriteQuery)(writeQueryOptions);
   return { calls, seed, read, all, businessState, service, entrypoints, qualify, privateReads, database,
+    guardRequests: guard => {
+      const stub = requester.request;
+      requester.request = input => guard(input.params, () => stub(input));
+    },
     gatewayConfig: { collections: writeCollections, time, sha256: sha, write: writeHost, repair: repairPorts,
       selection: entrypointOptions, query: writeQueryOptions },
     control: accountAccess.writeControl,
@@ -4620,6 +4624,7 @@ const batchCases = [
   ['FR00-97', ['pagination', 'resume', 'coverage', 'budget', 'takeover', 'park failure', 'admission recovery']],
   ['FR00-98', ['pagination counts', 'lookup counts']],
   ['FR00-109', ['host separation']],
+  ['FR00-110', ['single trade SDK guard', 'committed admission SDK guard', 'unknown SDK guard']],
 ];
 for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');

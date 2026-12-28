@@ -91,6 +91,11 @@ async function verifyCandidateBatch(ctx, mode) {
   };
   const main = data => f.read(s.mapping.commissions, data.tradeId);
 
+  if (mode.endsWith(' SDK guard')) {
+    const { verifySingleTrade } = require('./fr00-110-single-trade.cjs');
+    return verifySingleTrade(ctx, s, host, other, mode);
+  }
+
   if (mode === 'host separation') {
     const data = await s.revised('fr109-single');
     const confirmation = data.decide('confirm', data.next.feeVersionId);
