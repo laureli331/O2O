@@ -256,7 +256,11 @@ test('single trial cost and operational gates agree with the dispatch handoff', 
   assert.match(detail, /两个真实宿主的共享原子性.*真实 SDK 发出位置待验/);
   assert.match(detail, /用户提供的上海隔离环境概览截图.*8668\.38 点.*套餐剩余 0 点.*按量计费未开启.*3275\.15 点/);
   assert.match(detail, /自动续费未开启.*2027-01-15.*8668\.82 点.*0\.44 点/);
-  assert.match(detail, /截图缺少用量统计时间和 PG 明细.*扣点归因.*现金明细仍待核对/);
+  assert.match(detail, /概览截图缺少用量统计时间和 PG 明细.*4\.45 万点、130\.08 核时、5\.55 GB·时.*0 MB.*按小时更新.*按日展示.*未显示精确统计截止时刻/);
+  const pgDelta = 342 * (130.08 - 126.21) + 0.5 * (5.55 - 5.39);
+  assert.equal(pgDelta.toFixed(2), '1323.62');
+  assert.match(detail, /126\.21 核时、5\.39 GB·时和约 4\.32 万点.*3\.87 核时和 0\.16 GB·时.*1323\.62 点.*1300 点/);
+  assert.match(detail, /区间跨越定时器暂停及恢复.*无法将差额归因到 12\/28 12:48 恢复后.*不同口径.*未给出可对齐的统计区间.*现金明细仍待核对/);
   assert.match(detail, /FR00\/SP08 未通过，FR01 未放行，OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
   for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-107-repair-device-checkpoint.md']) {
     assert.match(readDoc(name), /\[FR00-108[^\]]*\]\(fr00-108-repair-single-trade-budget\.md\)/);
