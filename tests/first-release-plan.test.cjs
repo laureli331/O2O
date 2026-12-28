@@ -3,6 +3,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-118 links the read-only evidence and retains the isolated trial ceilings', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-118-repair-single-trade-readonly.md';
+  const evidence = readDoc(filename);
+  const { fits, projection } = require('../tools/fr00-116-repair-budget.cjs');
+  const { model } = require('../tools/fr00-99-repair-budget.cjs');
+  const { approvedCashYuan, api: maxRequests, estimate: maxPoints } = model(true);
+  const { sdk, api, pgSegments, points } = projection();
+  for (const phrase of [
+    `合计 ${sdk} SDK`, `合计 ${api} 次`, `合计 ${pgSegments} 段`, points.toFixed(5),
+    `${maxRequests} 次、${maxPoints} 点硬停`, `新增现金批准额 ¥${approvedCashYuan}`,
+    '另批实测或平台明细', '历史页面', '实际用量须用实例级段证据',
+  ]) {
+    assert.ok(evidence.includes(phrase), phrase);
+  }
+  const charges = { miniProgramCalls: 0, otherPoints: 0, extraPgSegments: 0, cash: 0, retries: 0 };
+  assert.equal(fits({ ...charges, requests: 0 }), true);
+  assert.equal(fits({ ...charges, requests: 0, extraPgSegments: 1 }), false);
+  assert.equal(fits({ ...charges, requests: 10 + sdk }), false);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-118](${filename})`), name);
+  }
+  assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+});
+
 test('FR00-107 links the device and isolated PG gates to the FR00-99 single-trade model', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-107-repair-device-checkpoint.md';
