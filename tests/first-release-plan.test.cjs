@@ -27,6 +27,17 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   }
   assert.match(evidence, /2026-12-16 00:00:00.*2027-01-15 23:59:59.*4\.47 万点.*130\.58 核时.*5\.57 GB·时.*按小时更新.*刷新频率.*粒度待核.*统计截止.*剩余.*5 分钟段均未显示/);
   assert.match(evidence, /¥160\.46.*现金支付.*正式 SP09 的 CLS.*未提供可归属隔离 PG 的账单证据.*待结和本批增量现金上界/);
+  const packageRow = evidence.match(/pkg-vdoufyqt.*总量 (\d+) 点，已用 ([\d.]+) 点，差额 ([\d.]+) 点.*2026-12-27 18:10:49.*2027-12-27 23:59:59.*未见环境头和统计截止/);
+  assert.ok(packageRow);
+  const [, total, used, remaining] = packageRow.map(Number);
+  assert.equal((total - used).toFixed(2), remaining.toFixed(2));
+  const stressModel = evidence.match(/历史 48 小时压力模型.*\x60([\d.]+) - ([\d.]+) - (\d+) = (-[\d.]+)\x60.*实际待结和可抵扣额仍须对账/);
+  assert.ok(stressModel);
+  const [, scenarioBalance, scenarioUse, scenarioLimit, scenarioResult] = stressModel.map(Number);
+  assert.equal(scenarioBalance, remaining);
+  assert.equal(scenarioLimit, maxPoints);
+  assert.equal((scenarioBalance - scenarioUse - scenarioLimit).toFixed(2), scenarioResult.toFixed(2));
+  assert.match(evidence, /按目标资源筛选的 L3 明细.*2026-12.*未出账.*o2o-f09-pg-test-d2fdhy2c3aaa4c3a.*云开发个人版.*仅见 1 条包年包月续费.*¥29\.90.*待结、按量抵扣及未来增量现金仍待证/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
