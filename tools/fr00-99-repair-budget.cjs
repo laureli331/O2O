@@ -1,6 +1,7 @@
 'use strict';
 
 const { phases, limits, calculate } = require('./fr00-98-repair-pg-budget.cjs');
+const fixed = require('./fr00-116-repair-limits.cjs');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,10 +30,12 @@ function isIdentifier(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(value);
 }
 
-function create(directory, startedAt, plan, tradeId, anchor) {
+function create(directory, startedAt, plan, tradeId, anchor, rows) {
   check(Number.isSafeInteger(startedAt) && startedAt >= 0, 'invalid clock');
   if (plan === singlePlan) check(isIdentifier(tradeId), 'missing trial trade');
-  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId, anchored: anchor ? true : undefined });
+  if (rows) check(anchor && /^[a-f0-9]{64}$/.test(rows.digest) && isIdentifier(rows.requestId), 'invalid row manifest');
+  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId, anchored: anchor ? true : undefined,
+    rows: rows && { digest: rows.digest, requestId: rows.requestId, slots: fixed.slots } });
   fs.writeFileSync(path.join(directory, 'trial.jsonl'), header + '\n', { flag: 'wx', flush: true });
   if (anchor) check(anchor.advance(null, digest(header)) === true, 'anchor initialization failed');
 }
@@ -41,13 +44,18 @@ function read(directory, plan, anchor) {
   const lines = fs.readFileSync(path.join(directory, 'trial.jsonl'), 'utf8').split('\n');
   check(lines.pop() === '', 'incomplete ledger');
   const header = lines.shift();
-  const { startedAt, plan: storedPlan, tradeId, anchored } = JSON.parse(header);
+  const { startedAt, plan: storedPlan, tradeId, anchored, rows } = JSON.parse(header);
   check(storedPlan === plan.digest && Number.isSafeInteger(startedAt), 'invalid ledger');
   check(Boolean(anchored) === Boolean(anchor), 'anchor mode mismatch');
   const state = { startedAt, lastAt: startedAt, hash: digest(header), entries: [], pending: [], frozen: false };
   if (plan === singlePlan) {
     check(isIdentifier(tradeId), 'missing trial trade');
     state.tradeId = tradeId;
+    if (rows) {
+      check(anchor && JSON.stringify(rows.slots) === JSON.stringify(fixed.slots), 'trial limit mismatch');
+      state.rows = rows;
+      state.attempted = [];
+    }
     state.unknownIds = [];
   }
   for (const line of lines) {
@@ -62,6 +70,7 @@ function read(directory, plan, anchor) {
       state.pending = [];
       state.frozen ||= event.unknown;
       if (plan === singlePlan) state.unknownIds.push(...event.unknownIds);
+      if (state.rows && event.attempted) state.attempted.push(...event.attempted);
     }
   }
   if (anchor) check(anchor.read() === state.hash, 'anchor mismatch');
@@ -106,11 +115,13 @@ function checkSingleBatch(entries, requests) {
 }
 
 // Reserve the entire group in one event before any worker starts.
-function reserveBatch(directory, time, requests, plan, anchor) {
+function reserveBatch(directory, time, requests, plan, anchor, rows) {
   return append(directory, time, plan, (state, at) => {
     const { phases, limits } = plan;
     const recoveryPhase = phases.length - 1;
     check(!state.pending.length, 'unresolved reservation');
+    check(Boolean(state.rows) === Boolean(rows) && state.rows?.digest === rows?.digest &&
+      state.rows?.requestId === rows?.requestId, 'row manifest mismatch');
     check(at - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000, 'window exhausted');
     check(Array.isArray(requests) && requests.length >= 1 && requests.length <= (plan === singlePlan ? 3 : 2), 'invalid batch');
     const phase = requests[0].phase;
@@ -126,7 +137,7 @@ function reserveBatch(directory, time, requests, plan, anchor) {
       check(!entries.some(item => item.id === id), 'duplicate id');
       const used = entries.filter(item => item.phase === phase && item.kind === kind).length;
       check(used < phases[phase][kind], 'phase exhausted');
-      const entry = { phase, id, kind, sdk: sdkLimit(kind) };
+      const entry = { phase, id, kind, sdk: rows ? fixed.limit({ id, kind }, rows.requestId) : sdkLimit(kind) };
       if (requests.length === 3) entry.triple = true;
       if (plan === singlePlan) check(tradeId === state.tradeId, 'wrong trial trade');
       if (plan === singlePlan && phase === recoveryPhase) {
@@ -146,19 +157,19 @@ function reserveBatch(directory, time, requests, plan, anchor) {
       entries.push(entry);
       batch.push(entry);
     }
-    check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= plan.sdk, 'trial exhausted');
+    check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= (rows ? fixed.sdk : plan.sdk), 'trial exhausted');
     return { reserve: batch };
   }, anchor);
 }
 
-function finishBatch(directory, time, ids, unknown, plan, anchor, expectedHash) {
+function finishBatch(directory, time, ids, unknown, plan, anchor, expectedHash, attempted) {
   append(directory, time, plan, (state, at) => {
     if (expectedHash) check(state.hash === expectedHash, 'reservation changed');
     check(state.pending.length && Array.isArray(ids) && ids.length === state.pending.length &&
       state.pending.every((item, index) => item.id === ids[index]), 'pending mismatch');
     if (plan === singlePlan) {
       const unknownIds = unknown(at);
-      return { ids, unknown: unknownIds.length > 0, unknownIds };
+      return { ids, unknown: unknownIds.length > 0, unknownIds, attempted };
     }
     check(typeof unknown === 'boolean', 'missing outcome');
     return { ids, unknown };
@@ -166,9 +177,9 @@ function finishBatch(directory, time, ids, unknown, plan, anchor, expectedHash) 
 }
 
 // Count attempts before dispatch. A started transaction owns its last slot until termination.
-function countSdk(kind) {
+function countSdk(kind, maximum = sdkLimit(kind)) {
   check(['read', 'mutation'].includes(kind), 'invalid path');
-  let remaining = sdkLimit(kind);
+  let remaining = maximum;
   let active = false;
   const count = action => {
     check(['start', 'read', 'write', 'commit', 'rollback'].includes(action), 'invalid action');
@@ -200,12 +211,13 @@ async function runSynthetic(directory, clock, requests, work) {
 }
 
 // A sender is scoped to one admitted callback. All adapters here are synthetic.
-async function runSingleTrade(directory, clock, requests, work, anchor) {
+async function runSingleTrade(directory, clock, requests, work, anchor, rows) {
+  const binding = rows && { digest: rows.digest, requestId: rows.requestId };
   const batch = requests.map(({ id, phase, kind, tradeId, original }) => Object.freeze({
     id, phase, kind, tradeId, original: original && Object.freeze({ id: original.id, subject: original.subject,
       operation: original.operation, key: original.key }),
   }));
-  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor);
+  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor, binding);
   const expiresAt = Math.min(startedAt + singleLimits.windowMinutes * 60_000, at + singleLimits.timeoutSeconds * 1000);
   let lastAt = at;
   let stopped = false;
@@ -228,7 +240,7 @@ async function runSingleTrade(directory, clock, requests, work, anchor) {
   }
 
   const outcomes = await Promise.allSettled(batch.map(async request => {
-    const count = countSdk(request.kind);
+    const count = countSdk(request.kind, binding && fixed.limit(request, binding.requestId));
     let closed = false;
     let uncertain = false;
     let inFlight;
@@ -284,7 +296,7 @@ async function runSingleTrade(directory, clock, requests, work, anchor) {
     expired = now >= expiresAt;
     return batch.filter((_, index) => expired || outcomes[index].status !== 'fulfilled' ||
       outcomes[index].value !== 'known').map(request => request.id);
-  }, singlePlan, anchor, hash);
+  }, singlePlan, anchor, hash, rows && [...rows.attempted()]);
   if (expired) return outcomes.map(result => result.status === 'fulfilled' ? { ...result, value: 'unknown' } : result);
   return outcomes;
 }
@@ -311,10 +323,11 @@ function sealPending(directory, clock, anchor, verify) {
   }, anchor);
 }
 
-function assertCleanup(directory, anchor, verify) {
+function assertCleanup(directory, anchor, verify, rows) {
   check(anchor && typeof verify === 'function', 'cleanup review required');
   check(!fs.existsSync(path.join(directory, 'trial.lock')), 'cleanup blocked');
   const state = read(directory, singlePlan, anchor);
+  check(state.rows?.digest === rows?.digest, 'row manifest mismatch');
   const writes = state.entries.filter(item => item.kind === 'mutation');
   const [a, b1, b2, b3] = writes;
   check(!state.pending.length && !state.frozen && writes.length === 4 && a.triple &&
@@ -324,11 +337,19 @@ function assertCleanup(directory, anchor, verify) {
     evidence.approved === true && isIdentifier(evidence.manifestId) && isIdentifier(evidence.proofId) &&
     Array.isArray(evidence.outcomes) && evidence.outcomes.join(',') === 'succeeded,deferred,deferred,succeeded',
     'cleanup evidence missing');
+  if (rows) {
+    check(evidence.manifestId === rows.digest, 'cleanup manifest mismatch');
+    rows.assertCleanupKeys(evidence.keys, state.attempted);
+  }
   return state.hash;
 }
 
 const singleTrade = Object.freeze({
   createLedger: (directory, startedAt, tradeId, anchor) => create(directory, startedAt, singlePlan, tradeId, anchor),
+  createRowLedger: (directory, startedAt, tradeId, anchor, rows) => {
+    check(rows, 'missing row manifest');
+    create(directory, startedAt, singlePlan, tradeId, anchor, rows);
+  },
   readLedger: (directory, anchor) => read(directory, singlePlan, anchor),
   sealPending,
   assertCleanup,

@@ -1,3 +1,5 @@
+import type { RowGuard } from './fr00-25-release/single-trade-rows.cjs';
+
 export interface TrialRequest {
   readonly id: string;
   readonly tradeId: string;
@@ -15,8 +17,10 @@ export interface TrialAnchor {
 }
 
 export const singleTrade: {
-  readLedger(directory: string, anchor?: TrialAnchor): { hash: string; pending: readonly TrialRequest[]; tradeId: string };
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
     work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
-    anchor?: TrialAnchor): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+    anchor?: TrialAnchor, rows?: RowGuard): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+  assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {
+    hash: string; tradeId: string;
+  }) => unknown, rows: RowGuard): string;
 };

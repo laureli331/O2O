@@ -121,7 +121,12 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     collections: { idempotency: config.collections.idempotency, applications: config.collections.applications, applicationRevisions: revisions },
     sha256Utf8Hex: config.sha256 });
   const trial = config.publicRepair?.singleTradeTrial && Object.freeze({ ...config.publicRepair.singleTradeTrial });
-  const host = trial ? singleTradeHost(database, trial, config.trialLedger) : undefined;
+  if (config.trialLedger && !trial) throw new Error('REPAIR_TRIAL_INVALID_CONFIGURATION');
+  const supplement = config.publicRepair?.supplement;
+  const host = trial ? singleTradeHost(database, trial, config.trialLedger, supplement && {
+    admissions: supplement.admissions, commissions: supplement.commissions, idempotency: mapping.idempotency,
+    outbox: mapping.outbox, controls: sp09IdentityCollections.controls,
+  }) : undefined;
   const lifecycle = config.publicRepair?.lifecycle;
   const verifyJob = lifecycle?.readVerifiedInternalInvocation;
   // Trial handlers below pass only a verified snapshot to the private adapter.
@@ -165,7 +170,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
         return host.enter(job.requestId, 'B', () => publicRepair.scanRepairSupplement(tradeId, job), denied);
       } catch { return denied; }
     };
-    return { cloud, scanRepairSupplement, runTrial: host.runTrial };
+    return { cloud, scanRepairSupplement, runTrial: host.runTrial, assertTrialCleanup: host.assertTrialCleanup };
   }
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
