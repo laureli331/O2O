@@ -91,6 +91,54 @@ async function verifyCandidateBatch(ctx, mode) {
   };
   const main = data => f.read(s.mapping.commissions, data.tradeId);
 
+  if (mode === 'host separation') {
+    const data = await s.revised('fr109-single');
+    const confirmation = data.decide('confirm', data.next.feeVersionId);
+    const worker = job(1, 'fr109-worker');
+    const singleWorker = s.job(data.tradeId, 'job.formCommission');
+    f.setClock(expiresAt);
+    const badContexts = [
+      null, worker, { ...applicant, source: 'http' },
+      { ...applicant, appId: 'wrong-app' }, { ...applicant, environmentId: 'wrong-env' },
+    ];
+    for (const context of badContexts) {
+      const offset = f.calls.length;
+      const result = await s.send('fee', confirmation, context);
+      assert.equal(result.error.code, 'ACCESS_DENIED');
+      assert.equal(f.calls.length, offset);
+    }
+    const outsider = { ...applicant, openId: 'visitor' };
+    const denied = await s.unchanged(() => s.send('fee', confirmation, outsider));
+    assert.equal(denied.result.status, 'rejected');
+    assert.deepEqual(denied.writes, []);
+
+    for (const context of [applicant, worker, { ...singleWorker, environmentId: 'wrong-env' },
+      { ...singleWorker, tradeId: 'wrong-trade' }, { ...singleWorker, requestId: '' }]) {
+      const offset = f.calls.length;
+      assert.deepEqual(await other.scanRepairSupplement(data.tradeId, context), { status: 'rejected' });
+      assert.equal(f.calls.length, offset);
+    }
+    for (const context of [applicant, { ...worker, scope: 'job.formCommission' },
+      { ...worker, environmentId: 'wrong-env' }, { ...worker, objectId: data.tradeId },
+      { ...worker, requestId: '' }, { ...worker, roundId: '' }]) {
+      const offset = f.calls.length;
+      assert.deepEqual(await other.scanDue('scan', {}, context), { status: 'rejected' });
+      assert.equal(f.calls.length, offset);
+    }
+    assert.equal((await s.send('fee', confirmation, applicant)).status, 'succeeded');
+    await host.seal(data.tradeId, expiresAt);
+    f.setClock(expiresAt + 1);
+    await s.scan(data.tradeId, other);
+    assert.equal(main(data).commissionFen, 101);
+    const offset = f.calls.length;
+    assert.deepEqual(await other.scanDue('scan', {}, null), { status: 'rejected' });
+    assert.deepEqual(await other.scanRepairSupplement(data.tradeId, null), { status: 'rejected' });
+    assert.equal((await s.send('fee', confirmation, worker)).error.code, 'ACCESS_DENIED');
+    assert.equal(f.calls.length, offset);
+    assert.equal(f.all(s.mapping.commissions).length, 1);
+    return;
+  }
+
   if (mode === 'pagination counts') {
     const items = [];
     for (const label of ['a', 'b', 'c', 'd']) items.push(await s.first('fr98-' + label));

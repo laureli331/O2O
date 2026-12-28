@@ -269,3 +269,32 @@ test('single trial cost and operational gates agree with the dispatch handoff', 
     assert.match(readDoc(name), /\[FR00-108\].*8668\.38 点.*按量未开启.*PG 明细.*隔离试跑/);
   }
 });
+
+test('FR00-109 preserves existing management read scope and keeps trial approvals pending', () => {
+  const directory = path.join(__dirname, '../docs');
+  const filename = 'fr00-109-repair-single-trade-approval.md';
+  const detail = fs.readFileSync(path.join(directory, filename), 'utf8');
+  const rows = detail.split(/\r?\n/).filter(line => /^\| \d+\. /.test(line));
+  assert.equal(rows.length, 12);
+  assert.match(rows[0], /管理面只读补证.*已有只读授权，入口及证据待补/);
+  for (const row of rows.slice(1)) assert.match(row, /\| 待批 \|$/);
+  assert.match(detail, /云操作次数为 \*\*0\*\*.*新增现金批准额 \*\*¥0\*\*/);
+  assert.match(detail, /实际费用上限未证/);
+  assert.match(detail, /物理名、索引\/函数配置与本轮归属尚待取证/);
+  assert.match(detail, /实际吞吐、限流、尾部延迟和管理等待均未证/);
+
+  const { estimate, cleanup } = full.model(true);
+  const residual = 8668.38 - estimate;
+  assert.ok(detail.includes(residual.toFixed(2)));
+  assert.ok(detail.includes((residual / (14.25 * 12)).toFixed(2)));
+  const totalCleanup = Object.values(cleanup).reduce((sum, count) => sum + count, 0);
+  assert.equal(totalCleanup, 2323);
+  assert.ok(detail.includes((totalCleanup / 900).toFixed(4)));
+  const pgEstimate = (13008 * 342 + 555 * 0.5) / 100;
+  assert.equal(Math.round(pgEstimate * 100) / 100, 44490.14);
+  assert.ok(detail.includes('44490.14 点'));
+
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-107-repair-device-checkpoint.md']) {
+    assert.ok(fs.readFileSync(path.join(directory, name), 'utf8').includes('(' + filename + ')'));
+  }
+});

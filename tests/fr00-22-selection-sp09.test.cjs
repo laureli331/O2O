@@ -4619,6 +4619,7 @@ for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit bound
 const batchCases = [
   ['FR00-97', ['pagination', 'resume', 'coverage', 'budget', 'takeover', 'park failure', 'admission recovery']],
   ['FR00-98', ['pagination counts', 'lookup counts']],
+  ['FR00-109', ['host separation']],
 ];
 for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
