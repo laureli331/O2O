@@ -7,10 +7,12 @@ import type { SingleRepairTradeTrial } from '../../packages/shared/src/applicati
 import { createIdempotencyDocumentId } from '../../packages/shared/src/contracts/idempotency';
 import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
 import { rowGuard, type RowGuard, type TrialRows } from './single-trade-rows.cjs';
+import { capacityGuard } from '../fr00-117-repair-capacity.cjs';
 
 type Database = CloudBaseF09TransactionDatabase<SelectionTransaction>;
 export type TrialLedger = {
   readonly directory: string; readonly clock: () => number; readonly anchor: TrialAnchor; readonly rows: TrialRows;
+  readonly readCapacity: (at: number) => unknown;
 };
 type Permit = {
   directory: string; entry: TrialRequest; send: TrialSend; anchor: TrialAnchor;
@@ -76,7 +78,7 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     throw new Error('REPAIR_TRIAL_LEDGER_REQUIRED');
   }
   const directory = resolve(ledger.directory);
-  const { clock, anchor } = ledger;
+  const { clock, anchor, readCapacity } = ledger;
   const { rows } = ledger;
   if (!rows?.names || !mapping || rows.names.idempotency !== mapping.idempotency ||
       rows.names.outbox !== mapping.outbox || rows.names.controls !== mapping.controls) {
@@ -88,13 +90,20 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
   const config = { manifest: trial, fixtures: [...rows.fixtures], names: { ...rows.names },
     receiptId: receipt.documentId, mapping: { ...mapping }, sha256: sha256Utf8Hex };
   const { digest } = rowGuard(config);
-  const runTrial = (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
+  const verifyCapacity = capacityGuard(trial.tradeId);
+  const requireCapacity = () => {
+    if (typeof readCapacity !== 'function') throw new Error('REPAIR_TRIAL_CAPACITY_EVIDENCE');
+    const now = clock();
+    verifyCapacity(readCapacity(now), now);
+  };
+  const runTrial = async (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
+    requireCapacity();
     const guard = rowGuard(config);
     return singleTrade.runSynthetic(directory, clock, requests, async (entry, send) => {
       const permit = { directory, entry, send, anchor, trial, rows: guard, claimed: false, known: false };
       await permits.run(permit, () => invoke(entry));
       return permit.known ? 'known' : 'unknown';
-    }, anchor, guard);
+    }, anchor, guard, requireCapacity);
   };
 
   async function enter<T>(id: unknown, role: 'A' | 'B' | 'R', invoke: () => Promise<T>, denied: T): Promise<T> {

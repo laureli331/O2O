@@ -98,7 +98,19 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
   const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
   const anchor = syntheticAnchor();
-  const ledger = { directory, anchor, clock: () => 1 };
+  const capacityCase = mode.startsWith('trial native capacity');
+  const now = capacityCase ? 3_010_000 : 1;
+  const evidence = {
+    tradeId, cutoff: now, reconciledThrough: now, validUntil: now + 10_000, segmentOrigin: 0,
+    occupiedStarts: capacityCase ? Array.from({ length: 9 }, (_, index) => index * 300_000) : [],
+    businessThrough: now + 10_000, cleanupFrom: now + 10_000, cleanupThrough: now + 20_000,
+    additionalWindows: [],
+    references: Object.fromEntries(['identity', 'rowPermissions', 'sharedReservation', 'independentDigest',
+      'billingWindows', 'pendingUsage', 'extraCosts'].map(field => [field, 'synthetic-' + field])),
+    charges: { requests: 0, miniProgramCalls: 0, otherPoints: 0, cash: 0, retries: 0 },
+  };
+  let readCapacity = () => evidence;
+  const ledger = { directory, anchor, clock: () => now, readCapacity: () => readCapacity() };
   const committed = mode !== 'single trade SDK guard';
   const existing = mode.startsWith('existing trade');
   const triple = trial || existing || mode.startsWith('triple');
@@ -136,7 +148,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       stages: ctx.stages, proposalFacts: ctx.proposalFacts, order: 'synthetic_fr97_trade_order', stageId: data.base.stageId,
       baseFeeId: data.base.feeVersionId } };
     guard = rowGuard({ ...ledger.rows, manifest, receiptId: documentId, mapping: s.mapping, sha256: f.gatewayConfig.sha256 });
-    singleTrade.createRowLedger(directory, 0, tradeId, anchor, guard);
+    singleTrade.createRowLedger(directory, capacityCase ? now - 1 : 0, tradeId, anchor, guard);
   } else singleTrade.createLedger(directory, 0, tradeId, anchor);
   let recovery = s.bindSupplement(manifest, trial ? ledger : undefined);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
@@ -292,6 +304,65 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     for (const call of direct) assert.equal((await call.invoke()).status, 'rejected');
     assert.equal((await s.lookup('fee', request, applicant, recovery, 'R')).status, 'rejected');
     assert.equal(f.calls.length, offset);
+  }
+  if (capacityCase) {
+    const inTen = { ...evidence, cutoff: now - 20_000, occupiedStarts: [...evidence.occupiedStarts, 3_000_000, 3_000_000] };
+    const target = s.bindSupplement(manifest, ledger);
+    const run = async (host, invoke = () => s.send('fee', request, applicant, host)) => host.runTrial([a], invoke);
+    if (mode === 'trial native capacity loss after start SDK guard') {
+      readCapacity = () => f.calls.length === offset ? inTen : undefined;
+      const outcome = await run(target);
+      assert.equal(outcome[0].value, 'unknown');
+      assert.deepEqual(f.calls.slice(offset).map(call => call.action), ['database.startTransaction']);
+      const stopped = singleTrade.readLedger(directory, anchor);
+      assert.equal(stopped.frozen, true);
+      assert.equal(stopped.entries[0].sdk, 128);
+      return;
+    }
+    const initial = singleTrade.readLedger(directory, anchor).hash;
+    const blocked = [
+      [{ ...inTen, businessThrough: 3_300_000, cleanupFrom: 3_300_000, cleanupThrough: 3_300_010 }, /PG_SEGMENTS/],
+      [{ ...inTen, cleanupThrough: 3_300_000 }, /PG_SEGMENTS/],
+      [{ ...inTen, additionalWindows: [{ from: 3_300_000, through: 3_300_010 }] }, /PG_SEGMENTS/],
+      [{ ...inTen, charges: { ...evidence.charges, requests: 249 } }, /EXTRA_COST/],
+      [{ ...inTen, charges: { ...evidence.charges, miniProgramCalls: 4, requests: 245 } }, /EXTRA_COST/],
+      [{ ...inTen, charges: { ...evidence.charges, otherPoints: 2.48521 } }, /EXTRA_COST/],
+      [{ ...inTen, references: { ...evidence.references, independentDigest: undefined } }, /CAPACITY_EVIDENCE/],
+      [{ ...inTen, charges: { ...evidence.charges, otherPoints: undefined } }, /EXTRA_COST/],
+      [{ ...inTen, segmentOrigin: 1 }, /CAPACITY_EVIDENCE/],
+      [{ ...inTen, cutoff: inTen.cutoff - 1 }, /CAPACITY_EVIDENCE/],
+      [{ ...inTen, validUntil: now }, /CAPACITY_EVIDENCE/],
+      [{ ...inTen, reconciledThrough: inTen.cutoff }, /CAPACITY_EVIDENCE/],
+      [undefined, /CAPACITY_EVIDENCE/],
+    ];
+    for (const [sample, reason] of blocked) {
+      readCapacity = () => sample;
+      await assert.rejects(run(target, () => assert.fail('must not invoke')), reason);
+      assert.equal(f.calls.length, offset);
+      assert.equal(singleTrade.readLedger(directory, anchor).hash, initial);
+    }
+    const rebound = s.bindSupplement(manifest, ledger);
+    readCapacity = () => ({ ...inTen, occupiedStarts: [...inTen.occupiedStarts, 2_700_000] });
+    await assert.rejects(run(rebound), /PG_SEGMENTS/);
+    readCapacity = () => ({ ...inTen, occupiedStarts: undefined });
+    await assert.rejects(run(s.bindSupplement(manifest, ledger)), /CAPACITY_EVIDENCE/);
+    assert.equal(f.calls.length, offset);
+    assert.equal(singleTrade.readLedger(directory, anchor).hash, initial);
+    // Even after admission, a changed upper bound stops the first SDK transmission.
+    readCapacity = () => inTen;
+    const outcome = await run(target, () => {
+      readCapacity = () => ({ ...inTen, occupiedStarts: [], cleanupThrough: 3_300_000 });
+      return s.send('fee', request, applicant, target);
+    });
+    assert.equal(outcome[0].value, 'unknown');
+    assert.equal(f.calls.length, offset);
+    const stopped = singleTrade.readLedger(directory, anchor);
+    assert.equal(stopped.frozen, true);
+    assert.equal(stopped.entries[0].sdk, 128);
+    readCapacity = () => inTen;
+    await assert.rejects(run(target, () => assert.fail('frozen')), /unknown outcome|duplicate id/);
+    assert.equal(f.calls.length, offset);
+    return;
   }
   if (mode === 'trial native configuration SDK guard') {
     assert.throws(() => s.bindSupplement(manifest, { ...ledger, rows: undefined }), /ROWS_REQUIRED/);
@@ -596,9 +667,12 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       new Function('module', 'require', outputFiles[0].text)(local, require);
       const input = JSON.parse(process.argv[2]);
       const anchor = require(process.argv[3]).syntheticAnchor(input.anchorDirectory);
-      const ledger = { ...input.ledger, anchor, clock: () => 1 };
+      let restoredEvidence;
+      const ledger = { ...input.ledger, anchor, clock: () => 1, readCapacity: () => restoredEvidence };
       const host = local.exports.singleTradeHost({ startTransaction: () => assert.fail() }, input.manifest, ledger, input.mapping);
       (async () => {
+        await assert.rejects(host.runTrial([input.retries[0]], () => assert.fail()), /CAPACITY_EVIDENCE/);
+        restoredEvidence = input.evidence;
         for (const attempt of input.retries) {
           await assert.rejects(host.runTrial([attempt], () => assert.fail()), input.unknown ? /phase reversed/ : /duplicate id|phase exhausted/);
         }
@@ -609,7 +683,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         })), anchor.read());
       })().catch(error => { console.error(error); process.exitCode = 1; });
     `, require.resolve('../../tools/fr00-25-release/single-trade-host.ts'), JSON.stringify({
-      ledger, manifest, anchorDirectory: anchor.directory, mapping: { ...s.mapping, ...ledger.rows.names },
+      ledger, evidence, manifest, anchorDirectory: anchor.directory, mapping: { ...s.mapping, ...ledger.rows.names },
       unknown, retries: [a, { ...a, id: 'retry' }, b('B3', 'succeeded')], keys: [...f.snapshotKeys()], digest: guard.digest,
     }), require.resolve('./fr00-114-anchor.cjs')]);
     assert.equal(child.status, 0, child.stderr.toString());

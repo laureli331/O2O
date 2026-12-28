@@ -19,7 +19,7 @@ export interface TrialAnchor {
 export const singleTrade: {
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
     work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
-    anchor?: TrialAnchor, rows?: RowGuard): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+    anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: () => void): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
   assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {
     hash: string; tradeId: string;
   }) => unknown, rows: RowGuard): string;

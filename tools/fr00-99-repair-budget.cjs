@@ -211,7 +211,7 @@ async function runSynthetic(directory, clock, requests, work) {
 }
 
 // A sender is scoped to one admitted callback. All adapters here are synthetic.
-async function runSingleTrade(directory, clock, requests, work, anchor, rows) {
+async function runSingleTrade(directory, clock, requests, work, anchor, rows, requireCapacity) {
   const binding = rows && { digest: rows.digest, requestId: rows.requestId };
   const batch = requests.map(({ id, phase, kind, tradeId, original }) => Object.freeze({
     id, phase, kind, tradeId, original: original && Object.freeze({ id: original.id, subject: original.subject,
@@ -254,6 +254,10 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows) {
           check(!stopped || action === 'rollback', 'batch stopped');
           const remaining = count(action);
           if (anchor) assertReservation(request);
+          if (requireCapacity) {
+            requireCapacity();
+            checkTime(clock());
+          }
           return { result: await transport(request), remaining };
         });
         try {
