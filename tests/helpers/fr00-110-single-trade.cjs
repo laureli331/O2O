@@ -120,6 +120,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   }
   const initialKeys = f.snapshotKeys();
   const allowedKeys = new Set(initialKeys);
+  const bounded = mode.startsWith('trial bounded');
+  let guard;
   if (trial) {
     const { documentId } = ctx.createIdempotencyDocumentId({
       trustedScope: JSON.stringify([manifest.applicantId, manifest.feeId]),
@@ -131,6 +133,13 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     allowedKeys.add(s.mapping.objections + '/' + tradeId);
     allowedKeys.add(ctx.proofScope + '/' + request.objectId);
     allowedKeys.add(ctx.proofScope + '/' + data.base.feeVersionId);
+    if (bounded) {
+      const { rowGuard } = require('./fr00-115-rows.cjs');
+      guard = rowGuard({ manifest, fixtures: initialKeys, receiptId: documentId, mapping: s.mapping,
+        sha256: f.gatewayConfig.sha256, names: { ...ctx, idempotency: collections.idempotency,
+          controls: ctx.tables.controls, order: 'synthetic_fr97_trade_order', stageId: data.base.stageId,
+          baseFeeId: data.base.feeVersionId } });
+    }
   }
   const scope = new AsyncLocalStorage();
   const trace = [];
@@ -190,6 +199,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       trace.push([entry.id, params.collectionName, params.action, params.transactionId, params.query && JSON.parse(params.query)._id]);
       return stub();
     };
+    if (bounded) return guard.dispatch(scoped, params, () => transport(scoped));
     if (trial) return transport(scoped);
     return (await scoped(action, transport)).result;
   });
@@ -446,6 +456,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   if (unknown) {
     await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
     assert.deepEqual(singleTrade.readLedger(directory, anchor).unknownIds, [a.id]);
+    if (bounded) assert.deepEqual(f.snapshotKeys(), new Set([...initialKeys, ...guard.attempted()]));
     if (trial) f.removeFixture(ctx.tables.qualifications, manifest.applicantId);
     await run([{ id: 'R', tradeId, phase: 2, kind: 'read', original: { id: a.id, ...a.original },
       expected: revoked || mode.includes('limit') ? 'unknown' : 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery, 'R') }]);
@@ -463,7 +474,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const restart = s.bindSupplement(manifest, ledger);
       await assert.rejects(restart.runTrial([b('B3', 'succeeded')], () => assert.fail()), /duplicate id|phase exhausted/);
     }
-    if (mode === 'trial replay SDK guard') {
+    if (mode === 'trial replay SDK guard' || bounded) {
       const restart = s.bindSupplement(manifest, ledger);
       const before = f.calls.length;
       const changed = { ...a, id: 'retry' };
@@ -477,6 +488,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         manifestId: 'approved-rows', outcomes: ['succeeded', 'deferred', 'deferred', 'succeeded'],
       });
       assert.equal(singleTrade.assertCleanup(directory, anchor, verify), anchor.read());
+      if (bounded) guard.assertCleanupKeys([...f.snapshotKeys()]);
     }
     assert.equal(f.all(s.mapping.commissions).length, 1);
     assert.equal(f.all(s.mapping.commissions)[0]._id, tradeId);
@@ -485,6 +497,15 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   assert.deepEqual(sequence, [...scans.map(scan => scan.id), a.id, unknown ? 'R' : 'B3']);
   assert.equal(singleTrade.readLedger(directory, anchor).frozen, unknown);
   assert.equal(trace.length, f.calls.length - offset);
+  if (bounded) {
+    const approved = guard.approved();
+    assert.equal(approved.size, 25);
+    assert.equal(guard.attempted().size, unknown ? 4 : 5);
+    // Four transitions, four entries and test-only reads for state, replay and cleanup assertions.
+    assert.equal(anchor.counts.reads, trace.length + (unknown ? 14 : 18));
+    if (unknown) assert.throws(() => singleTrade.assertCleanup(directory, anchor, () => assert.fail()), /cleanup blocked/);
+    else assert.deepEqual(f.snapshotKeys(), approved);
+  }
   const count = id => trace.filter(row => row[0] === id).length;
   if (trial) {
     const controls = trace.filter(([, name, action]) => name === ctx.tables.controls && action === 'database.modifyDocument');
