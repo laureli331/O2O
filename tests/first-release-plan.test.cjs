@@ -40,7 +40,9 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   assert.match(evidence, /按目标资源筛选的 L3 明细.*2026-12.*未出账.*o2o-f09-pg-test-d2fdhy2c3aaa4c3a.*云开发个人版.*仅见 1 条包年包月续费.*¥29\.90.*待结、按量抵扣及未来增量现金仍待证/);
   assert.match(evidence, /PostgreSQL 实例.*postgres-72kxqvre.*运行中.*17\.11.*v17\.11_r1\.27.*微型.*20\.60 MB.*逐段计费对账/);
   assert.match(evidence, /PostgreSQL 全部角色视图.*URL 对应目标环境的角色页.*截图未显示环境头.*可见部分.*系统角色.*新建角色.*灰显.*4\/2048 活跃连接.*cloudbase_postgres_postgres_72kxqvre.*连接来源、执行主体、完整角色清单、实际授权和逐行权限均待证/);
-  assert.match(evidence, /优先查目标隔离环境的候选云函数与 OPA 列表。已有候选物理绑定时，再看 A\/B\/R 的运行角色和目标集合生效权限/);
+  assert.match(evidence, /云函数列表.*可见 8 条.*6 条.*e03CleanupProbe.*e03ReceiptProbe.*Node\.js 20\.19.*第 4 行名称截断.*未见维修 A\/B\/R 候选.*未显示环境头或分页信息.*候选部署状态和物理绑定待证/);
+  assert.match(evidence, /OPA 表格视图.*页面地址指向目标隔离环境.*暂无策略.*当前 Rego 语法无法全部解析.*拒绝优先.*QPS 显示 500.*有效规则及实际授权待证/);
+  assert.match(evidence, /仅查看目标隔离环境 OPA 的「语法视图」现有内容，避开编辑和保存。.*已有候选物理绑定时，再看 A\/B\/R 的运行角色和目标集合生效权限/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
