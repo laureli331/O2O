@@ -9,8 +9,14 @@ export interface TrialRequest {
 export type TrialSend = <T>(action: 'start' | 'commit' | 'rollback' | 'read' | 'write',
   transport: () => Promise<T>) => Promise<{ result: T; remaining: number }>;
 
+export interface TrialAnchor {
+  read(): string;
+  advance(previous: string | null, hash: string): boolean;
+}
+
 export const singleTrade: {
-  readLedger(directory: string): { hash: string; pending: readonly TrialRequest[]; tradeId: string };
+  readLedger(directory: string, anchor?: TrialAnchor): { hash: string; pending: readonly TrialRequest[]; tradeId: string };
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
-    work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+    work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
+    anchor?: TrialAnchor): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
 };

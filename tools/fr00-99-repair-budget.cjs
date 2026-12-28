@@ -29,19 +29,21 @@ function isIdentifier(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(value);
 }
 
-function create(directory, startedAt, plan, tradeId) {
+function create(directory, startedAt, plan, tradeId, anchor) {
   check(Number.isSafeInteger(startedAt) && startedAt >= 0, 'invalid clock');
   if (plan === singlePlan) check(isIdentifier(tradeId), 'missing trial trade');
-  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId });
+  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId, anchored: anchor ? true : undefined });
   fs.writeFileSync(path.join(directory, 'trial.jsonl'), header + '\n', { flag: 'wx', flush: true });
+  if (anchor) check(anchor.advance(null, digest(header)) === true, 'anchor initialization failed');
 }
 
-function read(directory, plan) {
+function read(directory, plan, anchor) {
   const lines = fs.readFileSync(path.join(directory, 'trial.jsonl'), 'utf8').split('\n');
   check(lines.pop() === '', 'incomplete ledger');
   const header = lines.shift();
-  const { startedAt, plan: storedPlan, tradeId } = JSON.parse(header);
+  const { startedAt, plan: storedPlan, tradeId, anchored } = JSON.parse(header);
   check(storedPlan === plan.digest && Number.isSafeInteger(startedAt), 'invalid ledger');
+  check(Boolean(anchored) === Boolean(anchor), 'anchor mode mismatch');
   const state = { startedAt, lastAt: startedAt, hash: digest(header), entries: [], pending: [], frozen: false };
   if (plan === singlePlan) {
     check(isIdentifier(tradeId), 'missing trial trade');
@@ -62,21 +64,24 @@ function read(directory, plan) {
       if (plan === singlePlan) state.unknownIds.push(...event.unknownIds);
     }
   }
+  if (anchor) check(anchor.read() === state.hash, 'anchor mismatch');
   return state;
 }
 
-function append(directory, time, plan, transition) {
+function append(directory, time, plan, transition, anchor) {
   const lock = path.join(directory, 'trial.lock');
   const fd = fs.openSync(lock, 'wx');
   try {
-    const state = read(directory, plan);
+    const state = read(directory, plan, anchor);
     const at = typeof time === 'function' ? time() : time;
     check(Number.isSafeInteger(at) && at >= state.lastAt, 'clock reversed');
     const event = { at, ...transition(state, at) };
     const previous = state.hash;
     const hash = digest(previous + JSON.stringify(event));
+    // Advance first. A lost acknowledgement or a crash before the append leaves a mismatch.
+    if (anchor) check(anchor.advance(previous, hash) === true, 'anchor advance failed');
     fs.appendFileSync(path.join(directory, 'trial.jsonl'), JSON.stringify({ previous, event, hash }) + '\n', { flush: true });
-    return { at, startedAt: state.startedAt };
+    return { at, startedAt: state.startedAt, hash };
   } finally {
     fs.closeSync(fd);
     fs.unlinkSync(lock);
@@ -101,7 +106,7 @@ function checkSingleBatch(entries, requests) {
 }
 
 // Reserve the entire group in one event before any worker starts.
-function reserveBatch(directory, time, requests, plan) {
+function reserveBatch(directory, time, requests, plan, anchor) {
   return append(directory, time, plan, (state, at) => {
     const { phases, limits } = plan;
     const recoveryPhase = phases.length - 1;
@@ -127,7 +132,8 @@ function reserveBatch(directory, time, requests, plan) {
       if (plan === singlePlan && phase === recoveryPhase) {
         const source = state.entries.find(item => item.id === original?.id && item.kind === 'mutation' &&
           state.unknownIds.includes(item.id));
-        check(source && ['subject', 'operation', 'key'].every(field => source.original[field] === original[field]),
+        check(source && (!anchor || source.original.operation === 'fee.decide') &&
+          ['subject', 'operation', 'key'].every(field => source.original[field] === original[field]),
           'recovery requires original unknown mutation');
         entry.original = source.original;
       } else if (plan === singlePlan && kind === 'mutation') {
@@ -142,11 +148,12 @@ function reserveBatch(directory, time, requests, plan) {
     }
     check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= plan.sdk, 'trial exhausted');
     return { reserve: batch };
-  });
+  }, anchor);
 }
 
-function finishBatch(directory, time, ids, unknown, plan) {
+function finishBatch(directory, time, ids, unknown, plan, anchor, expectedHash) {
   append(directory, time, plan, (state, at) => {
+    if (expectedHash) check(state.hash === expectedHash, 'reservation changed');
     check(state.pending.length && Array.isArray(ids) && ids.length === state.pending.length &&
       state.pending.every((item, index) => item.id === ids[index]), 'pending mismatch');
     if (plan === singlePlan) {
@@ -155,7 +162,7 @@ function finishBatch(directory, time, ids, unknown, plan) {
     }
     check(typeof unknown === 'boolean', 'missing outcome');
     return { ids, unknown };
-  });
+  }, anchor);
 }
 
 // Count attempts before dispatch. A started transaction owns its last slot until termination.
@@ -193,15 +200,27 @@ async function runSynthetic(directory, clock, requests, work) {
 }
 
 // A sender is scoped to one admitted callback. All adapters here are synthetic.
-async function runSingleTrade(directory, clock, requests, work) {
+async function runSingleTrade(directory, clock, requests, work, anchor) {
   const batch = requests.map(({ id, phase, kind, tradeId, original }) => Object.freeze({
     id, phase, kind, tradeId, original: original && Object.freeze({ id: original.id, subject: original.subject,
       operation: original.operation, key: original.key }),
   }));
-  const { at, startedAt } = reserveBatch(directory, clock, batch, singlePlan);
+  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor);
   const expiresAt = Math.min(startedAt + singleLimits.windowMinutes * 60_000, at + singleLimits.timeoutSeconds * 1000);
   let lastAt = at;
   let stopped = false;
+  let ledgerError;
+  function assertReservation(request) {
+    if (ledgerError) throw ledgerError;
+    try {
+      const state = read(directory, singlePlan, anchor);
+      check(state.hash === hash && state.tradeId === request.tradeId &&
+        state.pending.some(item => item.id === request.id), 'reservation changed');
+    } catch (error) {
+      ledgerError = error;
+      throw error;
+    }
+  }
   function checkTime(now) {
     check(Number.isSafeInteger(now) && now >= lastAt, 'clock reversed');
     lastAt = now;
@@ -222,6 +241,7 @@ async function runSingleTrade(directory, clock, requests, work) {
           checkTime(clock());
           check(!stopped || action === 'rollback', 'batch stopped');
           const remaining = count(action);
+          if (anchor) assertReservation(request);
           return { result: await transport(request), remaining };
         });
         try {
@@ -237,6 +257,7 @@ async function runSingleTrade(directory, clock, requests, work) {
     };
 
     try {
+      if (anchor) assertReservation(request);
       const result = await work(request, send);
       if (inFlight) {
         await inFlight;
@@ -256,20 +277,61 @@ async function runSingleTrade(directory, clock, requests, work) {
     }
   }));
 
+  if (ledgerError) throw ledgerError;
   let expired;
   finishBatch(directory, clock, batch.map(request => request.id), now => {
     check(now >= lastAt, 'clock reversed');
     expired = now >= expiresAt;
     return batch.filter((_, index) => expired || outcomes[index].status !== 'fulfilled' ||
       outcomes[index].value !== 'known').map(request => request.id);
-  }, singlePlan);
+  }, singlePlan, anchor, hash);
   if (expired) return outcomes.map(result => result.status === 'fulfilled' ? { ...result, value: 'unknown' } : result);
   return outcomes;
 }
 
+// Offline review only. The verifier must attest a stopped batch and each terminal
+// outcome against independent evidence. A reviewed batch never regains write capacity.
+function sealPending(directory, clock, anchor, verify) {
+  check(anchor && typeof verify === 'function', 'review required');
+  append(directory, clock, singlePlan, state => {
+    check(state.pending.length, 'no pending reservation');
+    const evidence = verify(structuredClone(state));
+    check(evidence?.hash === state.hash && evidence.tradeId === state.tradeId && evidence.stopped === true &&
+      Array.isArray(evidence.outcomes) && evidence.outcomes.length === state.pending.length, 'incomplete review');
+    const ids = state.pending.map(item => item.id);
+    const unknownIds = [];
+    for (const [index, entry] of state.pending.entries()) {
+      const outcome = evidence.outcomes[index];
+      check(outcome?.id === entry.id && isIdentifier(outcome.proofId) &&
+        ['not-sent', 'rolled-back', 'committed'].includes(outcome.status), 'unverified outcome');
+      if (entry.kind === 'mutation' && entry.original.operation === 'fee.decide' &&
+        outcome.status === 'committed') unknownIds.push(entry.id);
+    }
+    return { ids, unknown: true, unknownIds, review: evidence.outcomes.map(({ id, status, proofId }) => ({ id, status, proofId })) };
+  }, anchor);
+}
+
+function assertCleanup(directory, anchor, verify) {
+  check(anchor && typeof verify === 'function', 'cleanup review required');
+  check(!fs.existsSync(path.join(directory, 'trial.lock')), 'cleanup blocked');
+  const state = read(directory, singlePlan, anchor);
+  const writes = state.entries.filter(item => item.kind === 'mutation');
+  const [a, b1, b2, b3] = writes;
+  check(!state.pending.length && !state.frozen && writes.length === 4 && a.triple &&
+    isScan(b1, 'B1') && isScan(b2, 'B2') && isScan(b3, 'B3'), 'cleanup blocked');
+  const evidence = verify(structuredClone(state));
+  check(evidence?.hash === state.hash && evidence.tradeId === state.tradeId && evidence.stopped === true &&
+    evidence.approved === true && isIdentifier(evidence.manifestId) && isIdentifier(evidence.proofId) &&
+    Array.isArray(evidence.outcomes) && evidence.outcomes.join(',') === 'succeeded,deferred,deferred,succeeded',
+    'cleanup evidence missing');
+  return state.hash;
+}
+
 const singleTrade = Object.freeze({
-  createLedger: (directory, startedAt, tradeId) => create(directory, startedAt, singlePlan, tradeId),
-  readLedger: directory => read(directory, singlePlan),
+  createLedger: (directory, startedAt, tradeId, anchor) => create(directory, startedAt, singlePlan, tradeId, anchor),
+  readLedger: (directory, anchor) => read(directory, singlePlan, anchor),
+  sealPending,
+  assertCleanup,
   runSynthetic: runSingleTrade,
 });
 

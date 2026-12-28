@@ -19,7 +19,7 @@ import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from '../..
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 import { parseOperationResultQuery } from '../../packages/shared/src/contracts/operation-result-query';
 import { parseRepairFeeRequest } from '../../packages/shared/src/contracts/repair-public-command';
-import { singleTradeHost } from './single-trade-host';
+import { singleTradeHost, type TrialLedger } from './single-trade-host';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
 export const expectedEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
@@ -84,7 +84,7 @@ export function bindApiGatewayCandidate(database: Database, options: Parameters<
 /** Explicit local composition. The platform host and production registration remain unconfigured. */
 export function bindRepairApiGatewayCandidate(database: Database, notifications: Parameters<typeof bindNotificationRouterCandidate>[1], config: {
   readonly publicRepair?: RepairPublicTrustedPorts;
-  readonly trialLedger?: { readonly directory: string; readonly clock: () => number };
+  readonly trialLedger?: TrialLedger;
   readonly collections: Parameters<typeof bindWriteCandidate>[1];
   readonly time: Parameters<typeof bindWriteCandidate>[2];
   readonly sha256: Parameters<typeof bindWriteCandidate>[3];

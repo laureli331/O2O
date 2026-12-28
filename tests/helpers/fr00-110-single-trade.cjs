@@ -6,6 +6,7 @@ const { mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { singleTrade, singleTradeProjection } = require('../../tools/fr00-99-repair-budget.cjs');
+const { syntheticAnchor } = require('./fr00-114-anchor.cjs');
 const { expiresAt } = require('./fr00-95-supplement.cjs');
 
 const actions = {
@@ -96,8 +97,9 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const manifest = trial ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
   const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
-  singleTrade.createLedger(directory, 0, tradeId);
-  const ledger = { directory, clock: () => 1 };
+  const anchor = syntheticAnchor();
+  singleTrade.createLedger(directory, 0, tradeId, anchor);
+  const ledger = { directory, anchor, clock: () => 1 };
   let recovery = s.bindSupplement(manifest, ledger);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
   if (trial) other = s.bindSupplement(manifest, ledger);
@@ -192,10 +194,10 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     return (await scoped(action, transport)).result;
   });
   async function run(entries) {
-    const execute = trial ? confirmation.runTrial : (batch, invoke) => singleTrade.runSynthetic(directory, ledger.clock, batch, invoke);
+    const execute = trial ? confirmation.runTrial : (batch, invoke) => singleTrade.runSynthetic(directory, ledger.clock, batch, invoke, anchor);
     const outcomes = await execute(entries, async (entry, send) => {
       if (entries.length === 3) {
-        const { pending } = singleTrade.readLedger(directory);
+        const { pending } = singleTrade.readLedger(directory, anchor);
         assert.deepEqual(pending.map(item => item.id), [request.requestId, 'B1', 'B2']);
         assert.equal(pending.reduce((sum, item) => sum + item.sdk, 0), 384);
       }
@@ -281,6 +283,21 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.equal((await s.lookup('fee', request, applicant, recovery, 'R')).status, 'rejected');
     assert.equal(f.calls.length, offset);
   }
+  if (mode === 'trial anchor SDK guard') {
+    const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
+    const path = join(directory, 'trial.jsonl');
+    const fs = require('node:fs');
+    const initial = fs.readFileSync(path);
+    await assert.rejects(confirmation.runTrial(batch, async entry => {
+      if (entry.id === a.id) {
+        fs.writeFileSync(path, initial);
+        await a.invoke();
+      }
+    }), /anchor mismatch/);
+    assert.equal(f.calls.length, offset);
+    await assert.rejects(confirmation.runTrial(batch, () => assert.fail()), /anchor mismatch/);
+    return;
+  }
   if (mode === 'trial host SDK guard') {
     const job = { ...s.job(tradeId, 'job.formCommission'), requestId: 'B1' };
     const different = s.bindSupplement({ ...manifest, feeId: data.base.feeVersionId }, ledger);
@@ -300,7 +317,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.equal(verifications, 1);
     assert.equal(f.calls.length, offset);
     assert.deepEqual(result.map(item => item.value), ['unknown', 'unknown', 'unknown']);
-    assert.equal(singleTrade.readLedger(directory).frozen, true);
+    assert.equal(singleTrade.readLedger(directory, anchor).frozen, true);
     return;
   }
   if (mode === 'trial restart SDK guard') {
@@ -308,10 +325,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
     const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
       const { singleTrade } = require(process.argv[1]);
-      singleTrade.runSynthetic(process.argv[2], () => 1, JSON.parse(process.argv[3]), () => process.exit(0));
-    `, script, directory, JSON.stringify(batch)]);
+      const anchor = require(process.argv[4]).syntheticAnchor(process.argv[5]);
+      singleTrade.runSynthetic(process.argv[2], () => 1, JSON.parse(process.argv[3]), () => process.exit(0), anchor);
+    `, script, directory, JSON.stringify(batch), require.resolve('./fr00-114-anchor.cjs'), anchor.directory]);
     assert.equal(child.status, 0, child.stderr.toString());
-    assert.deepEqual(singleTrade.readLedger(directory).pending.map(item => item.id), [a.id, 'B1', 'B2']);
+    assert.deepEqual(singleTrade.readLedger(directory, anchor).pending.map(item => item.id), [a.id, 'B1', 'B2']);
     const restart = s.bindSupplement(manifest, ledger);
     for (const attempts of [batch, [b('B3', 'succeeded')], [{ id: 'R', tradeId, phase: 2, kind: 'read',
       original: { id: a.id, ...a.original } }]]) {
@@ -345,7 +363,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       assert.deepEqual(outcome.map(item => item.value), ['unknown']);
       assert.equal(trace.length, 128);
       assert.equal(trace.at(-1)[2], 'database.abortTransaction');
-      assert.equal(singleTrade.readLedger(directory).frozen, true);
+      assert.equal(singleTrade.readLedger(directory, anchor).frozen, true);
       assert.deepEqual(f.snapshotKeys(), initialKeys);
       return;
     }
@@ -362,6 +380,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     if (mode.includes('unauthorized')) {
       const before = f.calls.length;
       assert.throws(() => s.bindSupplement(manifest), /REPAIR_TRIAL_LEDGER_REQUIRED/);
+      assert.throws(() => s.bindSupplement(manifest, { directory, clock: ledger.clock }), /REPAIR_TRIAL_LEDGER_REQUIRED/);
       assert.throws(() => s.bindSupplement({ ...manifest, applicantId: ctx.owner }, ledger), /REPAIR_TRIAL_INVALID_CONFIGURATION/);
       for (const [module, operation] of [['fee', 'history'], ['fee', 'propose'], ['trade', 'raiseObjection'],
         ['notification', 'list'], ['application', 'submit'], ['job', 'formCommission']]) {
@@ -426,7 +445,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   if (revoked) assert.equal(f.read(ctx.trades, tradeId).supplementDecisionAdmissionId, admission._id);
   if (unknown) {
     await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
-    assert.deepEqual(singleTrade.readLedger(directory).unknownIds, [a.id]);
+    assert.deepEqual(singleTrade.readLedger(directory, anchor).unknownIds, [a.id]);
     if (trial) f.removeFixture(ctx.tables.qualifications, manifest.applicantId);
     await run([{ id: 'R', tradeId, phase: 2, kind: 'read', original: { id: a.id, ...a.original },
       expected: revoked || mode.includes('limit') ? 'unknown' : 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery, 'R') }]);
@@ -435,7 +454,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       assert.equal(reads.length, 16);
       assert.equal(reads.at(-1)[2], 'database.abortTransaction');
       assert.equal(reads.some(row => /insert|modify/.test(row[2])), false);
-      assert.equal(singleTrade.readLedger(directory).frozen, true);
+      assert.equal(singleTrade.readLedger(directory, anchor).frozen, true);
       return;
     }
   } else {
@@ -444,12 +463,27 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const restart = s.bindSupplement(manifest, ledger);
       await assert.rejects(restart.runTrial([b('B3', 'succeeded')], () => assert.fail()), /duplicate id|phase exhausted/);
     }
+    if (mode === 'trial replay SDK guard') {
+      const restart = s.bindSupplement(manifest, ledger);
+      const before = f.calls.length;
+      const changed = { ...a, id: 'retry' };
+      assert.equal((await s.send('fee', { ...request, requestId: changed.id }, applicant, restart)).status, 'rejected');
+      for (const attempt of [a, changed, b('B1', 'deferred'), b('B3', 'succeeded')]) {
+        await assert.rejects(restart.runTrial([attempt], () => assert.fail()), /duplicate id|phase exhausted/);
+      }
+      assert.equal(f.calls.length, before);
+      const verify = state => ({
+        hash: state.hash, tradeId, approved: true, stopped: true, proofId: 'commission-proof',
+        manifestId: 'approved-rows', outcomes: ['succeeded', 'deferred', 'deferred', 'succeeded'],
+      });
+      assert.equal(singleTrade.assertCleanup(directory, anchor, verify), anchor.read());
+    }
     assert.equal(f.all(s.mapping.commissions).length, 1);
     assert.equal(f.all(s.mapping.commissions)[0]._id, tradeId);
     assert.equal(f.all(s.mapping.commissions)[0].commissionFen, 101);
   }
   assert.deepEqual(sequence, [...scans.map(scan => scan.id), a.id, unknown ? 'R' : 'B3']);
-  assert.equal(singleTrade.readLedger(directory).frozen, unknown);
+  assert.equal(singleTrade.readLedger(directory, anchor).frozen, unknown);
   assert.equal(trace.length, f.calls.length - offset);
   const count = id => trace.filter(row => row[0] === id).length;
   if (trial) {
