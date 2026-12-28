@@ -49,17 +49,19 @@ test('FR00-106 records the authorized one-timer removal and two quiet windows', 
   assert.match(reply, /12:25 和 12:30 两个自然调度点均无新调用，暂停两轮验收通过/);
 });
 
-test('FR00-106 keeps authorized restoration pending with prerequisites and two verification windows', () => {
-  assert.match(reply, /恢复已授权、尚未执行/);
-  assert.match(reply, /2026-12-31 维修真机端到端修复检查点前完成恢复和两轮验收，用户未指定更早时间[^\n]+当前部署版本[^\n]+再次确认回执集合为空[^\n]+最新用量页的资源包可用余额、待结抵扣、按量开关/);
-  assert.match(reply, /恢复同名触发器[^\n]+原 Cron、版本及完整配置一致[^\n]+连续两个自然调度窗口应各有一条成功执行[^\n]+`scanned=0`[^\n]+`deleted=0`[^\n]+`failed=0`/);
-  assert.match(reply, /失败即停[^\n]+停止追加写入[^\n]+状态不明时禁止重试/);
+test('FR00-106 records restoration with before and after read-only evidence and two passing windows', () => {
+  assert.match(reply, /恢复前[^\n]+资源包剩余 8668\.82 点、按量未开启[^\n]+集合总数为 0[^\n]+fcb63a5a-1655-46a1-9f3b-d7e659ddac27[^\n]+2026-12-28 北京时间 12:48[^\n]+按原配置保存/);
+  assert.match(reply, /前两轮均为 `\$LATEST`、HTTP 200、`SP09_RECEIPT_CADENCE`[^\n]+`scanned=0`、`deleted=0`、`failed=0`、`backlogMs=0`、`alert=false`/);
+  assert.match(reply, /12:55:07[^\n]+16da813e-35e7-40cd-9563-030bf5e6daee[^\n]+第一轮通过/);
+  assert.match(reply, /13:00:14[^\n]+b04f9db2-6fcf-494f-83ce-7c362ca51ef1[^\n]+第二轮通过/);
+  assert.match(reply, /13:05:07[^\n]+额外一轮同样全零/);
+  assert.match(reply, /12:50 不作判定[^\n]+恢复后独立只读回查回执集合总数仍为 0[^\n]+9e47b058-9bfe-48f2-bb02-a69044f60cb3[^\n]+恢复两轮验收通过，定时器保持运行/);
   assert.match(reply, /43 点局部模型[^\n]+管理面费用及抵扣归属待证[^\n]+现金批准额 ¥0/);
   assert.equal((10000 - 1331.18).toFixed(2), '8668.82');
-  assert.match(reply, /历史套餐用量截图[^\n]+资源包用量 1331\.18 点、按量用量 3275\.15 点[^\n]+若当期资源包仍为同一万点包[^\n]+推算剩余 8668\.82 点[^\n]+确切可用数、按量开关及是否产生实际现金费用待查最新页面/);
+  assert.match(reply, /历史套餐用量截图[^\n]+资源包用量 1331\.18 点、按量用量 3275\.15 点[^\n]+按同一万点包推算剩余 8668\.82 点[^\n]+恢复后的实际用量、扣点及现金费用未复核/);
 });
 
-test('FR00-106 planning and dispatcher handoff record completed pause and pending restoration', () => {
+test('FR00-106 planning and dispatcher handoff record passing pause and restoration without a cost claim', () => {
   for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
     const content = readDoc(name);
     assert.ok(content.includes(`[FR00-105](${reportName})`));
@@ -69,8 +71,8 @@ test('FR00-106 planning and dispatcher handoff record completed pause and pendin
     assert.match(entry, /工单 202612278243 答复/);
     assert.match(entry, /客服未实读，项目未试写/);
     assert.match(entry, /12:25、12:30 无新调用，暂停两轮验收通过/);
-    assert.match(entry, /恢复已授权、尚未执行[^\n]+复查集合为空、当前配置、可用余额和按量开关后[^\n]+12\/31 检查点前恢复并验收两个自然调度窗口/);
-    assert.match(entry, /43 点为局部模型，管理面费用待证，现金批准额 ¥0/);
+    assert.match(entry, /恢复前确认集合为空、资源包剩余 8668\.82 点、按量未开启[^\n]+12:48 按原配置恢复[^\n]+12:55:07、13:00:14 两轮验收通过，定时器保持运行/);
+    assert.match(entry, /43 点为局部模型，实际费用未复核，现金批准额 ¥0/);
   }
 
   for (const content of [reply, readDoc('first-release-plan-20261123.md'), readDoc('fr00-dispatch-handoff.md')]) {
