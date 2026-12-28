@@ -87,7 +87,7 @@ function fixture(context, demandKind, settings = {}) {
   const originalRequest = requester.request;
   context.after(() => { requester.request = originalRequest; });
   const calls = [];
-  const records = new Map();
+  let records = new Map();
   const sessions = new Map();
   const key = (name, id) => `${name}/${id}`;
   const seed = (name, id, fields) => records.set(key(name, id), { _id: id, ...fields });
@@ -305,6 +305,10 @@ function fixture(context, demandKind, settings = {}) {
     control: accountAccess.writeControl,
     readBinding: (view, principal) => accountAccess.readBinding(view, principal, true),
     snapshotKeys: () => new Set(records.keys()),
+    useFreshStore: () => {
+      assert.equal(sessions.size, 0);
+      records = new Map();
+    },
     setClock: (value) => { nowMilliseconds = value; },
     setReadOverride: (value) => { readOverride = value; },
     writeFixtures: (work) => runAtomic(work), writeEntrypoint, writeQuery, isolatedWrite, isolatedSelection, isolatedSelectionAs,
@@ -4625,6 +4629,7 @@ const batchCases = [
   ['FR00-98', ['pagination counts', 'lookup counts']],
   ['FR00-109', ['host separation']],
   ['FR00-110', ['single trade SDK guard', 'committed admission SDK guard', 'unknown SDK guard']],
+  ['FR00-111', ['triple SDK guard', 'triple unknown SDK guard', 'triple missing receipt SDK guard']],
 ];
 for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');

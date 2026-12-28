@@ -17,7 +17,8 @@ const singlePlan = {
   entries: singlePhases.reduce((sum, phase) => sum + phase.mutation + phase.read, 0),
   sdk: singlePhases.reduce((sum, phase) => sum + phase.mutation * sdkLimit('mutation') + phase.read * sdkLimit('read'), 0),
   buckets: Math.ceil(singleLimits.windowMinutes / 5) + 1,
-  digest: digest(JSON.stringify({ phases: singlePhases, limits: singleLimits, recovery: 'original-request-v1' })),
+  digest: digest(JSON.stringify({ phases: singlePhases, limits: singleLimits, recovery: 'original-request-v1',
+    batch: 'confirmation-B1-B2-v1' })),
 };
 
 function check(condition, reason) {
@@ -82,18 +83,36 @@ function append(directory, time, plan, transition) {
   }
 }
 
-// A concurrent A/B pair is reserved as one event before either worker starts.
+function isScan(entry, id) {
+  return entry.id === id && entry.kind === 'mutation' && entry.original?.subject === 'scheduler' &&
+    entry.original.operation === 'job.formCommission' && entry.original.key === id;
+}
+
+function checkSingleBatch(entries, requests) {
+  const [a, b1, b2] = requests;
+  const writes = entries.filter(entry => entry.kind === 'mutation');
+  if (requests.length === 3) {
+    check(!writes.length && a.kind === 'mutation' && a.original?.subject === 'applicant' &&
+      a.original.operation === 'fee.decide' && !['B1', 'B2', 'B3'].includes(a.id) &&
+      isScan(b1, 'B1') && isScan(b2, 'B2'), 'invalid batch');
+  } else if (writes.at(-1)?.triple && a.phase === 1) {
+    check(requests.length === 1 && isScan(a, 'B3'), 'expected B3');
+  }
+}
+
+// Reserve the entire group in one event before any worker starts.
 function reserveBatch(directory, time, requests, plan) {
   return append(directory, time, plan, (state, at) => {
     const { phases, limits } = plan;
     const recoveryPhase = phases.length - 1;
     check(!state.pending.length, 'unresolved reservation');
     check(at - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000, 'window exhausted');
-    check(Array.isArray(requests) && requests.length >= 1 && requests.length <= 2, 'invalid batch');
+    check(Array.isArray(requests) && requests.length >= 1 && requests.length <= (plan === singlePlan ? 3 : 2), 'invalid batch');
     const phase = requests[0].phase;
     check(Number.isInteger(phase) && phases[phase], 'invalid phase');
     check(phase >= (state.entries.at(-1)?.phase ?? 0), 'phase reversed');
     check(!state.frozen || phase === recoveryPhase, 'unknown outcome');
+    if (plan === singlePlan) checkSingleBatch(state.entries, requests);
     const entries = state.entries.slice();
     const batch = [];
     for (const { id, kind, phase: index, original, tradeId } of requests) {
@@ -103,6 +122,7 @@ function reserveBatch(directory, time, requests, plan) {
       const used = entries.filter(item => item.phase === phase && item.kind === kind).length;
       check(used < phases[phase][kind], 'phase exhausted');
       const entry = { phase, id, kind, sdk: sdkLimit(kind) };
+      if (requests.length === 3) entry.triple = true;
       if (plan === singlePlan) check(tradeId === state.tradeId, 'wrong trial trade');
       if (plan === singlePlan && phase === recoveryPhase) {
         const source = state.entries.find(item => item.id === original?.id && item.kind === 'mutation' &&

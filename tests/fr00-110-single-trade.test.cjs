@@ -69,7 +69,7 @@ test('FR00-110 synthetic setup and cleanup reserve each attempt and stop on limi
   assert.equal(plan.fixtureRows, 32);
 });
 
-test('FR00-110 single trade cannot admit three concurrent requests or start during an unfinished pair', async () => {
+test('FR00-110 rejects an unrecognized triple and cannot start during an unfinished pair', async () => {
   const directory = require('node:fs').mkdtempSync(join(require('node:os').tmpdir(), 'fr110-'));
   singleTrade.createLedger(directory, 0, 'trade');
   const batch = ['A', 'B1', 'B2'].map(id => ({ id, tradeId: 'trade', phase: 1, kind: 'mutation',
