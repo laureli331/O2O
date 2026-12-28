@@ -17,6 +17,8 @@ import { createLocalRepairRouter } from '../../apps/cloud-functions/src/entrypoi
 import { createCloudBaseRepairPublicGateway, type RepairPublicTrustedPorts } from '../../apps/cloud-functions/src/adapters/repair-public-cloudbase';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from '../../apps/cloud-functions/src/adapters/identity-withdrawal-cloudbase';
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
+import { parseOperationResultQuery } from '../../packages/shared/src/contracts/operation-result-query';
+import { parseRepairFeeRequest } from '../../packages/shared/src/contracts/repair-public-command';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
 export const expectedEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
@@ -120,6 +122,22 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     time: config.time, sha256: config.sha256, repair: config.repair, trusted: config.publicRepair,
     expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation }) : undefined;
   const repair = createLocalRepairRouter({ write, writeQuery, select, selectionQuery, withdrawalResult, publicRepair });
+  if (config.publicRepair?.singleTradeTrial) {
+    // Expose only the local trial routes, including when other handlers share this bundle.
+    const cloud = async (event: unknown, context: unknown) => {
+      if (typeof event === 'object' && event && Object.keys(event).length === 2 && Object.hasOwn(event, 'module')
+        && Object.hasOwn(event, 'request') && 'module' in event && 'request' in event) {
+        const { module, request } = event;
+        const query = module === 'operation' && parseOperationResultQuery(request);
+        if ((module === 'fee' && parseRepairFeeRequest(request)?.operation === 'decide')
+          || (query && query.payload.module === 'fee' && query.payload.originalOperation === 'decide')) {
+          return repair.cloud({ module, request }, context);
+        }
+      }
+      return { transportError: 'ACCESS_DENIED' } as const;
+    };
+    return { cloud, scanRepairSupplement: publicRepair?.scanRepairSupplement };
+  }
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
     findBindingsForRead: query.findBindingsForRead }), fallback, repair);

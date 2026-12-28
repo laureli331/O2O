@@ -5,7 +5,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const { mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { singleTrade, model } = require('../../tools/fr00-99-repair-budget.cjs');
+const { singleTrade, singleTradeProjection } = require('../../tools/fr00-99-repair-budget.cjs');
 const { expiresAt } = require('./fr00-95-supplement.cjs');
 
 const actions = {
@@ -40,7 +40,7 @@ async function prepareProjection(ctx, s, data, missingReceipt) {
     assert.equal(row?._id, id, name);
     return { name, id, row: structuredClone(row) };
   });
-  const capacity = model(true);
+  const capacity = singleTradeProjection();
   const expectedKeys = rows.map(({ name, id }) => name + '/' + id);
   assert.equal(new Set(expectedKeys).size, rows.length);
   assert.ok(rows.length <= capacity.fixtureRows);
@@ -92,17 +92,41 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const data = await s.revised('fr110');
   const { tradeId } = data;
   const request = data.decide('confirm', data.next.feeVersionId);
-  const recovery = s.bindSupplement();
+  const trial = mode.startsWith('trial');
+  const manifest = trial ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
+    requestId: request.requestId, operationKey: request.operationKey } : undefined;
+  const recovery = s.bindSupplement(manifest);
+  const confirmation = trial ? s.bindSupplement(manifest) : undefined;
+  if (trial) other = s.bindSupplement(manifest);
   const committed = mode !== 'single trade SDK guard';
-  const triple = mode.startsWith('triple');
+  const existing = mode.startsWith('existing trade');
+  const triple = trial || existing || mode.startsWith('triple');
   const missingReceipt = mode.includes('missing receipt');
-  const unknown = mode.includes('unknown');
+  const revoked = mode.includes('revoked');
+  const unknown = mode.includes('unknown') || revoked;
   f.setClock(expiresAt);
   await host.seal(tradeId, expiresAt - 1);
   assert.equal(f.snapshotKeys().size, 60);
   const historyKeys = f.snapshotKeys();
   if (triple) await prepareProjection(ctx, s, data, missingReceipt);
+  if (existing) {
+    f.removeFixture(ctx.tables.qualifications, ctx.owner);
+    f.removeFixture(ctx.tables.qualifications, 'applicant');
+  }
   const initialKeys = f.snapshotKeys();
+  const allowedKeys = new Set(initialKeys);
+  if (trial) {
+    const { documentId } = ctx.createIdempotencyDocumentId({
+      trustedScope: JSON.stringify([manifest.applicantId, manifest.feeId]),
+      operation: 'public.fee.decide', operationKey: manifest.operationKey,
+    }, f.gatewayConfig.sha256);
+    allowedKeys.add(collections.idempotency + '/' + documentId);
+    allowedKeys.add(s.mapping.admissions + '/' + documentId);
+    allowedKeys.add(s.mapping.commissions + '/' + tradeId);
+    allowedKeys.add(s.mapping.objections + '/' + tradeId);
+    allowedKeys.add(ctx.proofScope + '/' + request.objectId);
+    allowedKeys.add(ctx.proofScope + '/' + data.base.feeVersionId);
+  }
   const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
   singleTrade.createLedger(directory, 0, tradeId);
   const scope = new AsyncLocalStorage();
@@ -127,6 +151,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     synthetic_fr97_trade_order: ['ru', 'r', ''],
   };
   const observedRights = new Set();
+  if (trial) rights[ctx.tables.qualifications] = ['r', 'r', ''];
   f.guardRequests(async (params, stub) => {
     const sender = scope.getStore();
     assert.ok(sender, 'unreserved SDK call');
@@ -138,13 +163,28 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         const permission = action === 'read' ? 'r' : params.action === 'database.insertDocument' ? 'i' : 'u';
         const name = params.collectionName;
         assert.ok(rights[name]?.[role].includes(permission), name + ':' + permission);
+        if (trial) {
+          const row = permission === 'i' ? JSON.parse(params.data[0]) : JSON.parse(params.query);
+          const key = name + '/' + row._id;
+          if (name === ctx.outbox) {
+            assert.equal(row.tradeId, tradeId);
+            assert.equal(row.feeId, manifest.feeId);
+            assert.equal(row.requestId, manifest.requestId);
+            assert.ok([manifest.publisherId, manifest.applicantId].includes(row.recipientId));
+          } else assert.ok(allowedKeys.has(key), key);
+          if (name === ctx.tables.qualifications && role === 0) assert.equal(row._id, manifest.applicantId);
+          if (name === ctx.tables.bindings) {
+            const expected = mode.includes('unauthorized') ? manifest.publisherId : manifest.applicantId;
+            assert.equal(f.read(name, row._id)?.accountId, expected);
+          }
+        }
         if (triple && !missingReceipt && permission === 'r') {
           const key = name + '/' + JSON.parse(params.query)._id;
           assert.ok(!historyKeys.has(key) || initialKeys.has(key), 'omitted history row: ' + key);
         }
         observedRights.add(name + ':' + role + ':' + permission);
       }
-      trace.push([entry.id, params.collectionName, params.action]);
+      trace.push([entry.id, params.collectionName, params.action, params.transactionId, params.query && JSON.parse(params.query)._id]);
       return stub();
     });
     return result;
@@ -167,8 +207,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       }
       assert.equal(result.status, call.expected);
       if (entry.kind === 'read') {
-        assert.equal(result.value.original.requestId, request.requestId);
-        assert.equal(result.value.original.status, 'succeeded');
+        assert.equal(result.requestId, entry.id);
+        if (result.status === 'succeeded') {
+          assert.equal(result.value.original.requestId, request.requestId);
+          assert.equal(result.value.original.status, 'succeeded');
+        }
       }
       sequence.push(entry.id);
       return result.status === 'unknown' ? 'unknown' : 'known';
@@ -180,16 +223,17 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     id, tradeId, phase: 1, kind: 'mutation', original: { subject, operation, key }, invoke, expected,
   });
   const a = write(request.requestId, 'applicant', 'fee.decide', request.operationKey,
-    () => s.send('fee', request, applicant), unknown ? 'unknown' : missingReceipt ? 'rejected' : 'succeeded');
+    () => s.send('fee', request, applicant, confirmation), unknown ? 'unknown' : missingReceipt ? 'rejected' : 'succeeded');
   const b = (id, expected) => write(id, 'scheduler', 'job.formCommission', id,
     () => other.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: id }), expected);
-  const barriers = (triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
+  const barriers = (revoked ? [] : triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
     index, entered: ctx.latch(), resume: ctx.latch(),
   }));
   let observed = 0;
   f.onCommit(async session => {
     if (![...session.writes.keys()].some(key => key.startsWith(s.mapping.admissions + '/'))) return;
     const index = ++observed;
+    if (revoked && index === 1) f.removeFixture(ctx.tables.qualifications, manifest.applicantId);
     const barrier = barriers.find(item => item.index === index);
     if (barrier) {
       barrier.entered.release();
@@ -222,6 +266,57 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     return scan;
   });
   const offset = f.calls.length;
+  if (trial && ['missing', 'expired', 'mismatched', 'unauthorized'].some(name => mode.includes(name))) {
+    const { qualifications } = ctx.tables;
+    const deny = async (entry, expected = 'rejected') => {
+      const { result, writes } = await s.unchanged(() => run([{ ...entry, expected }]));
+      assert.deepEqual(writes, []);
+      assert.deepEqual(result, ['known']);
+    };
+    const actor = manifest.applicantId;
+    if (mode.includes('unauthorized')) {
+      const before = f.calls.length;
+      assert.throws(() => s.bindSupplement({ ...manifest, applicantId: ctx.owner }), /REPAIR_TRIAL_INVALID_CONFIGURATION/);
+      for (const [module, operation] of [['fee', 'history'], ['fee', 'propose'], ['trade', 'raiseObjection'],
+        ['notification', 'list'], ['application', 'submit'], ['job', 'formCommission']]) {
+        assert.deepEqual(await s.send(module, { ...request, operation }, applicant, confirmation), { transportError: 'ACCESS_DENIED' });
+      }
+      assert.equal(other.scanDue, undefined);
+      assert.equal(other.expireTrade, undefined);
+      assert.equal(other.http, undefined);
+      assert.equal((await other.scanRepairSupplement('other', s.job('other', 'job.formCommission'))).status, 'rejected');
+      assert.equal((await other.scanRepairSupplement(tradeId, s.job(tradeId, 'job.scanDue'))).status, 'rejected');
+      assert.equal((await other.scanRepairSupplement(tradeId, applicant)).status, 'rejected');
+      const job = s.job(tradeId, 'job.formCommission');
+      for (const change of [{ environmentId: 'other' }, { tradeId: 'other' }, { requestId: '' }, { requestId: 'B4' }, { source: 'http' }]) {
+        assert.equal((await other.scanRepairSupplement(tradeId, { ...job, ...change })).status, 'rejected');
+      }
+      for (const change of [{ environmentId: 'other' }, { appId: 'other' }, { source: 'http' }]) {
+        assert.equal((await s.send('fee', request, { ...applicant, ...change }, confirmation)).status, 'rejected');
+      }
+      for (const change of [{ objectId: data.base.feeVersionId }, { requestId: 'wrong' }, { operationKey: 'wrong' }]) {
+        assert.equal((await s.send('fee', { ...request, ...change }, applicant, confirmation)).status, 'rejected');
+      }
+      assert.deepEqual(await s.lookup('notification', request, applicant, recovery), { transportError: 'ACCESS_DENIED' });
+      assert.equal((await s.lookup('fee', { ...request, objectId: data.base.feeVersionId }, applicant, recovery)).status, 'rejected');
+      assert.equal(f.calls.length, before);
+      await deny({ ...a, invoke: () => s.send('fee', request, ctx.invocation, confirmation) });
+      assert.equal(trace.some(([, name]) => name === qualifications), false);
+      return;
+    }
+    if (mode.includes('missing')) f.removeFixture(qualifications, actor);
+    if (mode.includes('expired')) f.seed(qualifications, actor, { accountId: actor, phoneVerification: 'verified', identity: { state: 'expired' } });
+    if (mode.includes('mismatched')) f.seed(qualifications, actor, { ...f.read(qualifications, actor), accountId: ctx.owner });
+    await deny(a);
+    await deny(b('B1', 'rejected'));
+    f.qualify(actor);
+    f.removeFixture(qualifications, ctx.owner);
+    await deny(b('B2', 'rejected'));
+    assert.equal(observed, 0);
+    assert.equal(f.all(s.mapping.commissions).length, 0);
+    assert.deepEqual(trace.filter(([, name]) => name === qualifications).map(row => row[4]), [actor, ctx.owner, actor, ctx.owner]);
+    return;
+  }
   if (missingReceipt) {
     const confirm = a.invoke;
     a.invoke = async () => {
@@ -238,14 +333,17 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   }
   assert.deepEqual(await run([a, ...scans]), [unknown ? 'unknown' : 'known', ...scans.map(() => 'known')]);
   assert.equal(f.all(s.mapping.commissions).length, 0);
-  assert.equal(f.read(fees, data.next.feeVersionId).state, 'effective');
-  assert.equal(f.read(ctx.settlements, tradeId).serviceFen, 2010);
-  assert.equal(f.all(s.mapping.admissions).find(row => row.requestId === request.requestId).state, 'processed');
+  assert.equal(f.read(fees, data.next.feeVersionId).state, revoked ? 'pending' : 'effective');
+  assert.equal(f.read(ctx.settlements, tradeId).serviceFen, revoked ? 1010 : 2010);
+  const admission = f.all(s.mapping.admissions).find(row => row.requestId === request.requestId);
+  assert.equal(admission.state, revoked ? 'received' : 'processed');
+  if (revoked) assert.equal(f.read(ctx.trades, tradeId).supplementDecisionAdmissionId, admission._id);
   if (unknown) {
     await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
     assert.deepEqual(singleTrade.readLedger(directory).unknownIds, [a.id]);
+    if (trial) f.removeFixture(ctx.tables.qualifications, manifest.applicantId);
     await run([{ id: 'R', tradeId, phase: 2, kind: 'read', original: { id: a.id, ...a.original },
-      expected: 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery) }]);
+      expected: revoked ? 'unknown' : 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery, 'R') }]);
   } else {
     assert.deepEqual(await run([b('B3', 'succeeded')]), ['known']);
     assert.equal(f.all(s.mapping.commissions).length, 1);
@@ -256,8 +354,22 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   assert.equal(singleTrade.readLedger(directory).frozen, unknown);
   assert.equal(trace.length, f.calls.length - offset);
   const count = id => trace.filter(row => row[0] === id).length;
-  assert.deepEqual([count(a.id), count('B1'), count('B2'), count('B3'), count('R')],
-    [105, triple || !committed ? 10 : 0, committed ? 4 : 0, unknown ? 0 : 21, unknown ? 7 : 0]);
+  if (trial) {
+    const controls = trace.filter(([, name, action]) => name === ctx.tables.controls && action === 'database.modifyDocument');
+    assert.deepEqual(new Set(controls.filter(([id]) => id === a.id).map(row => row[4])), new Set([manifest.publisherId, manifest.applicantId]));
+    if (!unknown) assert.deepEqual(new Set(controls.filter(([id]) => id === 'B3').map(row => row[4])), new Set([manifest.publisherId, manifest.applicantId]));
+  }
+  if (revoked) {
+    assert.equal(count('R'), 7);
+    assert.equal(count('B3'), 0);
+    assert.equal(trace.filter(([, name]) => name === ctx.tables.qualifications).length, 2);
+    assert.equal(trace.some(([id, , action]) => id === 'R' && /insert|modify/.test(action)), false);
+    return;
+  }
+  const expectedCounts = trial
+    ? [107, 12, 6, unknown ? 0 : 23, unknown ? 7 : 0]
+    : [105, triple || !committed ? 10 : 0, committed ? 4 : 0, unknown ? 0 : 21, unknown ? 7 : 0];
+  assert.deepEqual([count(a.id), count('B1'), count('B2'), count('B3'), count('R')], expectedCounts);
   assert.equal(trace.some(([id, , action]) => id === 'R' && /insert|modify/.test(action)), false);
   assert.equal(trace.some(([id, , action]) => ['B1', 'B2'].includes(id) && /insert|modify/.test(action)), false);
   assert.equal(trace.filter(([, name, action]) => name === s.mapping.commissions && action === 'database.insertDocument').length,
@@ -267,7 +379,18 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     role === (unknown ? 1 : 2) ? [] : [...rules].map(op => name + ':' + role + ':' + op)));
   const actual = [...observedRights].filter(key => !unknown || !key.includes(':1:'));
   assert.deepEqual(actual.sort(), expected.sort());
-  assert.ok(!trace.some(([, name]) => name === ctx.tables.qualifications));
+  const reads = trace.filter(([, name]) => name === ctx.tables.qualifications);
+  if (!trial) assert.equal(reads.length, 0);
+  else {
+    assert.equal(reads.length, unknown ? 6 : 8);
+    const applicantReads = reads.filter(([id]) => id === a.id);
+    assert.equal(new Set(applicantReads.map(row => row[3])).size, 2);
+    for (const [entry, , , tx] of reads) {
+      const requests = trace.filter(row => row[0] === entry && row[3] === tx);
+      assert.ok(requests.some(([, name]) => name === ctx.trades));
+      if (entry === a.id || entry === 'B3') assert.ok(requests.some(([, , action]) => /insert|modify/.test(action)));
+    }
+  }
 }
 
 module.exports = { verifySingleTrade };

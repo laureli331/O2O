@@ -14,7 +14,7 @@ import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } f
 import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, insertRepairProposalNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
-import { createRepairFeeService, type RepairFeePorts } from '../../../../packages/shared/src/application/repair-fee';
+import { createRepairFeeService, type RepairFeePorts, type SingleRepairTradeTrial } from '../../../../packages/shared/src/application/repair-fee';
 import { createLinkedRepairProposal, createRepairProposalWithdrawal, RepairProofRejected, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
@@ -29,6 +29,7 @@ import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
+    readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
     readonly supplement?: {
@@ -61,6 +62,10 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const { collections: c, repair, trusted } = config;
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
+  const trial = trusted.singleTradeTrial && { ...trusted.singleTradeTrial };
+  if (trial !== undefined && (!trial || !fee || !trusted.supplement || !lifecycle
+    || ![trial.tradeId, trial.feeId, trial.publisherId, trial.applicantId, trial.operationKey, trial.requestId].every(supplementId)
+    || trial.publisherId === trial.applicantId)) throw new Error('REPAIR_TRIAL_INVALID_CONFIGURATION');
   const files = trusted.proofFiles;
   const upload = files?.upload;
   if (upload !== undefined && (!upload || ![upload.createFile, upload.updateFile, upload.createGrant, upload.createScope,
@@ -207,17 +212,19 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   }
   function feeService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
     if (!fee) throw new Error('REPAIR_FEE_UNAVAILABLE');
-    return createRepairFeeService({ ...common, ...accounts.writeControl, resolveAccount, ...fee, supplement,
+    return createRepairFeeService<SelectionTransaction>({ ...common, ...accounts.writeControl, resolveAccount, ...fee, supplement,
+      trial: trial && { ...trial, readQualification: (tx, id) => accounts.readQualification(tx, id, true) },
       mayReadProof: proofService(resolveAccount)?.mayReadProof, readFile: files?.readFile,
       readChange: lifecycle?.readChange, notify: insertRepairFeeNotice });
   }
   async function scanRepairSupplement(tradeId: unknown, context: unknown) {
-    if (!supplement || !lifecycle || !supplementId(tradeId)) return { status: 'rejected' };
+    if (!supplement || !lifecycle || !supplementId(tradeId) || (trial && trial.tradeId !== tradeId)) return { status: 'rejected' };
     try {
       const job = lifecycle.readVerifiedInternalInvocation(context);
+      const requestId = data(job, 'requestId');
       if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.formCommission'
         || data(job, 'environmentId') !== config.expectedEnvironmentId || data(job, 'tradeId') !== tradeId
-        || !supplementId(data(job, 'requestId'))) return { status: 'rejected' };
+        || !supplementId(requestId) || (trial && !['B1', 'B2', 'B3'].includes(requestId))) return { status: 'rejected' };
       return await ordered(tradeId, () => feeService(async () => null).scan(tradeId));
     } catch { return { status: 'unknown' }; }
   }
@@ -260,7 +267,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     scan: (item, guard) => ordered(item.tradeId, () => feeService(async () => null).scan(item.tradeId, guard)),
   }) : undefined;
   async function scanDue(objectId: unknown, input: unknown, context: unknown) {
-    if (!scanBatch || !lifecycle || objectId !== 'scan') return { status: 'rejected' } as const;
+    if (trial || !scanBatch || !lifecycle || objectId !== 'scan') return { status: 'rejected' } as const;
     let job: unknown;
     try { job = lifecycle.readVerifiedInternalInvocation(context); }
     catch { return { status: 'rejected' } as const; }
@@ -396,6 +403,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         const action = original ?? operation;
         const lookup = mode === 'feeQuery';
         const objectId = data(input, 'objectId');
+        if (trial && (action !== 'decide' || objectId !== trial.feeId)) {
+          return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+        }
         if (action === 'raiseObjection') {
           if (!supplement || !supplementId(objectId)) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           const service = createRepairFeeObjection({ ...common, ...accounts.writeControl, resolveAccount, ...fee, store: supplement });
@@ -418,16 +428,22 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         const service = feeService(resolveAccount);
         const command = !lookup && supplement ? parseRepairFeeRequest(input) : null;
         if (command?.operation === 'decide') {
+          if (trial && (trial.requestId !== requestId || trial.operationKey !== command.operationKey)) {
+            return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+          }
           const target = await runAtomic(async tx => {
             const accountId = await resolveAccount(tx);
+            if (trial && accountId !== trial.applicantId) return null;
             const version = await fee.readFee(tx, command.objectId);
             return accountId && supplementRow(version) && version.approverId === accountId && supplementId(version.tradeId) ? version.tradeId : null;
           });
+          if (trial && target !== trial.tradeId) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           if (target) return await ordered(target, async () => {
             const ended = await runAtomic(async tx => {
               const trade = await common.readTrade(tx, target);
               return supplementRow(trade) && trade.state === 'ended';
             });
+            if (!ended && trial) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
             if (!ended) return service.execute(input, false);
             const accepted = await service.execute(input, false, true);
             return accepted?.status === 'admitted' ? service.execute(input, false) : accepted;

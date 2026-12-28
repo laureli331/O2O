@@ -18,7 +18,7 @@ const singlePlan = {
   sdk: singlePhases.reduce((sum, phase) => sum + phase.mutation * sdkLimit('mutation') + phase.read * sdkLimit('read'), 0),
   buckets: Math.ceil(singleLimits.windowMinutes / 5) + 1,
   digest: digest(JSON.stringify({ phases: singlePhases, limits: singleLimits, recovery: 'original-request-v1',
-    batch: 'confirmation-B1-B2-v1' })),
+    batch: 'confirmation-B1-B2-v1', trial: 'qualification-v1' })),
 };
 
 function check(condition, reason) {
@@ -273,15 +273,16 @@ const singleTrade = Object.freeze({
   runSynthetic: runSingleTrade,
 });
 
-function model(singleTrade = false) {
+function model(singleTrade = false, projection = false) {
   const resources = { collections: 28, indexes: 4, functions: 3 };
   const count = Object.values(resources).reduce((total, n) => total + n, 0);
   // A separate proposal for one confirmation path, with identity and recovery slots.
   const { entries, sdk, buckets: trialBuckets } = singleTrade ? singlePlan : fullPlan;
-  const fixtureRows = (singleTrade ? 1 : 24) * 16 + 16;
+  const fixtureRows = singleTrade && projection ? 20 : (singleTrade ? 1 : 24) * 16 + 16;
   const rows = fixtureRows + sdk;
   const pages = resources.collections * (Math.ceil(rows / 100) + 1);
-  const setup = { management: count * 5 + 4, fixture: fixtureRows * 2 };
+  // The fixed projection uses one transaction for all inserts and readbacks.
+  const setup = { management: count * 5 + 4, fixture: fixtureRows * 2 + (singleTrade && projection ? 2 : 0) };
   const cleanup = { management: count * 5 + 4, pages, ownership: rows, deletion: rows, verify: rows };
   const sum = group => Object.values(group).reduce((total, n) => total + n, 0);
   const api = entries + sdk + sum(setup) + sum(cleanup);
@@ -299,5 +300,6 @@ function model(singleTrade = false) {
     estimate: Math.ceil(sum(points)), approvedCashYuan: limits.approvedCashYuan };
 }
 
-module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model };
+const singleTradeProjection = () => model(true, true);
+module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model, singleTradeProjection };
 if (require.main === module) console.log(JSON.stringify({ full: model(), singleTrade: model(true) }, null, 2));

@@ -2,6 +2,7 @@ import { parseRepairFeeRequest } from '../contracts/repair-public-command';
 import { parseOperationResultQuery } from '../contracts/operation-result-query';
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { isCnyFen } from '../contracts/money';
+import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
 import { finishOrdinaryDecision, ordinaryScope, type LinkedProposalPorts } from './repair-linked-proposal';
@@ -37,7 +38,18 @@ export interface RepairFeePorts<T> {
     linkedContent?: LinkedContentDecision; amounts?: { serviceFen: number; expenseFen: number } }) => Promise<unknown>;
   readonly readSettlement: (tx: T, tradeId: string) => Promise<unknown>;
 }
+/** Local isolated trial only. Regular settlement and historical reads have their own authorization. */
+export interface SingleRepairTradeTrial {
+  readonly tradeId: string;
+  readonly feeId: string;
+  readonly publisherId: string;
+  readonly applicantId: string;
+  readonly operationKey: string;
+  readonly requestId: string;
+}
+
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
+  readonly trial?: SingleRepairTradeTrial & { readonly readQualification: (tx: T, accountId: string) => Promise<unknown> };
   readonly proposal?: LinkedProposalPorts<T>;
   readonly supplement?: RepairSupplementStore<T>;
   readonly readContactVersion?: (tx: T, id: string) => Promise<unknown>;
@@ -73,6 +85,16 @@ function settlementProjection(value: unknown) {
 }
 
 export function createRepairFeeService<T>(p: Ports<T>) {
+  const trial = p.trial;
+  function inTrial(trade: Row) {
+    return !trial || (trade._id === trial.tradeId && trade.state === 'ended'
+      && trade.publisherAccountId === trial.publisherId && trade.applicantAccountId === trial.applicantId);
+  }
+
+  async function qualified(tx: T, account: string) {
+    return !trial || evaluateAccountQualification(account, await trial.readQualification(tx, account)).qualified;
+  }
+
   async function linkedContent(tx: T, trade: Row, fee: Row, facts: Row, command: Decide, account: string, other: string, now: number) {
     const changeId = fee.linkedChangeId;
     const baseTermsId = trade.termsId;
@@ -182,12 +204,22 @@ export function createRepairFeeService<T>(p: Ports<T>) {
   }
 
   async function decide(tx: T, account: string, objectId: string, requestId: string, key: string, command?: Decide, admit = false) {
+    if (trial && (trial.applicantId !== account || trial.feeId !== objectId || trial.operationKey !== key
+      || (command && trial.requestId !== requestId))) return rejected(requestId, 'FEE_NOT_VISIBLE');
     const fee = await p.readFee(tx, objectId);
-    if (!row(fee) || fee._id !== objectId || !id(fee.stageId) || !id(fee.tradeId) || fee.approverId !== account) {
+    if (!row(fee) || fee._id !== objectId || !id(fee.stageId) || !id(fee.tradeId) || fee.approverId !== account
+      || (trial && fee.tradeId !== trial.tradeId)) {
       return rejected(requestId, 'FEE_NOT_VISIBLE');
     }
     const current = await scope(tx, fee.stageId, account);
-    if (!current || current.tradeId !== fee.tradeId || fee.authorId !== current.other) return rejected(requestId, 'FEE_NOT_VISIBLE');
+    if (!current || current.tradeId !== fee.tradeId || fee.authorId !== current.other || !inTrial(current.trade)) {
+      return rejected(requestId, 'FEE_NOT_VISIBLE');
+    }
+    if (command && !await qualified(tx, account)) {
+      // A committed admission still needs reconciliation if the next transaction loses qualification.
+      if (current.trade.supplementDecisionAdmissionId != null) return { status: 'unknown', requestId } as const;
+      return rejected(requestId, 'ACCESS_DENIED');
+    }
     const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([account, objectId]), operation: 'public.fee.decide', operationKey: key }, p.sha256);
     if (!claim.ok) throw new Error('FEE_KEY_UNCONFIRMED');
     const digest = command && p.sha256(JSON.stringify([command.expectedVersion, command.decision, command.reason, command.linkedChangeVersion]));
@@ -195,6 +227,7 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     if (prior !== null) {
       if (!row(prior) || prior._id !== claim.documentId || prior.operation !== 'fee.decide' || prior.accountId !== account
         || prior.objectId !== objectId || prior.tradeId !== fee.tradeId || prior.stageId !== fee.stageId || !id(prior.requestId)
+        || (trial && prior.requestId !== trial.requestId)
         || typeof prior.digest !== 'string' || !/^[a-f0-9]{64}$/.test(prior.digest) || !row(prior.value)
         || !positive(prior.value.version) || !positive(fee.version) || fee.version < prior.value.version
         || (prior.value.state !== '已生效' && prior.value.state !== '拒绝')) return rejected(requestId, 'FEE_NOT_VISIBLE');
@@ -327,6 +360,8 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       if (permission && permission !== 'allowed') return { status: permission };
       const store = p.supplement;
       const trade = await p.readTrade(tx, tradeId);
+      if (trial && (!row(trade) || !inTrial(trade) || !await qualified(tx, trial.publisherId)
+        || !await qualified(tx, trial.applicantId))) return { status: 'rejected' } as const;
       const now = p.nowMilliseconds();
       const deferred = { status: 'deferred' } as const;
       if (!store || !row(trade) || trade._id !== tradeId || trade.contactAccessVersion !== 1 || !positive(now)

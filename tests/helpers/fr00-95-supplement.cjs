@@ -16,11 +16,11 @@ function candidateSupplementFixture(ctx, makeBatch) {
     objections: 'synthetic_fr95_objections', objectionNotes: 'synthetic_fr95_objection_notes' };
   const supplement = { ...mapping, updateSettlement: async (tx, id, row) => (await tx.collection(settlements).doc(id).update(row)).updated,
     ...(makeBatch ? { batch: makeBatch(mapping) } : {}) };
-  const bindSupplement = () => bind({ proofFiles, supplement });
+  const bindSupplement = (singleTradeTrial) => bind({ proofFiles, supplement, singleTradeTrial });
   const gateway = bindSupplement();
   const send = (module, request, caller = invocation, target = gateway) => target.cloud({ module, request }, caller);
-  const lookup = (module, request, caller = invocation, target = gateway) => send('operation', { protocolVersion: 1,
-    operation: 'getResult', objectId: request.objectId, requestId: 'fr95-lookup',
+  const lookup = (module, request, caller = invocation, target = gateway, requestId = 'fr95-lookup') => send('operation', { protocolVersion: 1,
+    operation: 'getResult', objectId: request.objectId, requestId,
     payload: { module, originalOperation: request.operation, originalOperationKey: request.operationKey } }, caller, target);
   const job = (tradeId, scope) => ({ source: 'internal-job', environmentId, scope, tradeId, requestId: 'fr95-worker' });
   const scan = (tradeId, target = gateway) => target.scanRepairSupplement(tradeId, job(tradeId, 'job.formCommission'));
