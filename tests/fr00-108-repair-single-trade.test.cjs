@@ -254,8 +254,14 @@ test('single trial cost and operational gates agree with the dispatch handoff', 
   assert.match(detail, /243 次.*618 次.*2323 次.*3184 次.*2\.59 次\/秒/);
   assert.match(detail, /193 点.*实际费用上限未证，点数额度待批，新增现金批准额 ¥0/);
   assert.match(detail, /两个真实宿主的共享原子性.*真实 SDK 发出位置待验/);
+  assert.match(detail, /用户提供的上海隔离环境概览截图.*8668\.38 点.*套餐剩余 0 点.*按量计费未开启.*3275\.15 点/);
+  assert.match(detail, /自动续费未开启.*2027-01-15.*8668\.82 点.*0\.44 点/);
+  assert.match(detail, /截图缺少用量统计时间和 PG 明细.*扣点归因.*现金明细仍待核对/);
   assert.match(detail, /FR00\/SP08 未通过，FR01 未放行，OPPO B 挂起，A3-03 保持 HOLD，12\/31 检查点不变/);
   for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-107-repair-device-checkpoint.md']) {
     assert.match(readDoc(name), /\[FR00-108[^\]]*\]\(fr00-108-repair-single-trade-budget\.md\)/);
+  }
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
+    assert.match(readDoc(name), /\[FR00-108\].*8668\.38 点.*按量未开启.*PG 明细.*隔离试跑/);
   }
 });
