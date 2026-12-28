@@ -25,6 +25,8 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
     assert.ok(readDoc(name).includes(`[FR00-118](${filename})`), name);
   }
+  assert.match(evidence, /2026-12-16 00:00:00.*2027-01-15 23:59:59.*4\.47 万点.*130\.58 核时.*5\.57 GB·时.*按小时更新.*刷新频率.*粒度待核.*统计截止.*剩余.*5 分钟段均未显示/);
+  assert.match(evidence, /¥160\.46.*现金支付.*正式 SP09 的 CLS.*未提供可归属隔离 PG 的账单证据.*待结和本批增量现金上界/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
