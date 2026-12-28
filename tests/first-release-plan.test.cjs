@@ -3,6 +3,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-107 links the device and isolated PG gates to the FR00-99 single-trade model', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-107-repair-device-checkpoint.md';
+  const doc = readDoc(filename);
+  const { model } = require('../tools/fr00-99-repair-budget.cjs');
+  const budget = model(true);
+  const rows = [...doc.matchAll(/^\| [^|]+ \| (\d+) (写|读) \| /gm)];
+  const writes = rows.filter(([, , kind]) => kind === '写').reduce((count, [, n]) => count + Number(n), 0);
+  const reads = rows.filter(([, , kind]) => kind === '读').reduce((count, [, n]) => count + Number(n), 0);
+  const { limits } = require('../tools/fr00-98-repair-pg-budget.cjs');
+  assert.deepEqual([writes, reads], [4, 6]);
+  assert.equal(writes + reads, budget.entries);
+  assert.equal(writes * limits.mutationSdk + reads * limits.readSdk, budget.sdk);
+  const count = doc.match(/最多 (\d+) 次入口.*合计 (\d+) 次。.*合计 (\d+) 次。/);
+  assert.deepEqual(count?.slice(1).map(Number), [budget.entries, budget.sdk, budget.api]);
+  const cost = doc.match(/向上取整 (\d+) 点[\s\S]*?实际费用上限未证，点数额度待批，新增现金批准额 ¥(\d+)/);
+  assert.deepEqual(cost?.slice(1).map(Number), [budget.estimate, budget.approvedCashYuan]);
+  assert.match(doc, /各项均待现场验收[\s\S]*发布 → 申请 → 选择 → 查回[\s\S]*设备操作与证据/);
+  assert.match(doc, /8668\.82 点.*12:48.*14\.25 点\/五分钟.*171 点\/小时.*4104 点\/天[\s\S]*账单差额不能单独归因于定时器/);
+  for (const name of ['fr00-49-repair-checkpoint.md', 'fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-107](${filename})`), name);
+  }
+  assert.match(doc, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 来源探针挂起/);
+});
+
 test('FR00-98 separates proposed request ceilings, estimated billing and approved spending', () => {
   const { phases, limits, calculate } = require('../tools/fr00-98-repair-pg-budget.cjs');
   const detail = fs.readFileSync(path.join(root, 'docs/fr00-98-repair-pg-acceptance.md'), 'utf8');
