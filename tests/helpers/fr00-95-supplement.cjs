@@ -16,7 +16,7 @@ function candidateSupplementFixture(ctx, makeBatch) {
     objections: 'synthetic_fr95_objections', objectionNotes: 'synthetic_fr95_objection_notes' };
   const supplement = { ...mapping, updateSettlement: async (tx, id, row) => (await tx.collection(settlements).doc(id).update(row)).updated,
     ...(makeBatch ? { batch: makeBatch(mapping) } : {}) };
-  const bindSupplement = (singleTradeTrial) => bind({ proofFiles, supplement, singleTradeTrial });
+  const bindSupplement = (singleTradeTrial, ledger, ports) => bind({ proofFiles, supplement, singleTradeTrial, ...ports }, ledger);
   const gateway = bindSupplement();
   const send = (module, request, caller = invocation, target = gateway) => target.cloud({ module, request }, caller);
   const lookup = (module, request, caller = invocation, target = gateway, requestId = 'fr95-lookup') => send('operation', { protocolVersion: 1,

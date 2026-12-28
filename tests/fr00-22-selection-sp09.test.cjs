@@ -4021,8 +4021,8 @@ function linkedProposalFixture(t, proofScope, enableUpload = false) {
     openReadStream: async ref => objects.has(ref) ? require('node:stream').Readable.from([objects.get(ref)]) : null,
     ...(enableUpload ? { upload } : {}),
   };
-  const bind = (ports = {}) => bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 },
-    { ...runtime, publicRepair: { ...runtime.publicRepair, fee, ...ports } });
+  const bind = (ports = {}, trialLedger) => bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 20, scanLimit: 20 },
+    { ...runtime, trialLedger, publicRepair: { ...runtime.publicRepair, fee, ...ports } });
   const gateway = bind(proofScope ? { proofFiles } : {});
   const send = (module, request, caller = applicant) => gateway.cloud({ module, request }, caller);
   const lookup = (module, objectId, operation, originalOperationKey, caller = applicant) => send('operation',
@@ -4632,6 +4632,8 @@ const batchCases = [
   ['FR00-111', ['triple SDK guard', 'triple unknown SDK guard', 'triple missing receipt SDK guard']],
   ['FR00-112', ['trial SDK guard', 'trial unknown SDK guard', 'trial missing SDK guard', 'trial expired SDK guard',
     'trial mismatched SDK guard', 'trial unauthorized SDK guard', 'trial revoked SDK guard', 'existing trade SDK guard']],
+  ['FR00-113', ['trial host SDK guard', 'trial contention SDK guard', 'trial restart SDK guard',
+    'trial limit SDK guard', 'trial unknown read limit SDK guard', 'trial lost ledger SDK guard']],
 ];
 for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');

@@ -95,9 +95,12 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const trial = mode.startsWith('trial');
   const manifest = trial ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
-  const recovery = s.bindSupplement(manifest);
-  const confirmation = trial ? s.bindSupplement(manifest) : undefined;
-  if (trial) other = s.bindSupplement(manifest);
+  const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
+  singleTrade.createLedger(directory, 0, tradeId);
+  const ledger = { directory, clock: () => 1 };
+  let recovery = s.bindSupplement(manifest, ledger);
+  const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
+  if (trial) other = s.bindSupplement(manifest, ledger);
   const committed = mode !== 'single trade SDK guard';
   const existing = mode.startsWith('existing trade');
   const triple = trial || existing || mode.startsWith('triple');
@@ -127,8 +130,6 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     allowedKeys.add(ctx.proofScope + '/' + request.objectId);
     allowedKeys.add(ctx.proofScope + '/' + data.base.feeVersionId);
   }
-  const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
-  singleTrade.createLedger(directory, 0, tradeId);
   const scope = new AsyncLocalStorage();
   const trace = [];
   const sequence = [];
@@ -153,11 +154,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const observedRights = new Set();
   if (trial) rights[ctx.tables.qualifications] = ['r', 'r', ''];
   f.guardRequests(async (params, stub) => {
-    const sender = scope.getStore();
-    assert.ok(sender, 'unreserved SDK call');
+    const scoped = scope.getStore();
+    assert.ok(scoped, 'unreserved SDK call');
     const action = params.action.startsWith('database.') && actions[params.action.split('.')[1]];
     if (params.action === 'database.insertDocument') assert.equal(params.data.length, 1);
-    const { result } = await sender(action, entry => {
+    const transport = entry => {
       if (['read', 'write'].includes(action)) {
         const role = entry.id === request.requestId ? 0 : entry.kind === 'read' ? 2 : 1;
         const permission = action === 'read' ? 'r' : params.action === 'database.insertDocument' ? 'i' : 'u';
@@ -186,11 +187,13 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       }
       trace.push([entry.id, params.collectionName, params.action, params.transactionId, params.query && JSON.parse(params.query)._id]);
       return stub();
-    });
-    return result;
+    };
+    if (trial) return transport(scoped);
+    return (await scoped(action, transport)).result;
   });
   async function run(entries) {
-    const outcomes = await singleTrade.runSynthetic(directory, () => 1, entries, async (entry, send) => {
+    const execute = trial ? confirmation.runTrial : (batch, invoke) => singleTrade.runSynthetic(directory, ledger.clock, batch, invoke);
+    const outcomes = await execute(entries, async (entry, send) => {
       if (entries.length === 3) {
         const { pending } = singleTrade.readLedger(directory);
         assert.deepEqual(pending.map(item => item.id), [request.requestId, 'B1', 'B2']);
@@ -199,7 +202,13 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const call = entries.find(item => item.id === entry.id);
       let result;
       try {
-        result = await scope.run(send, call.invoke);
+        const pending = scope.run(trial ? entry : send, call.invoke);
+        if (mode === 'trial contention SDK guard' && entry.id === a.id) {
+          const restart = s.bindSupplement(manifest, ledger);
+          await assert.rejects(restart.runTrial(entries, () => assert.fail()), /unresolved reservation/);
+          assert.equal((await a.invoke()).status, 'rejected');
+        }
+        result = await pending;
       } finally {
         if (entry.id === request.requestId) {
           for (const barrier of barriers) barrier.entered.release();
@@ -266,6 +275,82 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     return scan;
   });
   const offset = f.calls.length;
+  if (trial) {
+    const direct = [a, b('B1', 'deferred')];
+    for (const call of direct) assert.equal((await call.invoke()).status, 'rejected');
+    assert.equal((await s.lookup('fee', request, applicant, recovery, 'R')).status, 'rejected');
+    assert.equal(f.calls.length, offset);
+  }
+  if (mode === 'trial host SDK guard') {
+    const job = { ...s.job(tradeId, 'job.formCommission'), requestId: 'B1' };
+    const different = s.bindSupplement({ ...manifest, feeId: data.base.feeVersionId }, ledger);
+    const lifecycle = ctx.runtime.publicRepair.lifecycle;
+    let verifications = 0;
+    const mismatch = s.bindSupplement(manifest, ledger, { lifecycle: { ...lifecycle, readVerifiedInternalInvocation: facts => {
+      verifications++;
+      return { ...facts, requestId: 'B3' };
+    } } });
+    const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
+    const result = await confirmation.runTrial(batch, async entry => {
+      if (entry.id === 'B1') {
+        assert.equal((await different.scanRepairSupplement(tradeId, job)).status, 'rejected');
+        assert.equal((await mismatch.scanRepairSupplement(tradeId, job)).status, 'rejected');
+      }
+    });
+    assert.equal(verifications, 1);
+    assert.equal(f.calls.length, offset);
+    assert.deepEqual(result.map(item => item.value), ['unknown', 'unknown', 'unknown']);
+    assert.equal(singleTrade.readLedger(directory).frozen, true);
+    return;
+  }
+  if (mode === 'trial restart SDK guard') {
+    const script = require.resolve('../../tools/fr00-99-repair-budget.cjs');
+    const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
+    const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
+      const { singleTrade } = require(process.argv[1]);
+      singleTrade.runSynthetic(process.argv[2], () => 1, JSON.parse(process.argv[3]), () => process.exit(0));
+    `, script, directory, JSON.stringify(batch)]);
+    assert.equal(child.status, 0, child.stderr.toString());
+    assert.deepEqual(singleTrade.readLedger(directory).pending.map(item => item.id), [a.id, 'B1', 'B2']);
+    const restart = s.bindSupplement(manifest, ledger);
+    for (const attempts of [batch, [b('B3', 'succeeded')], [{ id: 'R', tradeId, phase: 2, kind: 'read',
+      original: { id: a.id, ...a.original } }]]) {
+      await assert.rejects(restart.runTrial(attempts, () => assert.fail()), /unresolved reservation/);
+    }
+    assert.equal(f.calls.length, offset);
+    return;
+  }
+  if (mode === 'trial lost ledger SDK guard') {
+    const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
+    await assert.rejects(confirmation.runTrial(batch, async entry => {
+      if (entry.id !== a.id) return;
+      const path = join(directory, 'trial.jsonl');
+      require('node:fs').renameSync(path, path + '.interrupted');
+      await a.invoke();
+    }), /ENOENT/);
+    assert.equal(f.calls.length, offset);
+    return;
+  }
+  if (mode.includes('limit')) {
+    const fee = { ...ctx.fee, async readFee(tx, id) {
+      for (let i = 0; i < 128; i++) await ctx.fee.readFee(tx, id);
+      return ctx.fee.readFee(tx, id);
+    } };
+    const limited = s.bindSupplement(manifest, ledger, { fee });
+    if (!unknown) {
+      const outcome = await confirmation.runTrial([a], async entry => {
+        const result = await scope.run(entry, () => s.send('fee', request, applicant, limited));
+        assert.equal(result.status, 'unknown');
+      });
+      assert.deepEqual(outcome.map(item => item.value), ['unknown']);
+      assert.equal(trace.length, 128);
+      assert.equal(trace.at(-1)[2], 'database.abortTransaction');
+      assert.equal(singleTrade.readLedger(directory).frozen, true);
+      assert.deepEqual(f.snapshotKeys(), initialKeys);
+      return;
+    }
+    recovery = limited;
+  }
   if (trial && ['missing', 'expired', 'mismatched', 'unauthorized'].some(name => mode.includes(name))) {
     const { qualifications } = ctx.tables;
     const deny = async (entry, expected = 'rejected') => {
@@ -276,7 +361,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     const actor = manifest.applicantId;
     if (mode.includes('unauthorized')) {
       const before = f.calls.length;
-      assert.throws(() => s.bindSupplement({ ...manifest, applicantId: ctx.owner }), /REPAIR_TRIAL_INVALID_CONFIGURATION/);
+      assert.throws(() => s.bindSupplement(manifest), /REPAIR_TRIAL_LEDGER_REQUIRED/);
+      assert.throws(() => s.bindSupplement({ ...manifest, applicantId: ctx.owner }, ledger), /REPAIR_TRIAL_INVALID_CONFIGURATION/);
       for (const [module, operation] of [['fee', 'history'], ['fee', 'propose'], ['trade', 'raiseObjection'],
         ['notification', 'list'], ['application', 'submit'], ['job', 'formCommission']]) {
         assert.deepEqual(await s.send(module, { ...request, operation }, applicant, confirmation), { transportError: 'ACCESS_DENIED' });
@@ -343,9 +429,21 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.deepEqual(singleTrade.readLedger(directory).unknownIds, [a.id]);
     if (trial) f.removeFixture(ctx.tables.qualifications, manifest.applicantId);
     await run([{ id: 'R', tradeId, phase: 2, kind: 'read', original: { id: a.id, ...a.original },
-      expected: revoked ? 'unknown' : 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery, 'R') }]);
+      expected: revoked || mode.includes('limit') ? 'unknown' : 'succeeded', invoke: () => s.lookup('fee', request, applicant, recovery, 'R') }]);
+    if (mode.includes('limit')) {
+      const reads = trace.filter(row => row[0] === 'R');
+      assert.equal(reads.length, 16);
+      assert.equal(reads.at(-1)[2], 'database.abortTransaction');
+      assert.equal(reads.some(row => /insert|modify/.test(row[2])), false);
+      assert.equal(singleTrade.readLedger(directory).frozen, true);
+      return;
+    }
   } else {
     assert.deepEqual(await run([b('B3', 'succeeded')]), ['known']);
+    if (mode === 'trial contention SDK guard') {
+      const restart = s.bindSupplement(manifest, ledger);
+      await assert.rejects(restart.runTrial([b('B3', 'succeeded')], () => assert.fail()), /duplicate id|phase exhausted/);
+    }
     assert.equal(f.all(s.mapping.commissions).length, 1);
     assert.equal(f.all(s.mapping.commissions)[0]._id, tradeId);
     assert.equal(f.all(s.mapping.commissions)[0].commissionFen, 101);

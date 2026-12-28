@@ -19,6 +19,7 @@ import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from '../..
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 import { parseOperationResultQuery } from '../../packages/shared/src/contracts/operation-result-query';
 import { parseRepairFeeRequest } from '../../packages/shared/src/contracts/repair-public-command';
+import { singleTradeHost } from './single-trade-host';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
 export const expectedEnvironmentId = 'o2o-f09-pg-test-d2fdhy2c3aaa4c3a';
@@ -83,6 +84,7 @@ export function bindApiGatewayCandidate(database: Database, options: Parameters<
 /** Explicit local composition. The platform host and production registration remain unconfigured. */
 export function bindRepairApiGatewayCandidate(database: Database, notifications: Parameters<typeof bindNotificationRouterCandidate>[1], config: {
   readonly publicRepair?: RepairPublicTrustedPorts;
+  readonly trialLedger?: { readonly directory: string; readonly clock: () => number };
   readonly collections: Parameters<typeof bindWriteCandidate>[1];
   readonly time: Parameters<typeof bindWriteCandidate>[2];
   readonly sha256: Parameters<typeof bindWriteCandidate>[3];
@@ -118,25 +120,52 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   const withdrawalResult = createCloudBaseRepairWithdrawalResultQuery({ ...query, expectedWechatAppId, expectedEnvironmentId,
     collections: { idempotency: config.collections.idempotency, applications: config.collections.applications, applicationRevisions: revisions },
     sha256Utf8Hex: config.sha256 });
-  const publicRepair = config.publicRepair ? createCloudBaseRepairPublicGateway(database, { collections: config.collections,
-    time: config.time, sha256: config.sha256, repair: config.repair, trusted: config.publicRepair,
+  const trial = config.publicRepair?.singleTradeTrial && Object.freeze({ ...config.publicRepair.singleTradeTrial });
+  const host = trial ? singleTradeHost(database, trial, config.trialLedger) : undefined;
+  const lifecycle = config.publicRepair?.lifecycle;
+  const verifyJob = lifecycle?.readVerifiedInternalInvocation;
+  // Trial handlers below pass only a verified snapshot to the private adapter.
+  const trusted = trial && lifecycle ? { ...config.publicRepair, singleTradeTrial: trial,
+    lifecycle: { ...lifecycle, readVerifiedInternalInvocation: (snapshot: unknown) => snapshot } } : config.publicRepair;
+  const publicRepair = trusted ? createCloudBaseRepairPublicGateway(host?.database ?? database, { collections: config.collections,
+    time: config.time, sha256: config.sha256, repair: config.repair, trusted,
     expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation }) : undefined;
   const repair = createLocalRepairRouter({ write, writeQuery, select, selectionQuery, withdrawalResult, publicRepair });
-  if (config.publicRepair?.singleTradeTrial) {
+  if (host && trial && publicRepair) {
     // Expose only the local trial routes, including when other handlers share this bundle.
     const cloud = async (event: unknown, context: unknown) => {
       if (typeof event === 'object' && event && Object.keys(event).length === 2 && Object.hasOwn(event, 'module')
         && Object.hasOwn(event, 'request') && 'module' in event && 'request' in event) {
         const { module, request } = event;
         const query = module === 'operation' && parseOperationResultQuery(request);
-        if ((module === 'fee' && parseRepairFeeRequest(request)?.operation === 'decide')
-          || (query && query.payload.module === 'fee' && query.payload.originalOperation === 'decide')) {
-          return repair.cloud({ module, request }, context);
+        const command = module === 'fee' && parseRepairFeeRequest(request);
+        const denied = { status: 'rejected' } as const;
+        if (command && command.operation === 'decide') {
+          if (command.objectId !== trial.feeId || command.operationKey !== trial.operationKey) return denied;
+          return host.enter(command.requestId, 'A', () => repair.cloud({ module, request }, context), denied);
+        }
+        if (query && query.payload.module === 'fee' && query.payload.originalOperation === 'decide') {
+          if (query.objectId !== trial.feeId || query.payload.originalOperationKey !== trial.operationKey) return denied;
+          return host.enter(query.requestId, 'R', () => repair.cloud({ module, request }, context), denied);
         }
       }
       return { transportError: 'ACCESS_DENIED' } as const;
     };
-    return { cloud, scanRepairSupplement: publicRepair?.scanRepairSupplement };
+    const scanRepairSupplement = async (tradeId: unknown, context: unknown) => {
+      const denied = { status: 'rejected' } as const;
+      if (tradeId !== trial.tradeId || !verifyJob) return denied;
+      try {
+        const facts = verifyJob(context);
+        if (!facts || typeof facts !== 'object' || Array.isArray(facts)) return denied;
+        const own = (key: string): unknown => Object.getOwnPropertyDescriptor(facts, key)?.value;
+        const job = Object.freeze({ source: own('source'), environmentId: own('environmentId'),
+          scope: own('scope'), tradeId: own('tradeId'), requestId: own('requestId') });
+        if (job.source !== 'internal-job' || job.environmentId !== expectedEnvironmentId ||
+          job.scope !== 'job.formCommission' || job.tradeId !== tradeId) return denied;
+        return host.enter(job.requestId, 'B', () => publicRepair.scanRepairSupplement(tradeId, job), denied);
+      } catch { return denied; }
+    };
+    return { cloud, scanRepairSupplement, runTrial: host.runTrial };
   }
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
