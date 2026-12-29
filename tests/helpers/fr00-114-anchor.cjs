@@ -83,6 +83,16 @@ function controlledAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-an
         return true;
       });
     },
+    revoke(subject) {
+      mutate(record => save({ ...record, revoked: [...(record.revoked ?? []), subject] }));
+    },
+    acceptSend(check) {
+      return mutate(record => {
+        const receipt = check(record);
+        save({ ...record, receipts: [...(record.receipts ?? []), receipt] });
+        return receipt;
+      });
+    },
   };
 }
 
