@@ -77,6 +77,8 @@ function create(directory, startedAt, plan, tradeId, anchor, rows, window) {
 }
 
 function read(directory, plan, anchor, guarded = false) {
+  // Check the independent entry before either store, including completion after a stop.
+  anchor?.assertActive?.();
   const lines = fs.readFileSync(path.join(directory, 'trial.jsonl'), 'utf8').split('\n');
   check(lines.pop() === '', 'incomplete ledger');
   const header = lines.shift();

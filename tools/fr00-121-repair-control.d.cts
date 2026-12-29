@@ -4,6 +4,7 @@ import type { capacityGuard } from './fr00-117-repair-capacity.cjs';
 export const stopAllowance: number;
 
 export interface TrialControl {
+  readonly allowance?: number;
   stop(window: TrialBillingWindow, generation: number): boolean;
 }
 

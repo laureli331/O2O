@@ -29,20 +29,24 @@ const write = id => ({ ...read(id, 1), kind: 'mutation', original: id === 'A'
   ? { subject: 'applicant', operation: 'fee.decide', key: 'confirm' }
   : { subject: 'scheduler', operation: 'job.formCommission', key: id } });
 
-function fixture(clock = () => 1) {
+function fixture(clock = () => 1, launch) {
   const directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-'));
   const anchor = controlledAnchor();
   singleTrade.createRowLedger(directory, 0, 'trade', anchor, rows, window);
   anchor.publish(head, evidence);
   const verify = capacityGuard('trade');
-  const run = (entry, work) => singleTrade.runSynthetic(directory, clock, [entry], work, anchor, rows,
-    (bound, at, cutoff, occupied, previous, sending, authority) =>
-      controlledCapacity(anchor, verify, authority, at, bound, clock, cutoff, occupied, previous, sending));
+  const ledger = launch ? launch({ directory, anchor, control: anchor }) : { anchor, control: anchor };
+  const run = (entry, work) => {
+    const invoke = () => singleTrade.runSynthetic(directory, clock, [entry], work, ledger.anchor, rows,
+      (bound, at, cutoff, occupied, previous, sending, authority) =>
+        controlledCapacity(ledger.control, verify, authority, at, bound, clock, cutoff, occupied, previous, sending));
+    return ledger.entry ? ledger.entry.run(invoke) : invoke();
+  };
   return { directory, anchor, run };
 }
 
-test('FR00-122 counts physical file reads at all ten reservations and 288 SDK attempts', async t => {
-  const { directory, anchor, run } = fixture();
+async function fullRun(t, launch) {
+  const { directory, anchor, run } = fixture(undefined, launch);
   const reads = t.mock.method(fs, 'readFileSync');
   const count = path => reads.mock.calls.filter(call => call.arguments[0] === path).length;
   let sent = 0;
@@ -68,6 +72,17 @@ test('FR00-122 counts physical file reads at all ten reservations and 288 SDK at
   assert.equal(state.entries.length, 10);
   assert.equal(state.entries.reduce((sum, entry) => sum + entry.sdk, 0), 288);
   assert.equal(state.frozen, true);
+  if (launch) {
+    await assert.rejects(run(read('P5'), () => assert.fail()), /ENTRY/);
+    assert.equal(count(join(directory, 'trial.jsonl')), 319);
+    assert.equal(count(join(anchor.directory, 'head')), 339);
+  }
+}
+
+test('FR00-122 counts physical file reads at all ten reservations and 288 SDK attempts', t => fullRun(t));
+test('FR00-123 retains all 288 attempts and rejects the eleventh batch before either read', t => {
+  const { supervisor } = require('../tools/fr00-123-repair-entry.cjs');
+  return fullRun(t, supervisor(fs.mkdtempSync(join(tmpdir(), 'fr00-123-entry-'))));
 });
 
 test('FR00-122 rejects a missing or mismatched authority on the first read without a fallback', async () => {

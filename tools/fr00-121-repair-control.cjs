@@ -15,7 +15,8 @@ function controlledCapacity(control, verify, authority, now, window, clock, cuto
   }
   try {
     const checkedAt = clock();
-    const capacity = verify(evidence, now, window, checkedAt, cutoff, [...occupied, ...head.occupiedStarts], stopAllowance);
+    const capacity = verify(evidence, now, window, checkedAt, cutoff, [...occupied, ...head.occupiedStarts],
+      Math.max(control.allowance ?? stopAllowance, stopAllowance));
     const snapshot = checkpoint(head.snapshot, previous, capacity.cutoff);
     if (snapshot.generation !== head.generation) throw new Error('REPAIR_TRIAL_SNAPSHOT');
     if (sending && snapshot.version !== previous.version) throw new Error('REPAIR_TRIAL_SNAPSHOT');

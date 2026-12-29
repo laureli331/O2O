@@ -118,7 +118,9 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     balance: 30_000_000, pending: 1_000_000, adjustment: 0, proof: 'synthetic-v1', generation: 1 };
   let head = { window, snapshot: evidence.snapshot, occupiedStarts: [], generation: 1, stopped: false };
   const control = { stop: (bound, generation) => anchor.stop(bound, generation) };
-  const ledger = { directory, anchor, control, clock: () => now };
+  let ledger = { directory, anchor, control, clock: () => now };
+  const gated = mode.startsWith('trial native entry');
+  const entryDirectory = gated && mkdtempSync(join(tmpdir(), 'fr00-123-entry-'));
   const publishEvidence = sample => anchor.publish(head, sample);
   const committed = mode !== 'single trade SDK guard';
   const existing = mode.startsWith('existing trade');
@@ -160,6 +162,13 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     singleTrade.createRowLedger(directory, capacityCase ? now - 1 : 0, tradeId, anchor, guard, window);
     publishEvidence(evidence);
   } else singleTrade.createLedger(directory, 0, tradeId, anchor);
+  if (gated) {
+    ledger = require('../../tools/fr00-123-repair-entry.cjs').supervisor(entryDirectory)(ledger);
+    for (const change of [{ entry: undefined }, { control }, { directory: entryDirectory }]) {
+      assert.throws(() => s.bindSupplement(manifest, { ...ledger, ...change }), /ENTRY/);
+    }
+    assert.throws(() => ledger.anchor.read(), /ENTRY/);
+  }
   let recovery = s.bindSupplement(manifest, trial ? ledger : undefined);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
   if (trial) other = s.bindSupplement(manifest, ledger);
@@ -314,6 +323,32 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     for (const call of direct) assert.equal((await call.invoke()).status, 'rejected');
     assert.equal((await s.lookup('fee', request, applicant, recovery, 'R')).status, 'rejected');
     assert.equal(f.calls.length, offset);
+  }
+  if (gated && mode.includes('stop')) {
+    const duringSend = mode.includes('during send');
+    anchor.failStop = mode.includes('failed stop') || duringSend;
+    anchor.loseStopAck = !anchor.failStop;
+    const publish = requests => publishEvidence({ ...evidence, charges: { ...evidence.charges, requests } });
+    if (duringSend) {
+      publish(215);
+      await assert.rejects(confirmation.runTrial([a], () => {
+        publish(216);
+        return a.invoke();
+      }), /ENTRY/);
+      assert.deepEqual(anchor.counts, { reads: 3, guarded: 2, writes: 2, stops: 1, comparisons: 2 });
+      assert.deepEqual(singleTrade.readLedger(directory, anchor).pending.map(item => item.sdk), [128]);
+    } else {
+      publish(216);
+      await assert.rejects(confirmation.runTrial([a], () => assert.fail()), /CONTROL|acknowledgement lost/);
+      assert.deepEqual(anchor.counts, { reads: 1, guarded: 1, writes: 1, stops: 1, comparisons: 1 });
+    }
+    const counts = { ...anchor.counts };
+    await assert.rejects(recovery.runTrial([a], () => assert.fail()), /CONTROL/);
+    await assert.rejects(ledger.entry.run(() => assert.fail()), /ENTRY/);
+    assert.deepEqual(anchor.counts, counts);
+    assert.equal(anchor.read(window).head.stopped, !anchor.failStop);
+    assert.equal(f.calls.length, offset);
+    return;
   }
   if (capacityCase) {
     const initialHead = head;
@@ -819,7 +854,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   assert.equal(admission.state, revoked ? 'received' : 'processed');
   if (revoked) assert.equal(f.read(ctx.trades, tradeId).supplementDecisionAdmissionId, admission._id);
   if (unknown) {
-    await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
+    if (!gated) await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
     assert.deepEqual(singleTrade.readLedger(directory, anchor).unknownIds, [a.id]);
     if (bounded) assert.deepEqual(f.snapshotKeys(), new Set([...initialKeys, ...guard.attempted()]));
     if (native) recovery = s.bindSupplement(manifest, ledger);
@@ -841,7 +876,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const restart = s.bindSupplement(manifest, ledger);
       await assert.rejects(restart.runTrial([b('B3', 'succeeded')], () => assert.fail()), /duplicate id|phase exhausted/);
     }
-    if (mode === 'trial replay SDK guard' || bounded || native) {
+    if (mode === 'trial replay SDK guard' || bounded || (native && !gated)) {
       const restart = s.bindSupplement(manifest, ledger);
       const before = f.calls.length;
       const changed = { ...a, id: 'retry' };
@@ -875,7 +910,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     const state = singleTrade.readLedger(directory, anchor);
     assert.equal(calls.length, unknown ? 132 : 148);
     // Two successful reservations, plus deliberate preflight rejections in this fixture.
-    assert.equal(anchor.counts.guarded, calls.length + 2 + (unknown ? 1 : 4));
+    assert.equal(anchor.counts.guarded, calls.length + 2 + (gated ? 0 : unknown ? 1 : 4));
     assert.equal(anchor.counts.stops, 0);
     assert.deepEqual(state.entries.map(item => item.sdk), [128, 16, 16, unknown ? 16 : 32]);
     assert.equal(state.attempted.length, unknown ? 4 : 5);
@@ -884,6 +919,22 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.ok(calls.filter(call => call.action === 'database.modifyDocument').every(call => call.params.upsert === false));
     if (unknown) assert.throws(() => recovery.assertTrialCleanup(() => assert.fail()), /cleanup blocked/);
     else assert.deepEqual(f.snapshotKeys(), guard.approved());
+    if (gated) {
+      const counts = { ...anchor.counts };
+      ledger.entry.close();
+      await assert.rejects(other.runTrial([a], () => assert.fail()), /ENTRY/);
+      assert.throws(() => confirmation.assertTrialCleanup(() => assert.fail()), /cleanup blocked/);
+      assert.deepEqual(anchor.counts, counts);
+      const review = () => singleTrade.assertCleanup(directory, anchor, state => ({
+        ...state, approved: true, stopped: true, proofId: 'terminal', manifestId: guard.digest,
+        outcomes: ['succeeded', 'deferred', 'deferred', 'succeeded'], keys: [...f.snapshotKeys()],
+      }), guard);
+      if (unknown) assert.throws(review, /cleanup blocked/);
+      else assert.equal(review(), state.hash);
+      assert.equal(anchor.counts.reads, counts.reads + 1);
+      assert.equal(f.calls.length - offset, calls.length);
+      return;
+    }
     const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
       const assert = require('node:assert/strict');
       const { buildSync } = require('esbuild');

@@ -13,8 +13,15 @@ import { controlledCapacity, type TrialControl } from '../fr00-121-repair-contro
 
 type Database = CloudBaseF09TransactionDatabase<SelectionTransaction>;
 export type TrialLedger = {
-  readonly directory: string; readonly clock: () => number; readonly anchor: TrialAnchor; readonly rows: TrialRows;
+  readonly directory: string; readonly clock: () => number; readonly rows: TrialRows;
+  readonly anchor: TrialAnchor & { readonly entry?: TrialLedger['entry'] };
   readonly control: TrialControl;
+  readonly entry?: {
+    readonly allowance: number;
+    accepts(directory: string, anchor: TrialAnchor, control: TrialControl): boolean;
+    close(): void;
+    run(work: () => ReturnType<typeof singleTrade.runSynthetic>): ReturnType<typeof singleTrade.runSynthetic>;
+  };
 };
 type Permit = {
   directory: string; entry: TrialRequest; send: TrialSend; anchor: TrialAnchor;
@@ -82,7 +89,10 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     throw new Error('REPAIR_TRIAL_LEDGER_REQUIRED');
   }
   const directory = resolve(ledger.directory);
-  const { clock, anchor, control } = ledger;
+  const { clock, anchor, control, entry: gate } = ledger;
+  if (anchor.entry !== gate || (gate && !gate.accepts(ledger.directory, anchor, control))) {
+    throw new Error('REPAIR_TRIAL_ENTRY');
+  }
   const { rows } = ledger;
   if (!rows?.names || !mapping || rows.names.idempotency !== mapping.idempotency ||
       rows.names.outbox !== mapping.outbox || rows.names.controls !== mapping.controls) {
@@ -96,7 +106,9 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
   const { digest } = rowGuard(config);
   const verifyCapacity = capacityGuard(trial.tradeId);
   const stopControl: TrialControl = {
+    allowance: gate?.allowance,
     stop: (window, generation) => {
+      gate?.close();
       stoppedDirectories.add(directory);
       return control.stop(window, generation);
     },
@@ -107,16 +119,22 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     if (stoppedDirectories.has(directory) || !authority || typeof control?.stop !== 'function') {
       throw new Error('REPAIR_TRIAL_CONTROL');
     }
-    return controlledCapacity(stopControl, verifyCapacity, authority, now, window, clock, cutoff, occupiedStarts, previous, sending);
+    try {
+      return controlledCapacity(stopControl, verifyCapacity, authority, now, window, clock, cutoff, occupiedStarts, previous, sending);
+    } catch (error) {
+      gate?.close();
+      throw error;
+    }
   };
   const runTrial = async (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
     if (stoppedDirectories.has(directory)) throw new Error('REPAIR_TRIAL_CONTROL');
     const guard = rowGuard(config);
-    return singleTrade.runSynthetic(directory, clock, requests, async (entry, send) => {
+    const work = () => singleTrade.runSynthetic(directory, clock, requests, async (entry, send) => {
       const permit = { directory, entry, send, anchor, trial, rows: guard, claimed: false, known: false };
       await permits.run(permit, () => invoke(entry));
       return permit.known ? 'known' : 'unknown';
     }, anchor, guard, requireCapacity);
+    return gate ? gate.run(work) : work();
   };
 
   async function enter<T>(id: unknown, role: 'A' | 'B' | 'R', invoke: () => Promise<T>, denied: T): Promise<T> {
@@ -142,7 +160,9 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
       ['succeeded', 'deferred', 'rejected'].some(status => status === result.status);
     return result;
   }
-  const assertTrialCleanup = (verify: (state: { hash: string; tradeId: string }) => unknown) =>
-    singleTrade.assertCleanup(directory, anchor, verify, rowGuard(config));
+  const assertTrialCleanup = (verify: (state: { hash: string; tradeId: string }) => unknown) => {
+    if (gate) throw new Error('cleanup blocked');
+    return singleTrade.assertCleanup(directory, anchor, verify, rowGuard(config));
+  };
   return { database: transactionDatabase(database, directory, anchor, digest), runTrial, enter, assertTrialCleanup };
 }
