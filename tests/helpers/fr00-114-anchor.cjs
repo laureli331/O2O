@@ -55,7 +55,7 @@ function controlledAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-an
       const record = load();
       return window ? record : record.hash;
     },
-    advance(previous, hash) {
+    advance(previous, hash, reservation) {
       counts.writes++;
       if (previous === null) {
         fs.writeFileSync(path, JSON.stringify({ hash }), { flag: 'wx', flush: true });
@@ -64,7 +64,10 @@ function controlledAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-an
       counts.comparisons++;
       return mutate(record => {
         if (record.hash !== previous) return false;
-        save({ ...record, hash });
+        if (reservation && (record.reservation || !record.head || record.head.stopped ||
+            record.head.generation !== reservation.generation ||
+            record.evidence.snapshot.version !== reservation.billingVersion)) return false;
+        save({ ...record, hash, reservation: reservation ?? record.reservation });
         return true;
       });
     },
