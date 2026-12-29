@@ -1,6 +1,6 @@
 # FR00-118 单笔维修隔离 PG 只读补证
 
-初始基线 `090d718`，本轮截图补证基线 `dabdde0`。目标为上海隔离环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`、AppID `wx2414399d423dfb65`。按 [FR00-117 审批单](fr00-117-repair-single-trade-approval.md) 第 01 项复核仓库、腾讯云公开文档、本地合成测试及用户提供的管理面截图。云函数、业务数据库和云 API 调用、写入、部署及清退均为 0。已批准试跑云操作 0 次，点数待批，新增现金批准额 ¥0。
+初始基线 `090d718`，本轮截图补证基线 `7632d1a`。目标为上海隔离环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`、AppID `wx2414399d423dfb65`。按 [FR00-117 审批单](fr00-117-repair-single-trade-approval.md) 第 01 项复核仓库、腾讯云公开文档、本地合成测试及用户提供的管理面截图。云函数、业务数据库和云 API 调用、写入、部署及清退均为 0。已批准试跑云操作 0 次，点数待批，新增现金批准额 ¥0。
 
 ## 用户截图核对
 
@@ -15,10 +15,12 @@
 | 云函数列表 | 可见 8 条，包含 6 条 `sp09` 和 `e03CleanupProbe`、`e03ReceiptProbe`。各行显示「正常」、普通函数、Node.js 20.19，并发未设置。第 4 行名称截断。可见范围内未见维修 A/B/R 候选。 | 截图未显示环境头或分页信息。完整函数清单、候选部署状态和物理绑定待证。 |
 | OPA 表格视图 | 页面地址指向目标隔离环境的 OPA 配置。表格显示「暂无策略」，同时提示当前 Rego 语法无法全部解析。页面说明默认策略与自定义策略共同生效，拒绝优先。QPS 显示 500。 | 有效规则及实际授权待证。表格空态和解析提示不足以核定现行策略。 |
 | OPA 语法视图 | 可见自定义文本 `package authz.user` 及两条 Rego `deny`，理由均为 `receipt cleanup is scheduled`。两条规则均要求 `entrypoint_type` 为 `tcbopenapi`、`resource_type` 为 `functions`。一条精确匹配 `/v1/functions/sp09IdentityReceiptJob`，另一条的 `startswith` 参数为 `/v1/functions/sp09IdentityReceiptJob/`。 | 语法视图可见自定义文本，表格空态不足以认定没有自定义策略。截图仅覆盖可见文本，平台实际命中、生效版本和完整版本清单待证。定时调度状态、维修 A/B/R 和存储层实际授权仍待核对。 |
+| PostgreSQL 自选区间用量 | 选择 `2026-12-27 00:00:00` 至 `2026-12-29 23:59:59`，页面显示周期内消耗 7609.95 点、22.25 核时和存储 920 MB·时。图表按日，12-29 悬停显示 5 核时（18000 核秒）。「按小时更新」为页面标注的刷新频率。 | 截图未见统计截止及实例级 5 分钟段。选定的结束时间和日汇总无法确定 12-29 的数据是否完整、实际计费段位置或待结用量。 |
+| 资源包复查 | 总量 10000 点、已用 1676.48 点、账面剩余 8323.52 点，与上批读数一致。 | 截图未见新的统计截止，目标环境实际可抵扣额和待结上界仍待证。 |
 
 按量关闭取自账期为 2026-12-16 至 2027-01-15 的套餐用量截图。后补截图与该页的读取时间是否一致待核。
 
-下一步优先查已有只读平台证据，按 `postgres-72kxqvre` 对账 5 分钟段、统计截止、抵扣与待结。同时补维修 A/B/R 候选物理名，确认已有绑定后核对运行角色和集合生效权限，以及跨机预扣存储、独立锚点的配置。若没有可读的逐段数据，由用户自行向平台补证，或另行审批后再提交。真实受限主体逐行实测及额外调用单列审批。
+下一步由用户自行在既有腾讯云工单提交计费补证说明，按实例 `postgres-72kxqvre` 索取 5 分钟段、统计截止、抵扣与待结。维修 A/B/R 候选物理名仍待证，确认已有绑定后再核对运行角色、集合生效权限、跨机预扣存储及独立锚点配置。真实受限主体逐行实测及额外调用单列审批。
 
 ## 证据矩阵
 
@@ -35,7 +37,7 @@
 1. **先截用量及账单。** 用持有目标隔离环境的腾讯云账号登录，[套餐用量直达](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/package-usage/basic)。核对页头环境 ID。截套餐和资源包的已用/剩余、有效期、按量状态，再展开 PostgreSQL CPU/容量、API、函数、日志及流量用量。保留页面实际显示的粒度、统计截止与账期。再在[费用中心](https://console.cloud.tencent.com/expense/bill/overview)选择同一账期，经「账单查看 → 资源账单或 L3 明细账单」筛选云开发 CloudBase、上海及确能匹配的资源 ID，截已结、抵扣、现金和待结栏（如有）。仅见产品汇总时记明粒度，不把账号级汇总归给隔离环境。 [账单查看说明](https://cloud.tencent.com/document/product/555/96169)
 2. **核对账号、AppID 和 PG 实例。** 在[云开发环境入口](https://console.cloud.tencent.com/tcb)选择目标环境，截概览的环境 ID、地域和账号脱敏标识。在[登录方式直达](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/identity/login-manage)查看「身份认证 → 登录方式 → 微信小程序登录」，保留 AppID 和启用状态。若该页只能核对登录方式而缺主账号归属，补[腾讯云账号中心](https://console.cloud.tencent.com/developer)的关联项并注明是否显示完整 AppID。在环境内进入「PostgreSQL」查看实例信息、角色列表及规格。仓库实测的 [PG 设置直达](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/db/postgres/realtime/settings) 可核对实时推送规格提示。 [微信小程序访问 PG](https://docs.cloudbase.net/quick-start/pg-in-miniprogram)
 3. **先核对候选列表，再看确有绑定的对象。** 在同一环境打开「云函数」列表及 [OPA 列表](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/qps-limit?resourceType=OPAPolicy)。若 FR00-117 的 A/B/R 已有可核验的物理名和命名空间，再进入 [SCF](https://console.cloud.tencent.com/scf) → 上海 → 已核对的命名空间 → 对应函数，查看「函数配置」和版本/别名，留存角色、入口和触发方式。到 [CAM 角色](https://console.cloud.tencent.com/cam/role) → 对应角色 → 权限策略，查看全部相关关联及已生效策略的作用范围、条件和显式拒绝。若候选集合物理名已经确认，在目标环境的 PG Document 集合管理页只看集合权限配置。先提交候选列表、可见配置或空状态即可，免逐个查看既有集合。确有已命名的账本或锚点绑定时，再以其资源 ID 查看只读配置、写入条件和审计入口。没有物理绑定、只读页面无权限或字段缺失时，保留可见状态与发生时间。 [PG Document](https://docs.cloudbase.net/database/postgresql/pg-doc) · [CAM 授权粒度](https://cloud.tencent.com/document/product/598/98174)
-4. **若只见汇总，再准备平台补证。** 复用 [腾讯云工单入口](https://console.cloud.tencent.com/workorder) 及 [FR00-105 工单交接](fr00-105-receipt-timer-support-ticket.md)。先查看已有工单及回复。拟新增/补交时另行确认。请平台针对目标实例和北京时间查询区间给出五分钟段原点、边界归段方式、实际段级明细或可对账等价源、统计截止、待结和抵扣归属，如涉及已有定时任务一并问是否与其他活动合并计量。只有官方通用费率回复或小时累计时，实际段栏继续待证。
+4. **由用户在既有工单补充计费说明。** 请平台按环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 和实例 `postgres-72kxqvre` 核对该查询区间，注明时区、统计截止、5 分钟段原点与边界归段方式，并提供实际段级明细或同等可对账数据。同步核对尚待入账的用量、资源包抵扣归属及已有定时任务和其他活动是否合并计量。若仅有通用费率或汇总，实际段继续待证。 [腾讯云工单入口](https://console.cloud.tencent.com/workorder) · [FR00-105 工单交接](fr00-105-receipt-timer-support-ticket.md)
 
 截图保留读取时刻和时区、页面名称、目标环境或实例及统计截止。遮盖密钥、令牌、连接串、完整账号号与个人信息。本项限管理面查看，避开数据行查询、SQL 编辑器执行、API Explorer 在线调用、云函数测试、保存、改策略、升配、购买及部署。
 

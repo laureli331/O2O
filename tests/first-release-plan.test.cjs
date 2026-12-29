@@ -43,7 +43,9 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   assert.match(evidence, /云函数列表.*可见 8 条.*6 条.*e03CleanupProbe.*e03ReceiptProbe.*Node\.js 20\.19.*第 4 行名称截断.*未见维修 A\/B\/R 候选.*未显示环境头或分页信息.*候选部署状态和物理绑定待证/);
   assert.match(evidence, /OPA 表格视图.*页面地址指向目标隔离环境.*暂无策略.*当前 Rego 语法无法全部解析.*拒绝优先.*QPS 显示 500.*有效规则及实际授权待证/);
   assert.match(evidence, /OPA 语法视图.*package authz\.user.*两条 Rego.*receipt cleanup is scheduled.*entrypoint_type.*tcbopenapi.*resource_type.*functions.*精确匹配.*\/v1\/functions\/sp09IdentityReceiptJob`.*startswith.*\/v1\/functions\/sp09IdentityReceiptJob\/`.*平台实际命中、生效版本和完整版本清单待证.*定时调度状态、维修 A\/B\/R 和存储层实际授权仍待核对/);
-  assert.match(evidence, /优先查已有只读平台证据.*postgres-72kxqvre.*5 分钟段.*维修 A\/B\/R 候选物理名.*跨机预扣存储、独立锚点.*若没有可读的逐段数据，由用户自行向平台补证，或另行审批后再提交/);
+  assert.match(evidence, /PostgreSQL 自选区间用量.*2026-12-27 00:00:00.*2026-12-29 23:59:59.*7609\.95 点.*22\.25 核时.*920 MB·时.*按日.*12-29 悬停显示 5 核时（18000 核秒）.*按小时更新.*刷新频率.*未见统计截止及实例级 5 分钟段.*无法确定 12-29 的数据是否完整、实际计费段位置或待结用量/);
+  assert.match(evidence, /资源包复查.*10000 点.*1676\.48 点.*8323\.52 点.*未见新的统计截止.*待结上界仍待证/);
+  assert.match(evidence, /由用户自行在既有腾讯云工单提交计费补证说明.*postgres-72kxqvre.*5 分钟段、统计截止、抵扣与待结.*维修 A\/B\/R 候选物理名仍待证/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
