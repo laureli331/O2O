@@ -52,6 +52,15 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   assert.match(evidence, /绑定环境 ID 或适用范围.*可由用户在既有工单请求实例.*postgres-72kxqvre.*带统计截止的抵扣明细/);
   assert.match(evidence, /48 小时压力情景按 576 窗满活跃、24 CU、8208 点.*8323\.52 - 8208 - 193 = -77\.48/);
   assert.equal((remaining - 24 * 342 - maxPoints).toFixed(2), '-77.48');
+  assert.match(evidence, /PostgreSQL 资源点视图.*2026-12-16 00:00:00.*2027-01-15 23:59:59.*PG 周期消耗约 4\.97 万点.*CU 约 4\.97 万点.*存储 3\.09 点.*按日绘柱，按小时刷新.*12\/26–27 可见黄色按量归类.*12\/27–29 可见资源包归类.*历史归类无法核定当前按量开关、现金支付和具体包 ID 的抵扣归属/);
+  const latestPackage = evidence.match(/资源包最新截图.*pkg-vdoufyqt.*总量 (\d+) 点、已用 ([\d.]+) 点、账面剩余 ([\d.]+) 点.*账面余额少 ([\d.]+) 点.*共同结算截止.*待结仍待证/);
+  assert.ok(latestPackage);
+  const [latestTotal, latestUsed, latestRemaining, latestDifference] = latestPackage.slice(1).map(Number);
+  assert.equal((latestTotal - latestUsed).toFixed(2), latestRemaining.toFixed(2));
+  assert.equal((remaining - latestRemaining).toFixed(2), latestDifference.toFixed(2));
+  const latestScenario = (latestRemaining - 24 * 342 - maxPoints).toFixed(2);
+  assert.equal(latestScenario, '-4998.47');
+  assert.ok(evidence.includes(`${latestRemaining} - 8208 - ${maxPoints} = ${latestScenario}`));
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
