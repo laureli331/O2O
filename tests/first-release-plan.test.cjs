@@ -688,8 +688,8 @@ test('F04 phone verification gates the same-address download and revocation chec
 
 test('FR00-13 confirmed repository mapping preserves cloud-approval and conflict versus unknown-result gates', () => {
   const document = fs.readFileSync(path.join(root, 'docs/first-release-plan-20261123.md'), 'utf8');
-  assert.equal(document.match(/^#### FR00-13/gm)?.length, 1);
-  const section = document.match(/(#### FR00-13[\s\S]*?)(?=\n#### FR00-14)/)?.[1];
+  assert.equal(document.match(/^#### FR00-13\b/gm)?.length, 1);
+  const section = document.match(/(#### FR00-13\b[\s\S]*?)(?=\n#### FR00-14\b)/)?.[1];
   assert.ok(section, 'FR00-13 must end before FR00-14');
   assert.match(section, /用户已确认仓库映射，隔离云写和解除 HOLD 待单独批准/);
   assert.match(section, /用户已确认仓库映射/);
