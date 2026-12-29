@@ -14,7 +14,7 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   for (const phrase of [
     `合计 ${sdk} SDK`, `合计 ${api} 次`, `合计 ${pgSegments} 段`, points.toFixed(5),
     `${maxRequests} 次、${maxPoints} 点硬停`, `新增现金批准额 ¥${approvedCashYuan}`,
-    '另批实测或平台明细', '历史页面', '实际用量须用实例级段证据',
+    '另批实测或平台明细', '历史时点的条件预算', '实际用量须用实例级段证据',
   ]) {
     assert.ok(evidence.includes(phrase), phrase);
   }
@@ -49,7 +49,7 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   assert.match(evidence, /明细最细为小时.*暂无 5 分钟明细接口.*同一实例同一计费窗口.*合并计量.*平台保活监控不计入使用.*B 类资源点加购包.*套餐资源点 → 资源包 → 按量计费/);
   assert.match(evidence, /凭证不足未查询该环境.*包绑定、可用余额及待结仍未核对.*小时汇总不足以定位实际 5 分钟段，10 段硬停继续按原逐段证据核验/);
   assert.match(evidence, /资源点视图.*数据库.*统计截止与时区/);
-  assert.match(evidence, /绑定环境 ID 或适用范围.*可由用户在既有工单请求实例.*postgres-72kxqvre.*带统计截止的抵扣明细/);
+  assert.match(evidence, /保留.*pkg-vdoufyqt.*绑定和后台查询证据.*postgres-72kxqvre.*小时核秒、查询时点与统计截止/);
   assert.match(evidence, /48 小时压力情景按 576 窗满活跃、24 CU、8208 点.*8323\.52 - 8208 - 193 = -77\.48/);
   assert.equal((remaining - 24 * 342 - maxPoints).toFixed(2), '-77.48');
   assert.match(evidence, /PostgreSQL 资源点视图.*2026-12-16 00:00:00.*2027-01-15 23:59:59.*PG 周期消耗约 4\.97 万点.*CU 约 4\.97 万点.*存储 3\.09 点.*按日绘柱，按小时刷新.*12\/26–27 可见黄色按量归类.*12\/27–29 可见资源包归类.*历史归类无法核定当前按量开关、现金支付和具体包 ID 的抵扣归属/);
@@ -61,9 +61,20 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   const latestScenario = (latestRemaining - 24 * 342 - maxPoints).toFixed(2);
   assert.equal(latestScenario, '-4998.47');
   assert.ok(evidence.includes(`${latestRemaining} - 8208 - ${maxPoints} = ${latestScenario}`));
-  assert.match(evidence, /没有临时凭证而未查后台.*3402\.53 点沿用资源包截图的账面余额.*实际可抵扣点数、已计未抵扣点数及实际待结均没有精确数据.*最新一天的数据时间作为截止口径.*未提供精确的后台截止时间.*转按量以开关开启为条件.*历史按量关闭截图.*当前开关和实际现金结果待证/);
-  assert.match(evidence, /日汇总，无需重截。.*同一北京时间截止点.*已计未抵扣、尚未计量待结及实际可抵扣余额.*各项是否重叠/);
+  assert.match(evidence, /前次回复仍因没有临时凭证而未查后台.*3402\.53 点沿用资源包截图的账面余额.*最新一天的数据时间作为截止口径.*未提供后台精确截止.*转按量以开关开启为条件.*历史按量关闭截图/);
+  assert.match(evidence, /日汇总，无需重截。.*开跑前按同一北京时间截止点刷新.*已计未抵扣、尚未计量待结及实际可抵扣余额.*各项是否重叠/);
   assert.match(evidence, /8208 点仅为微型 PG 在该假设下的未计量 CPU 示例，全部待结上界仍待核实。.*已计量或已抵扣的重叠用量不得重复扣除/);
+  assert.match(evidence, /计量和抵扣.*2026-12-29 12:00.*12 点这一小时未结算.*12:12.*已计未抵扣为 0 点.*12:00–12:12 尚未计量.*客服粗估约 43 点.*尚未反映在所报余额中.*试跑时硬上界仍待证/);
+  const backendSnapshot = evidence.match(/资源包和套餐.*12:12 后台余额 ([\d.]+) 点.*pkg-vdoufyqt.*唯一资源包.*o2o-f09-pg-test-d2fdhy2c3aaa4c3a.*总额 (\d+) 点、已扣 ([\d.]+) 点.*2027-12-27 23:59:59.*比后台多 ([\d.]+) 点.*约 2 小时滞后.*40000 点已用尽.*12\/28 起套餐点不参与抵扣/);
+  assert.ok(backendSnapshot);
+  const [backendBalance, backendTotal, backendUsed, snapshotDifference] = backendSnapshot.slice(1).map(Number);
+  assert.equal((backendTotal - backendUsed).toFixed(2), backendBalance.toFixed(2));
+  assert.equal((latestRemaining - backendBalance).toFixed(2), snapshotDifference.toFixed(2));
+  assert.equal((backendBalance - 43 - maxPoints).toFixed(2), '2824.21');
+  assert.match(evidence, /3060\.21 - 43 = 3017\.21.*3017\.21 - 193 = 2824\.21.*历史时点的条件预算.*8208 点压力示例不再叠加到已核对时点的待结/);
+  assert.match(evidence, /3275\.15 点.*额度耗尽到资源包生效.*无实际现金支付.*未追扣资源包.*不计入最新扣除或试跑增量/);
+  assert.match(evidence, /HourlyCU.*无法定位实际 5 分钟段.*12\/17–25 每天 43200 核秒.*171 点\/小时或 4090–4104 点\/天.*来源及未来是否持续仍待证/);
+  assert.match(evidence, /10 段方案和逐段证据.*10 段框内是否覆盖背景活动并对重叠段去重.*10 段门槛继续适用/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
