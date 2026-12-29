@@ -26,11 +26,23 @@ export interface TrialBillingWindow {
   readonly segmentOrigin: number;
 }
 
+export interface TrialSnapshot {
+  readonly source: string;
+  readonly version: number;
+  readonly cutoff: number;
+  readonly balance: number;
+  readonly pending: number;
+  readonly adjustment: number;
+  readonly proof: string;
+  readonly generation: number;
+}
+
 export const singleTrade: {
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
     work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
     anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: (window: TrialBillingWindow, at: number,
-      cutoff?: number, occupiedStarts?: readonly number[]) => { cutoff: number; checkedAt: number;
+      cutoff?: number, occupiedStarts?: readonly number[], previous?: TrialSnapshot, sending?: boolean) => {
+        cutoff: number; checkedAt: number; snapshot: TrialSnapshot;
         occupiedStarts: readonly number[] }): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
   assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {
     hash: string; tradeId: string;

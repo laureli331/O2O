@@ -30,6 +30,28 @@ function isIdentifier(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(value);
 }
 
+// Amounts are integer hundred-thousandths of a point. Keep the full trial reserve.
+function checkpoint(value, previous, cutoff) {
+  const integer = n => Number.isSafeInteger(n) && n >= 0;
+  const { source, version, balance, pending, adjustment, proof, generation } = value ?? {};
+  if (!isIdentifier(source) || !isIdentifier(proof) || !integer(version) || !integer(balance) ||
+      !integer(pending) || !integer(adjustment) || !integer(generation) || generation === 0 || value.cutoff !== cutoff) {
+    throw new Error('REPAIR_TRIAL_SNAPSHOT');
+  }
+  const next = { source, version, cutoff, balance, pending, adjustment, proof, generation };
+  if (!previous) {
+    if (version !== 1 || adjustment !== 0) throw new Error('REPAIR_TRIAL_SNAPSHOT');
+  } else if (version === previous.version) {
+    if (JSON.stringify(previous) !== JSON.stringify(next)) throw new Error('REPAIR_TRIAL_SNAPSHOT');
+  } else if (generation !== previous.generation || source !== previous.source || version !== previous.version + 1 || cutoff < previous.cutoff ||
+      proof === previous.proof || previous.balance - adjustment !== balance ||
+      balance - pending > previous.balance - previous.pending) {
+    throw new Error('REPAIR_TRIAL_SNAPSHOT');
+  }
+  if (balance - pending < model(true).estimate * 100_000) throw new Error('REPAIR_TRIAL_BALANCE');
+  return next;
+}
+
 function billingWindow(value) {
   check(value && [value.batchId, value.environmentId, value.instanceId].every(isIdentifier) &&
     typeof value.buildDigest === 'string' && /^[a-f0-9]{64}$/.test(value.buildDigest) &&
@@ -84,6 +106,8 @@ function read(directory, plan, anchor) {
           'REPAIR_TRIAL_CAPACITY_EVIDENCE');
         state.cutoff = event.cutoff;
         state.occupiedStarts = event.occupiedStarts;
+        if (event.snapshot) state.snapshot = checkpoint(event.snapshot, state.snapshot, event.cutoff);
+        else state.legacySnapshot = true;
       }
       state.entries.push(...event.reserve);
       state.pending = event.reserve;
@@ -145,7 +169,8 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
       state.rows?.requestId === rows?.requestId, 'row manifest mismatch');
     check(Boolean(state.window) === Boolean(requireCapacity), 'REPAIR_TRIAL_BILLING_WINDOW');
     check(at - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000, 'window exhausted');
-    const capacity = requireCapacity?.(state.window, at, state.cutoff, state.occupiedStarts);
+    check(!state.legacySnapshot, 'REPAIR_TRIAL_SNAPSHOT');
+    const capacity = requireCapacity?.(state.window, at, state.cutoff, state.occupiedStarts, state.snapshot);
     const cutoff = capacity?.cutoff;
     if (state.window) check(Number.isSafeInteger(cutoff) && cutoff >= (state.cutoff ?? 0) && cutoff <= at,
       'REPAIR_TRIAL_CAPACITY_EVIDENCE');
@@ -186,7 +211,8 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
       batch.push(entry);
     }
     check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= (rows ? fixed.sdk : plan.sdk), 'trial exhausted');
-    return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts };
+    const snapshot = state.window ? checkpoint(capacity.snapshot, state.snapshot, cutoff) : undefined;
+    return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts, snapshot };
   }, anchor);
 }
 
@@ -284,8 +310,11 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
           const remaining = count(action);
           const state = anchor && assertReservation(request);
           if (requireCapacity) {
-            const { cutoff, checkedAt } = requireCapacity(state.window, clock(), state.cutoff, state.occupiedStarts);
+            const { cutoff, checkedAt, snapshot } = requireCapacity(state.window, clock(), state.cutoff,
+              state.occupiedStarts, state.snapshot, true);
             check(cutoff === state.cutoff, 'REPAIR_TRIAL_CAPACITY_EVIDENCE');
+            check(JSON.stringify(checkpoint(snapshot, state.snapshot, cutoff)) === JSON.stringify(state.snapshot),
+              'REPAIR_TRIAL_SNAPSHOT');
             checkTime(checkedAt);
           }
           return { result: await transport(request), remaining };
@@ -418,5 +447,6 @@ function model(singleTrade = false, projection = false) {
 }
 
 const singleTradeProjection = () => model(true, true);
-module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model, singleTradeProjection, billingWindow };
+module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model, singleTradeProjection,
+  billingWindow, checkpoint };
 if (require.main === module) console.log(JSON.stringify({ full: model(), singleTrade: model(true) }, null, 2));

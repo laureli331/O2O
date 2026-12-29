@@ -3,6 +3,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-121 counts both reads, attempted stop writes and the remaining hard stop', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-121-repair-single-trade-control.md';
+  const doc = readDoc(filename);
+  const { fits, projection } = require('../tools/fr00-116-repair-budget.cjs');
+  const { model } = require('../tools/fr00-99-repair-budget.cjs');
+  const base = projection();
+  const checks = model(true).entries + base.sdk;
+  assert.equal(checks, 298);
+  for (const requests of [checks, checks * 2, checks * 2 + 1, checks * 2 + 3]) {
+    const points = (base.points + requests / 100).toFixed(5);
+    assert.ok(doc.includes(`| ${requests} | ${base.api + requests} | ${points} |`));
+    assert.equal(fits({ requests, miniProgramCalls: 0, otherPoints: 0, extraPgSegments: 0, cash: 0, retries: 0 }), false);
+  }
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-120-repair-single-trade-window-ledger.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-121](${filename})`), name);
+  }
+});
+
 test('FR00-120 links local window recovery and the outstanding release evidence', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-120-repair-single-trade-window-ledger.md';

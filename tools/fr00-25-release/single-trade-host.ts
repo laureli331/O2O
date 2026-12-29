@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolve } from 'node:path';
-import { singleTrade, type TrialAnchor, type TrialBillingWindow, type TrialRequest, type TrialSend } from '../fr00-99-repair-budget.cjs';
+import { singleTrade, type TrialAnchor, type TrialBillingWindow, type TrialRequest, type TrialSend,
+  type TrialSnapshot } from '../fr00-99-repair-budget.cjs';
 import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
 import type { CloudBaseF09TransactionDatabase } from '../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner';
 import type { SingleRepairTradeTrial } from '../../packages/shared/src/application/repair-fee';
@@ -8,11 +9,13 @@ import { createIdempotencyDocumentId } from '../../packages/shared/src/contracts
 import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
 import { rowGuard, type RowGuard, type TrialRows } from './single-trade-rows.cjs';
 import { capacityGuard } from '../fr00-117-repair-capacity.cjs';
+import { controlledCapacity, type TrialControl } from '../fr00-121-repair-control.cjs';
 
 type Database = CloudBaseF09TransactionDatabase<SelectionTransaction>;
 export type TrialLedger = {
   readonly directory: string; readonly clock: () => number; readonly anchor: TrialAnchor; readonly rows: TrialRows;
   readonly readCapacity: (at: number) => unknown;
+  readonly control: TrialControl;
 };
 type Permit = {
   directory: string; entry: TrialRequest; send: TrialSend; anchor: TrialAnchor;
@@ -78,7 +81,7 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     throw new Error('REPAIR_TRIAL_LEDGER_REQUIRED');
   }
   const directory = resolve(ledger.directory);
-  const { clock, anchor, readCapacity } = ledger;
+  const { clock, anchor, readCapacity, control } = ledger;
   const { rows } = ledger;
   if (!rows?.names || !mapping || rows.names.idempotency !== mapping.idempotency ||
       rows.names.outbox !== mapping.outbox || rows.names.controls !== mapping.controls) {
@@ -91,12 +94,23 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     receiptId: receipt.documentId, mapping: { ...mapping }, sha256: sha256Utf8Hex };
   const { digest } = rowGuard(config);
   const verifyCapacity = capacityGuard(trial.tradeId);
-  const requireCapacity = (window: TrialBillingWindow, now: number, cutoff?: number, occupiedStarts?: readonly number[]) => {
+  let stopAttempted = false;
+  const stopControl: TrialControl = {
+    read: window => control.read(window),
+    stop: (window, generation) => {
+      stopAttempted = true;
+      return control.stop(window, generation);
+    },
+  };
+  const requireCapacity = (window: TrialBillingWindow, now: number, cutoff?: number, occupiedStarts?: readonly number[],
+    previous?: TrialSnapshot, sending?: boolean) => {
     if (window.environmentId !== environmentId) throw new Error('REPAIR_TRIAL_BILLING_WINDOW');
     if (typeof readCapacity !== 'function') throw new Error('REPAIR_TRIAL_CAPACITY_EVIDENCE');
+    if (stopAttempted || typeof control?.read !== 'function' || typeof control.stop !== 'function') {
+      throw new Error('REPAIR_TRIAL_CONTROL');
+    }
     const evidence = readCapacity(now);
-    const checkedAt = clock();
-    return { ...verifyCapacity(evidence, now, window, checkedAt, cutoff, occupiedStarts), checkedAt };
+    return controlledCapacity(stopControl, verifyCapacity, evidence, now, window, clock, cutoff, occupiedStarts, previous, sending);
   };
   const runTrial = async (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
     const guard = rowGuard(config);
