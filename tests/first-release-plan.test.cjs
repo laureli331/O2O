@@ -3,6 +3,52 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-119 reserves the full closed control window and deduplicates overlapping segments', () => {
+  const { capacityGuard } = require('../tools/fr00-117-repair-capacity.cjs');
+  const segmentMs = 300_000;
+  const maximum = /PG_SEGMENTS/;
+  const start = 3_000_000;
+  const now = start + 1_000;
+  const snapshot = {
+    tradeId: 'synthetic-trade', cutoff: now, reconciledThrough: now, validUntil: now + 10_000, segmentOrigin: 0,
+    occupiedStarts: [start, start], businessThrough: now + 10_000,
+    cleanupFrom: now + 10_000, cleanupThrough: now + 20_000,
+    references: Object.fromEntries(['identity', 'rowPermissions', 'sharedReservation', 'independentDigest',
+      'billingWindows', 'pendingUsage', 'extraCosts'].map(key => [key, 'synthetic-' + key])),
+    charges: { requests: 0, miniProgramCalls: 0, otherPoints: 0, cash: 0, retries: 0 },
+  };
+  const verify = (minutes, origin, reserved = []) => capacityGuard(snapshot.tradeId)({
+    ...snapshot, segmentOrigin: origin, occupiedStarts: origin === 0 ? snapshot.occupiedStarts : [],
+    additionalWindows: [{ from: start, through: start + minutes * 60_000 },
+      { from: now, through: now + segmentMs }, ...reserved],
+  }, now);
+  for (const [minutes, segments] of [[35, 8], [40, 9], [45, 10]]) {
+    for (const origin of [0, 1, segmentMs / 2, segmentMs - 1]) {
+      const first = Math.floor((start - origin) / segmentMs);
+      const last = Math.floor((start + minutes * 60_000 - origin) / segmentMs);
+      assert.equal(last - first + 1, segments);
+      assert.doesNotThrow(() => verify(minutes, origin));
+      assert.doesNotThrow(() => verify(minutes, origin, [{ from: origin + last * segmentMs,
+        through: origin + last * segmentMs }]));
+    }
+  }
+  assert.throws(() => verify(45, 0, [{ from: 6_000_000, through: 6_000_000 }]), maximum);
+  assert.throws(() => verify(45, 1, [{ from: 5_700_001, through: 5_700_001 }]), maximum);
+  assert.throws(() => verify(50, 0), maximum);
+});
+
+test('FR00-119 keeps the evidence, original limits and release blocks linked', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-119-repair-single-trade-window.md';
+  const doc = readDoc(filename);
+  assert.match(doc, /45 分钟 \| 10 \| 142\.50 点/);
+  assert.match(doc, /288 SDK、1577 次、10 段满额 190\.51480 点.*3184 次、193 点、现金 ¥0、零重试/);
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-118-repair-single-trade-readonly.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-119](${filename})`), name);
+  }
+});
+
 test('FR00-118 links the read-only evidence and retains the isolated trial ceilings', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-118-repair-single-trade-readonly.md';

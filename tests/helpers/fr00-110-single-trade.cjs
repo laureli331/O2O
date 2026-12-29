@@ -306,6 +306,33 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.equal(f.calls.length, offset);
   }
   if (capacityCase) {
+    if (mode === 'trial native capacity controlled window SDK guard') {
+      const before = singleTrade.readLedger(directory, anchor).hash;
+      const controlled = { from: 3_000_000, through: 5_700_000 };
+      const snapshot = { ...evidence, cutoff: now - 20_000, occupiedStarts: [3_000_000, 3_000_000],
+        cleanupFrom: 3_900_000, cleanupThrough: 4_800_000,
+        additionalWindows: [controlled, { from: 4_200_000, through: 4_800_000 }] };
+      const target = s.bindSupplement(manifest, ledger);
+      const run = host => host.runTrial([a], () => s.send('fee', request, applicant, host));
+      readCapacity = () => ({ ...snapshot, validUntil: now });
+      await assert.rejects(run(target), /CAPACITY_EVIDENCE/);
+      readCapacity = () => ({ ...snapshot, additionalWindows: [...snapshot.additionalWindows,
+        { from: 6_000_000, through: 6_000_001 }] });
+      await assert.rejects(run(target), /PG_SEGMENTS/);
+      const rebound = s.bindSupplement(manifest, ledger);
+      readCapacity = () => undefined;
+      await assert.rejects(run(rebound), /CAPACITY_EVIDENCE/);
+      readCapacity = () => ({ ...snapshot, occupiedStarts: [2_700_000, ...snapshot.occupiedStarts] });
+      await assert.rejects(run(rebound), /PG_SEGMENTS/);
+      assert.equal(f.calls.length, offset);
+      assert.equal(singleTrade.readLedger(directory, anchor).hash, before);
+      readCapacity = () => snapshot;
+      const stopBeforeSdk = new Error('accepted ten-window forecast');
+      const outcome = await target.runTrial([a], async () => { throw stopBeforeSdk; });
+      assert.deepEqual(outcome, [{ status: 'rejected', reason: stopBeforeSdk }]);
+      assert.equal(f.calls.length, offset);
+      return;
+    }
     const inTen = { ...evidence, cutoff: now - 20_000, occupiedStarts: [...evidence.occupiedStarts, 3_000_000, 3_000_000] };
     const target = s.bindSupplement(manifest, ledger);
     const run = async (host, invoke = () => s.send('fee', request, applicant, host)) => host.runTrial([a], invoke);
