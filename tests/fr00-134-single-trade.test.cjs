@@ -28,6 +28,23 @@ test('FR00-134 the approval links preserve the stop and separate evidence from e
   assert.match(doc, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
+test('FR00-134 only the written inquiry is confirmed and the SDK acceptance gap remains', () => {
+  for (const name of [filename, 'first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
+    const status = readDoc(name);
+    assert.match(status, /第 01 项.*客服回复.*第 02–08 项未启动.*本地.*PG RPC.*原生 SQL.*可行性/);
+    assert.match(status, /第 03 项.*缺证停发/);
+  }
+  assert.match(doc, /CloudBase 在数据库接手前不会复查叫停、权限和预扣.*平台撤权只影响后续请求/);
+  assert.match(doc, /时间戳不足以证明共用顺序.*独立记录变更与费用版本同序/);
+  assert.match(doc, /统一身份连库无法区分机器.*两宿主须分别有可信身份.*同库恢复不能替代独立恢复域/);
+  assert.match(doc, /回滚后另写拒绝流水.*独立写入.*保留原预扣与未知终态/);
+  assert.match(doc, /where\(\).update\(\).*不带 `transactionId`.*doc\(id\).update\(\).*仅按 `_id` 定位/);
+  assert.match(doc, /自 2026-12-21 起云开发 API 50 点\/万次.*800 点\/GB.*0.03 元\/万次/);
+  assert.match(doc, /同一物理请求内多条语句.*只计一次.*分开发送.*逐次计入/);
+  assert.match(doc, /若通过 SDK 执行且超出原 288 次，立即停.*第 11 段即停/);
+  assert.match(doc, /288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试.*均为硬停/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
@@ -54,13 +71,35 @@ test('FR00-134 the gateway, management and incident scenarios retain all origina
     [ordinary + 2 * base.sdk, entries, gateway, 0, false],
     [ordinary, entries, gateway, 1, false],
   ];
-  const rows = doc.split('## 费用复算')[1].split('\n').filter(line => /^\| .+ \| \d+ \| \d+\.\d+ \|/.test(line));
-  assert.equal(rows.length, scenarios.length);
-  for (const [index, [api, otherRequests, otherPoints, extraPgSegments, allowed]] of scenarios.entries()) {
-    const total = base.points + api / 100 + otherPoints + extraPgSegments * 14.25;
-    const result = allowed ? `余 ${(limit.estimate - total).toFixed(5)}` : '超限';
-    const expected = `| ${base.api + api + otherRequests} | ${total.toFixed(5)} | ${result} |`;
-    assert.ok(rows[index].includes(expected), `${rows[index]} expected ${expected}`);
+  const [original, revised] = doc.split('### 第 01 项新价复算');
+  const fixed = base.points - base.api / 100;
+  function verifyRows(section, cases, rate) {
+    const rows = section.split('\n').filter(line => /^\| .+ \| \d+ \| \d+\.\d+ \|/.test(line));
+    assert.equal(rows.length, cases.length);
+    for (const [index, [api, otherRequests, otherPoints, extraPgSegments, allowed]] of cases.entries()) {
+      const requests = base.api + api + otherRequests;
+      const total = fixed + (base.api + api) * rate + otherPoints + extraPgSegments * 14.25;
+      assert.equal(requests <= limit.api && total <= limit.estimate, allowed);
+      const result = allowed ? `余 ${(limit.estimate - total).toFixed(5)}` : '超限';
+      const expected = `| ${requests} | ${total.toFixed(5)} | ${result} |`;
+      assert.ok(rows[index].includes(expected), `${rows[index]} expected ${expected}`);
+    }
+  }
+  verifyRows(original.split('## 费用复算')[1], scenarios, 0.01);
+  const retained = gateway + rejected + 2 * points.storage;
+  verifyRows(revised, [
+    [ordinary, entries, gateway, 0, true],
+    [ordinary + base.sdk, entries, gateway, 0, true],
+    [ordinary + 2 * base.sdk, entries, gateway, 0, true],
+    [ordinary + 1, entries + 2, gateway + rejected, 0, true],
+    [ordinary + 1, entries + 2, gateway + rejected + points.storage, 0, true],
+    [ordinary + 1, entries + 2, retained, 0, true],
+    [ordinary + 2, entries + 2, retained, 0, true],
+    [ordinary + 1 + 2 * base.sdk, entries + 2, retained, 0, true],
+    [ordinary, entries, gateway, 1, false],
+  ], 0.005);
+  assert.ok(revised.includes(`物理请求为 ${base.api + ordinary} 次`));
+  for (const [api, otherRequests, otherPoints, extraPgSegments, allowed] of scenarios) {
     // fits prices every request at the ordinary API rate. Check non-API counts separately.
     assert.equal(base.api + api + otherRequests <= limit.api &&
       fits({ requests: api, otherPoints, extraPgSegments, miniProgramCalls: 0, cash: 0, retries: 0 }), allowed);
@@ -69,7 +108,6 @@ test('FR00-134 the gateway, management and incident scenarios retain all origina
   assert.equal(fits({ ...extra, cash: 0, retries: 1 }), false);
   assert.equal(fits({ ...extra, cash: 0.01, retries: 0 }), false);
   assert.equal(fits({ ...extra, otherPoints: NaN, cash: 0, retries: 0 }), false);
-  const fixed = base.points - base.api / 100;
   assert.ok(doc.includes((fixed + (base.api + allowance) * 0.005).toFixed(5)));
   assert.ok(doc.includes((fixed + (base.api + ordinary + base.sdk) * 0.005 + gateway).toFixed(5)));
 });
