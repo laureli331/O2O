@@ -89,7 +89,7 @@ test('FR00-132 the visible inventory leaves approval 03 blocked at the binding c
 
 test('FR00-132 the original ticket has one unsent paragraph with the locked versions and billing questions', () => {
   const doc = readDoc('fr00-132-repair-single-trade-binding.md');
-  assert.match(doc, /原工单 202612290245 追问稿[\s\S]*由用户本人提交，尚未发送/);
+  assert.match(doc, /原工单 202612290245 追问稿[\s\S]*拟由用户本人提交，归档时尚未发送/);
   const paragraphs = doc.split('\n').filter(line => line.startsWith('> '));
   assert.equal(paragraphs.length, 1);
   const [draft] = paragraphs;
@@ -97,4 +97,20 @@ test('FR00-132 the original ticket has one unsent paragraph with the locked vers
   assert.match(draft, /每次受理.*停流.*独立预扣.*计费版本.*持久保存受理凭据.*撤权.*不能绕过/);
   assert.match(draft, /原请求.*另计.*单价.*隐式重试.*5 分钟段.*后台活动/);
   assert.match(draft, /北京时间截止点.*pkg-vdoufyqt.*可抵扣余额.*已计未抵扣.*未计量待结.*按量状态.*新增现金上限.*重复计数或扣减/);
+});
+
+test('FR00-132 the relayed reply leaves the full draft and approval 03 unresolved', () => {
+  const doc = readDoc('fr00-132-repair-single-trade-binding.md');
+  const approval = readDoc('fr00-117-repair-single-trade-approval.md').split('\n').find(line => line.startsWith('| 03 '));
+  assert.match(approval, /简版问题回复.*完整追问稿提交情况未核实.*第 03 项缺证停发/);
+  const reply = doc.split('## 用户转述的简版问题回复')[1].split('## 与现有维修规则核对')[0];
+  assert.match(reply, /简版问题与上方完整追问稿有别.*未核实完整提交原文/);
+  assert.match(reply, /共用一个 HTTP 网关.*同一个云函数入口.*不拦截重复提交.*维修单号为幂等键.*唯一索引.*事务中做条件更新.*第二次提交会被拒绝/);
+  assert.match(reply, /只影响后续新请求.*不能中止已通过鉴权且正在执行的请求.*撤权不能防止重复提交/);
+  assert.match(reply, /RequestId 和时间.*保留 7 天.*CLS 按 requestId.*断网.*拿不到 RequestId.*固定业务请求号.*确认记录状态/);
+  const review = doc.split('## 与现有维修规则核对')[1];
+  assert.match(review, /仅以维修单号去重会误拦后续合法改价确认/);
+  assert.match(review, /确认人、费用对象、操作和原操作键.*原键同内容返回原结果.*原键改内容拒绝/);
+  assert.match(review, /原请求号及原操作键只读查回.*仍为未知.*不能推定未受理或重发/);
+  assert.match(review, /未核实现场部署、实际绑定、日志开通或留存.*预算上界仍待证/);
 });
