@@ -30,11 +30,25 @@ function isIdentifier(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(value);
 }
 
-function create(directory, startedAt, plan, tradeId, anchor, rows) {
+function billingWindow(value) {
+  check(value && [value.batchId, value.environmentId, value.instanceId].every(isIdentifier) &&
+    typeof value.buildDigest === 'string' && /^[a-f0-9]{64}$/.test(value.buildDigest) &&
+    [value.from, value.through, value.segmentOrigin].every(time => Number.isSafeInteger(time) && time >= 0) &&
+    value.segmentOrigin < 300_000 && value.through > value.from && value.through - value.from <= 45 * 60_000,
+  'REPAIR_TRIAL_BILLING_WINDOW');
+  const { batchId, environmentId, instanceId, buildDigest, from, through, segmentOrigin } = value;
+  return { batchId, environmentId, instanceId, buildDigest, from, through, segmentOrigin };
+}
+
+function create(directory, startedAt, plan, tradeId, anchor, rows, window) {
   check(Number.isSafeInteger(startedAt) && startedAt >= 0, 'invalid clock');
   if (plan === singlePlan) check(isIdentifier(tradeId), 'missing trial trade');
   if (rows) check(anchor && /^[a-f0-9]{64}$/.test(rows.digest) && isIdentifier(rows.requestId), 'invalid row manifest');
-  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId, anchored: anchor ? true : undefined,
+  if (window !== undefined) {
+    window = billingWindow(window);
+    check(anchor && rows && window.from <= startedAt && startedAt < window.through, 'REPAIR_TRIAL_BILLING_WINDOW');
+  }
+  const header = JSON.stringify({ plan: plan.digest, startedAt, tradeId, anchored: anchor ? true : undefined, window,
     rows: rows && { digest: rows.digest, requestId: rows.requestId, slots: fixed.slots } });
   fs.writeFileSync(path.join(directory, 'trial.jsonl'), header + '\n', { flag: 'wx', flush: true });
   if (anchor) check(anchor.advance(null, digest(header)) === true, 'anchor initialization failed');
@@ -44,10 +58,11 @@ function read(directory, plan, anchor) {
   const lines = fs.readFileSync(path.join(directory, 'trial.jsonl'), 'utf8').split('\n');
   check(lines.pop() === '', 'incomplete ledger');
   const header = lines.shift();
-  const { startedAt, plan: storedPlan, tradeId, anchored, rows } = JSON.parse(header);
+  const { startedAt, plan: storedPlan, tradeId, anchored, rows, window } = JSON.parse(header);
   check(storedPlan === plan.digest && Number.isSafeInteger(startedAt), 'invalid ledger');
   check(Boolean(anchored) === Boolean(anchor), 'anchor mode mismatch');
   const state = { startedAt, lastAt: startedAt, hash: digest(header), entries: [], pending: [], frozen: false };
+  if (window !== undefined) state.window = billingWindow(window);
   if (plan === singlePlan) {
     check(isIdentifier(tradeId), 'missing trial trade');
     state.tradeId = tradeId;
@@ -64,6 +79,12 @@ function read(directory, plan, anchor) {
     state.hash = hash;
     state.lastAt = event.at;
     if (event.reserve) {
+      if (state.window) {
+        check(Number.isSafeInteger(event.cutoff) && event.cutoff >= (state.cutoff ?? 0) && event.cutoff <= event.at,
+          'REPAIR_TRIAL_CAPACITY_EVIDENCE');
+        state.cutoff = event.cutoff;
+        state.occupiedStarts = event.occupiedStarts;
+      }
       state.entries.push(...event.reserve);
       state.pending = event.reserve;
     } else {
@@ -115,14 +136,21 @@ function checkSingleBatch(entries, requests) {
 }
 
 // Reserve the entire group in one event before any worker starts.
-function reserveBatch(directory, time, requests, plan, anchor, rows) {
+function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapacity) {
   return append(directory, time, plan, (state, at) => {
     const { phases, limits } = plan;
     const recoveryPhase = phases.length - 1;
     check(!state.pending.length, 'unresolved reservation');
     check(Boolean(state.rows) === Boolean(rows) && state.rows?.digest === rows?.digest &&
       state.rows?.requestId === rows?.requestId, 'row manifest mismatch');
+    check(Boolean(state.window) === Boolean(requireCapacity), 'REPAIR_TRIAL_BILLING_WINDOW');
     check(at - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000, 'window exhausted');
+    const capacity = requireCapacity?.(state.window, at, state.cutoff, state.occupiedStarts);
+    const cutoff = capacity?.cutoff;
+    if (state.window) check(Number.isSafeInteger(cutoff) && cutoff >= (state.cutoff ?? 0) && cutoff <= at,
+      'REPAIR_TRIAL_CAPACITY_EVIDENCE');
+    if (capacity) check(capacity.checkedAt - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000,
+      'window exhausted');
     check(Array.isArray(requests) && requests.length >= 1 && requests.length <= (plan === singlePlan ? 3 : 2), 'invalid batch');
     const phase = requests[0].phase;
     check(Number.isInteger(phase) && phases[phase], 'invalid phase');
@@ -158,7 +186,7 @@ function reserveBatch(directory, time, requests, plan, anchor, rows) {
       batch.push(entry);
     }
     check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= (rows ? fixed.sdk : plan.sdk), 'trial exhausted');
-    return { reserve: batch };
+    return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts };
   }, anchor);
 }
 
@@ -217,7 +245,7 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
     id, phase, kind, tradeId, original: original && Object.freeze({ id: original.id, subject: original.subject,
       operation: original.operation, key: original.key }),
   }));
-  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor, binding);
+  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor, binding, requireCapacity);
   const expiresAt = Math.min(startedAt + singleLimits.windowMinutes * 60_000, at + singleLimits.timeoutSeconds * 1000);
   let lastAt = at;
   let stopped = false;
@@ -228,6 +256,7 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
       const state = read(directory, singlePlan, anchor);
       check(state.hash === hash && state.tradeId === request.tradeId &&
         state.pending.some(item => item.id === request.id), 'reservation changed');
+      return state;
     } catch (error) {
       ledgerError = error;
       throw error;
@@ -253,10 +282,11 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
           checkTime(clock());
           check(!stopped || action === 'rollback', 'batch stopped');
           const remaining = count(action);
-          if (anchor) assertReservation(request);
+          const state = anchor && assertReservation(request);
           if (requireCapacity) {
-            requireCapacity();
-            checkTime(clock());
+            const { cutoff, checkedAt } = requireCapacity(state.window, clock(), state.cutoff, state.occupiedStarts);
+            check(cutoff === state.cutoff, 'REPAIR_TRIAL_CAPACITY_EVIDENCE');
+            checkTime(checkedAt);
           }
           return { result: await transport(request), remaining };
         });
@@ -350,9 +380,9 @@ function assertCleanup(directory, anchor, verify, rows) {
 
 const singleTrade = Object.freeze({
   createLedger: (directory, startedAt, tradeId, anchor) => create(directory, startedAt, singlePlan, tradeId, anchor),
-  createRowLedger: (directory, startedAt, tradeId, anchor, rows) => {
+  createRowLedger: (directory, startedAt, tradeId, anchor, rows, window) => {
     check(rows, 'missing row manifest');
-    create(directory, startedAt, singlePlan, tradeId, anchor, rows);
+    create(directory, startedAt, singlePlan, tradeId, anchor, rows, window);
   },
   readLedger: (directory, anchor) => read(directory, singlePlan, anchor),
   sealPending,
@@ -388,5 +418,5 @@ function model(singleTrade = false, projection = false) {
 }
 
 const singleTradeProjection = () => model(true, true);
-module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model, singleTradeProjection };
+module.exports = { createLedger, readLedger, reserve, finish, runSynthetic, singleTrade, model, singleTradeProjection, billingWindow };
 if (require.main === module) console.log(JSON.stringify({ full: model(), singleTrade: model(true) }, null, 2));

@@ -3,6 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-120 links local window recovery and the outstanding release evidence', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-120-repair-single-trade-window-ledger.md';
+  const doc = readDoc(filename);
+  assert.match(doc, /288 SDK、1577 次、10 段、190\.51480 点/);
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-119-repair-single-trade-window.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-120](${filename})`), name);
+  }
+});
+
 test('FR00-119 reserves the full closed control window and deduplicates overlapping segments', () => {
   const { capacityGuard } = require('../tools/fr00-117-repair-capacity.cjs');
   const segmentMs = 300_000;

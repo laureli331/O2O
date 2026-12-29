@@ -123,7 +123,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   const trial = config.publicRepair?.singleTradeTrial && Object.freeze({ ...config.publicRepair.singleTradeTrial });
   if (config.trialLedger && !trial) throw new Error('REPAIR_TRIAL_INVALID_CONFIGURATION');
   const supplement = config.publicRepair?.supplement;
-  const host = trial ? singleTradeHost(database, trial, config.trialLedger, supplement && {
+  const host = trial ? singleTradeHost(database, trial, expectedEnvironmentId, config.trialLedger, supplement && {
     admissions: supplement.admissions, commissions: supplement.commissions, idempotency: mapping.idempotency,
     outbox: mapping.outbox, controls: sp09IdentityCollections.controls,
   }) : undefined;

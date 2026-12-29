@@ -16,10 +16,22 @@ export interface TrialAnchor {
   advance(previous: string | null, hash: string): boolean;
 }
 
+export interface TrialBillingWindow {
+  readonly batchId: string;
+  readonly environmentId: string;
+  readonly instanceId: string;
+  readonly buildDigest: string;
+  readonly from: number;
+  readonly through: number;
+  readonly segmentOrigin: number;
+}
+
 export const singleTrade: {
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
     work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
-    anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: () => void): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+    anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: (window: TrialBillingWindow, at: number,
+      cutoff?: number, occupiedStarts?: readonly number[]) => { cutoff: number; checkedAt: number;
+        occupiedStarts: readonly number[] }): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
   assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {
     hash: string; tradeId: string;
   }) => unknown, rows: RowGuard): string;

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolve } from 'node:path';
-import { singleTrade, type TrialAnchor, type TrialRequest, type TrialSend } from '../fr00-99-repair-budget.cjs';
+import { singleTrade, type TrialAnchor, type TrialBillingWindow, type TrialRequest, type TrialSend } from '../fr00-99-repair-budget.cjs';
 import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
 import type { CloudBaseF09TransactionDatabase } from '../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner';
 import type { SingleRepairTradeTrial } from '../../packages/shared/src/application/repair-fee';
@@ -71,7 +71,7 @@ function transactionDatabase(database: Database, directory: string, anchor: Tria
 }
 
 /** Local launcher only. The SDK sender is never passed to the caller or supplied by an event. */
-export function singleTradeHost(database: Database, trial: SingleRepairTradeTrial, ledger?: TrialLedger,
+export function singleTradeHost(database: Database, trial: SingleRepairTradeTrial, environmentId: string, ledger?: TrialLedger,
   mapping?: { admissions: string; commissions: string; idempotency: string; outbox: string; controls: string }) {
   if (!ledger || typeof ledger.directory !== 'string' || !ledger.directory.trim() || typeof ledger.clock !== 'function' ||
     typeof ledger.anchor?.read !== 'function' || typeof ledger.anchor.advance !== 'function') {
@@ -91,13 +91,14 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     receiptId: receipt.documentId, mapping: { ...mapping }, sha256: sha256Utf8Hex };
   const { digest } = rowGuard(config);
   const verifyCapacity = capacityGuard(trial.tradeId);
-  const requireCapacity = () => {
+  const requireCapacity = (window: TrialBillingWindow, now: number, cutoff?: number, occupiedStarts?: readonly number[]) => {
+    if (window.environmentId !== environmentId) throw new Error('REPAIR_TRIAL_BILLING_WINDOW');
     if (typeof readCapacity !== 'function') throw new Error('REPAIR_TRIAL_CAPACITY_EVIDENCE');
-    const now = clock();
-    verifyCapacity(readCapacity(now), now);
+    const evidence = readCapacity(now);
+    const checkedAt = clock();
+    return { ...verifyCapacity(evidence, now, window, checkedAt, cutoff, occupiedStarts), checkedAt };
   };
   const runTrial = async (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
-    requireCapacity();
     const guard = rowGuard(config);
     return singleTrade.runSynthetic(directory, clock, requests, async (entry, send) => {
       const permit = { directory, entry, send, anchor, trial, rows: guard, claimed: false, known: false };
