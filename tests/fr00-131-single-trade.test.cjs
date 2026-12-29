@@ -12,6 +12,8 @@ const { allowance } = require('../tools/fr00-125-repair-launch.cjs');
 const { controlledAnchor } = require('./helpers/fr00-114-anchor.cjs');
 const { guardedAnchor, window, head, evidence } = require('./helpers/fr00-128-worker.cjs');
 
+const readDoc = name => readFileSync(join(__dirname, '..', 'docs', name), 'utf8');
+
 test('FR00-131 the raw SDK reaches the offline requester independently of either local host guard', async t => {
   assert.equal(sdk.version, '3.18.7');
   assert.equal(require('@cloudbase/database/package.json').version, '1.4.3');
@@ -45,7 +47,6 @@ test('FR00-131 a guarded read in the dual-host fixture touches two independent r
 });
 
 test('FR00-131 approval 03 stays blocked and an extra charge per SDK exceeds the original ceiling', () => {
-  const readDoc = name => readFileSync(join(__dirname, '..', 'docs', name), 'utf8');
   const name = 'fr00-131-repair-single-trade-receiver-evidence.md';
   const doc = readDoc(name);
   const approval = readDoc('fr00-117-repair-single-trade-approval.md').split('\n').find(line => line.startsWith('| 03 '));
@@ -69,4 +70,31 @@ test('FR00-131 approval 03 stays blocked and an extra charge per SDK exceeds the
   assert.equal(fits({ ...charges, requests, cash: 0.01 }), false);
   assert.equal(fits({ ...charges, requests, retries: 1 }), false);
   assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+});
+
+test('FR00-132 the visible inventory leaves approval 03 blocked at the binding check', () => {
+  const name = 'fr00-132-repair-single-trade-binding.md';
+  const doc = readDoc(name);
+  const approval = readDoc('fr00-117-repair-single-trade-approval.md').split('\n').find(line => line.startsWith('| 03 '));
+  assert.ok(approval.includes(`[FR00-132](${name})`));
+  assert.match(approval, /第一步实际绑定待证.*第 03 项缺证停发.*执行另批/);
+  assert.match(doc, /第一步缺证停发.*未找到可定位的维修双宿主及受限接收端绑定/);
+  const functions = doc.split('\n').find(line => line.startsWith('- [云函数]'));
+  assert.match(functions, /共 8 条，每页 20 条，1 页/);
+  assert.equal(new Set(functions.match(/`(?:sp09|e03)\w+`/g)).size, 8);
+  assert.match(doc, /未显示已部署服务.*域名管理及路由管理表均显示「暂无数据」。外部宿主和平台内部入口未核验/);
+  assert.match(doc, /已批准试跑云操作 0 次.*工单发送和推送均为 0/);
+  assert.match(doc, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+});
+
+test('FR00-132 the original ticket has one unsent paragraph with the locked versions and billing questions', () => {
+  const doc = readDoc('fr00-132-repair-single-trade-binding.md');
+  assert.match(doc, /原工单 202612290245 追问稿[\s\S]*由用户本人提交，尚未发送/);
+  const paragraphs = doc.split('\n').filter(line => line.startsWith('> '));
+  assert.equal(paragraphs.length, 1);
+  const [draft] = paragraphs;
+  assert.ok(draft.includes(`Node SDK ${sdk.version}、数据库包 ${require('@cloudbase/database/package.json').version}`));
+  assert.match(draft, /每次受理.*停流.*独立预扣.*计费版本.*持久保存受理凭据.*撤权.*不能绕过/);
+  assert.match(draft, /原请求.*另计.*单价.*隐式重试.*5 分钟段.*后台活动/);
+  assert.match(draft, /北京时间截止点.*pkg-vdoufyqt.*可抵扣余额.*已计未抵扣.*未计量待结.*按量状态.*新增现金上限.*重复计数或扣减/);
 });
