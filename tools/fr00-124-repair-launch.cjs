@@ -10,7 +10,7 @@ const allowance = entryAllowance + 2;
 const receivers = new WeakSet();
 const denied = () => new Error('REPAIR_TRIAL_LAUNCH');
 
-function grant(scope, clock) {
+function grant(scope, clock, reserved = allowance) {
   const { directory, gate, tradeId, digest, validUntil } = scope;
   const window = billingWindow(scope.window);
   const now = clock();
@@ -19,7 +19,7 @@ function grant(scope, clock) {
       typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
       !Number.isSafeInteger(now) || !Number.isSafeInteger(validUntil) ||
       now < window.from || now >= validUntil || validUntil > window.through) throw denied();
-  return { directory, gate, tradeId, digest, window, validUntil, allowance };
+  return { directory, gate, tradeId, digest, window, validUntil, allowance: reserved };
 }
 
 // The trusted issuer owns this directory and the private channel to a single child.
@@ -60,4 +60,4 @@ async function receive(channel, expected, clock, ledger) {
   return supervisor(authorized.gate, authorized)(ledger);
 }
 
-module.exports = { issuer, receive, allowance };
+module.exports = { issuer, receive, allowance, grant };

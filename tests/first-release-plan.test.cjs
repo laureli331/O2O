@@ -3,6 +3,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-125 links preapproval, channel identity and the 193 point ceiling to the release gates', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-125-repair-single-trade-approval.md';
+  const doc = readDoc(filename);
+  const { allowance } = require('../tools/fr00-125-repair-launch.cjs');
+  const base = require('../tools/fr00-116-repair-budget.cjs').projection();
+  for (const requests of [allowance, allowance + 209, allowance + 210, allowance + 298]) {
+    assert.ok(doc.includes(`| ${requests} | ${base.api + requests} | ${(base.points + requests / 100).toFixed(5)} |`));
+  }
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-124-repair-single-trade-launch.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-125](${filename})`), name);
+  }
+});
+
 test('FR00-124 links the single startup authorization and cost ceiling to the release gates', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-124-repair-single-trade-launch.md';
