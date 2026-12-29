@@ -3,6 +3,38 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-126 reconciles the approval evidence, recovery stop and extra request limits', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-126-repair-single-trade-readiness.md';
+  const doc = readDoc(filename);
+  const { allowance } = require('../tools/fr00-125-repair-launch.cjs');
+  const { projection, fits } = require('../tools/fr00-116-repair-budget.cjs');
+  const { entries, api, estimate } = require('../tools/fr00-99-repair-budget.cjs').model(true);
+  const base = projection();
+  const readyRequests = base.api + allowance;
+  const readyPoints = base.points + allowance / 100;
+  assert.equal(api - readyRequests, 1568);
+  assert.equal((estimate - readyPoints).toFixed(5), '2.09520');
+  const extraReads = entries + base.sdk;
+  for (const [label, additional, extraPgSegments, allowed] of [
+    ['现有模型', 0, 0, true], ['再加 209 次', 209, 0, true], ['再加 210 次', 210, 0, false],
+    [`再加 ${extraReads} 次外部证据读`, extraReads, 0, false], ['再加 1 个 PG 段', 0, 1, false],
+  ]) {
+    const points = (readyPoints + additional / 100 + extraPgSegments * 14.25).toFixed(5);
+    assert.ok(doc.includes(`| ${label} | ${readyRequests + additional} | ${points} |`));
+    assert.equal(fits({ requests: allowance + additional, extraPgSegments, miniProgramCalls: 0,
+      otherPoints: 0, cash: 0, retries: 0 }), allowed);
+  }
+  for (const evidence of ['两宿主与行权限', '恢复域外状态', '无法独立确认批次是否已消耗',
+    '首次失败或确认丢失按已尝试计费', '已批准试跑云操作 0 次', '点数待批', '现金 ¥0']) {
+    assert.ok(doc.includes(evidence), evidence);
+  }
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-125-repair-single-trade-approval.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-126](${filename})`), name);
+  }
+});
+
 test('FR00-125 links preapproval, channel identity and the 193 point ceiling to the release gates', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-125-repair-single-trade-approval.md';
