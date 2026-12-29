@@ -4617,6 +4617,120 @@ for (const mode of ['eligibility', 'deadlines', 'races', 'atomicity']) test('FR0
     environmentId, proofScope, latch }, mode);
 });
 
+for (const sameKey of [true, false]) test('FR00-133 two clients, ' + (sameKey ? 'same key' : 'different keys') +
+  ', lost response and revised fee', { timeout: 10000 }, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { candidateSupplementFixture, start, hour, until } = require('./helpers/fr00-95-supplement.cjs');
+  const fixture = linkedProposalFixture(t, proofScope, true);
+  const { f, applicant, fees, stages, collections } = fixture;
+  const { gateway, bindSupplement, mapping, open, send, lookup, unchanged, scan } = candidateSupplementFixture({
+    ...fixture, invocation, owner, tables, grants, outbox, environmentId, proofScope,
+  });
+  const other = bindSupplement();
+  const data = await open('133');
+  await data.end();
+  f.setClock(start - 100);
+  const base = await data.submit(data.propose('first', '10.10'));
+  f.setClock(start);
+  const left = { ...data.decide('confirm', base.feeVersionId), requestId: 'client-a' };
+  const right = { ...data.decide(sameKey ? 'confirm' : 'other', base.feeVersionId), requestId: 'client-b' };
+  const decide = (request, target) => send('fee', request, { ...applicant }, target);
+  const readOnly = async work => {
+    const { result, writes } = await unchanged(work);
+    assert.deepEqual(writes, []);
+    return result;
+  };
+  const query = request => readOnly(() => lookup('fee', request, applicant, other, 'query-' + request.requestId));
+  const receipts = () => f.all(collections.idempotency).filter(row => row.operation === 'fee.decide');
+  const notices = () => f.all(outbox).filter(row => row.result === 'fee-approved');
+  const checkEffects = (request, count, serviceFen) => {
+    assert.equal(receipts().length, count);
+    const receipt = receipts().find(row => row.objectId === request.objectId);
+    assert.equal(receipt.requestId, request.requestId);
+    assert.equal(receipt.accountId, 'applicant');
+    assert.equal(notices().length, count * 2);
+    assert.deepEqual(notices().filter(row => row.receiptId === receipt._id).map(row => row.recipientId).sort(), ['applicant', owner].sort());
+    const admissions = f.all(mapping.admissions);
+    assert.equal(admissions.length, count);
+    assert.ok(admissions.every(row => row.state === 'processed'));
+    assert.equal(admissions.find(row => row.target === request.objectId).requestId, request.requestId);
+    assert.equal(data.readTrade().pendingFeeId, null);
+    assert.equal(data.readTrade().supplementDecisionAdmissionId, null);
+    assert.equal(f.read(stages, base.stageId).activeVersionId, request.objectId);
+    assert.equal(f.read(fees, request.objectId).state, 'effective');
+    assert.equal(f.read(fees, request.objectId).version, 2);
+    const { firstEffectiveAt, supplementUntil, expenseFen } = data.balance();
+    assert.deepEqual([firstEffectiveAt, supplementUntil, data.balance().serviceFen, expenseFen], [start, until, serviceFen, 200]);
+    assert.equal(f.all(mapping.commissions).length, 0);
+  };
+
+  // Both transactions have staged admission against the same pending snapshot before either commits.
+  const both = latch();
+  const snapshots = [];
+  f.onCommit(async session => {
+    if (![...session.writes.values()].some(row => row.state === 'received' && row.operation === 'fee.decide')) return;
+    snapshots.push(session.snapshot.get(fees + '/' + base.feeVersionId));
+    if (snapshots.length === 2) both.release();
+    await both.waiting;
+  });
+  const results = await Promise.all([decide(left, gateway), decide(right, other)]);
+  f.onCommit(undefined);
+  assert.equal(snapshots.length, 2);
+  assert.deepEqual(snapshots[0], snapshots[1]);
+  assert.deepEqual([snapshots[0].state, snapshots[0].version], ['pending', 1]);
+  assert.deepEqual(results.map(result => result.status).sort(), ['succeeded', 'unknown']);
+  const winner = results.find(result => result.status === 'succeeded');
+  const accepted = winner.requestId === left.requestId ? left : right;
+  const rival = accepted === left ? right : left;
+  checkEffects(accepted, 1, 1010);
+  const rivalQuery = await query(rival);
+  if (sameKey) assert.deepEqual(rivalQuery.value.original, winner);
+  else assert.equal(rivalQuery.status, 'unknown');
+  assert.deepEqual(await readOnly(() => decide({ ...accepted, requestId: 'replay' }, other)), winner);
+  const changed = { ...accepted, requestId: 'changed', payload: { decision: '拒绝' } };
+  assert.equal((await readOnly(() => decide(changed, other))).error.code, 'OPERATION_KEY_CONFLICT');
+  const repeat = { ...accepted, requestId: 'duplicate', operationKey: 'new-key' };
+  assert.equal((await readOnly(() => decide(repeat, other))).error.code, 'FEE_VERSION_STALE');
+
+  f.setClock(start + hour);
+  const next = await data.submit(data.propose('revision', '20.10', base));
+  assert.notEqual(next.feeVersionId, base.feeVersionId);
+  assert.equal(f.read(fees, base.feeVersionId).state, 'effective');
+  assert.equal(data.balance().serviceFen, 1010);
+  const revision = data.decide('revised', next.feeVersionId);
+  assert.equal((await query(revision)).status, 'unknown');
+  assert.equal((await query({ ...revision, operationKey: accepted.operationKey })).status, 'unknown');
+  assert.deepEqual((await query(accepted)).value.original, winner);
+  // Drop only the response to the business commit, after the separate admission.
+  f.onCommit(session => {
+    if (session.writes.get(fees + '/' + next.feeVersionId)?.state !== 'effective') return;
+    f.onCommit(undefined);
+    return true;
+  });
+  assert.equal((await decide(revision, gateway)).status, 'unknown');
+  checkEffects(revision, 2, 2010);
+  assert.equal(f.read(fees, base.feeVersionId).state, 'superseded');
+  const receiptId = receipts().find(row => row.objectId === revision.objectId)._id;
+  // Hide only this receipt from the mock reader while the committed fee remains visible.
+  f.setReadOverride((name, id, row) => name === collections.idempotency && id === receiptId ? false : row);
+  try {
+    assert.equal((await query(revision)).status, 'unknown');
+  } finally {
+    f.setReadOverride(undefined);
+  }
+  const recovered = (await query(revision)).value.original;
+  assert.equal(recovered.requestId, revision.requestId);
+  assert.equal(recovered.value.settlement.serviceFen, 2010);
+  assert.deepEqual((await query(accepted)).value.original, winner);
+  assert.equal(winner.value.settlement.serviceFen, 1010);
+  assert.equal((await readOnly(() => lookup('fee', revision, invocation, other))).status, 'rejected');
+  f.setClock(until + 1);
+  const main = await scan(data.tradeId);
+  assert.deepEqual([main.value.basisFen, main.value.commissionFen], [2010, 101]);
+  assert.deepEqual(await readOnly(() => scan(data.tradeId, other)), main);
+  assert.equal(f.all(mapping.commissions).length, 1);
+});
+
 for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit boundary']) test('FR00-96 synthetic batch supplement: ' + mode, { timeout: 10000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyBatchScan } = require('./helpers/fr00-96-batch-scan.cjs');
