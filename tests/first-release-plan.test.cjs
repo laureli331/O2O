@@ -61,6 +61,9 @@ test('FR00-118 links the read-only evidence and retains the isolated trial ceili
   const latestScenario = (latestRemaining - 24 * 342 - maxPoints).toFixed(2);
   assert.equal(latestScenario, '-4998.47');
   assert.ok(evidence.includes(`${latestRemaining} - 8208 - ${maxPoints} = ${latestScenario}`));
+  assert.match(evidence, /没有临时凭证而未查后台.*3402\.53 点沿用资源包截图的账面余额.*实际可抵扣点数、已计未抵扣点数及实际待结均没有精确数据.*最新一天的数据时间作为截止口径.*未提供精确的后台截止时间.*转按量以开关开启为条件.*历史按量关闭截图.*当前开关和实际现金结果待证/);
+  assert.match(evidence, /日汇总，无需重截。.*同一北京时间截止点.*已计未抵扣、尚未计量待结及实际可抵扣余额.*各项是否重叠/);
+  assert.match(evidence, /8208 点仅为微型 PG 在该假设下的未计量 CPU 示例，全部待结上界仍待核实。.*已计量或已抵扣的重叠用量不得重复扣除/);
   assert.match(evidence, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
