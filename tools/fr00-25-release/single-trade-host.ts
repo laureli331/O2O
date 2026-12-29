@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { resolve } from 'node:path';
-import { singleTrade, type TrialAnchor, type TrialBillingWindow, type TrialRequest, type TrialSend,
+import { singleTrade, type TrialAnchor, type TrialAuthority, type TrialBillingWindow, type TrialRequest, type TrialSend,
   type TrialSnapshot } from '../fr00-99-repair-budget.cjs';
 import type { SelectionTransaction } from '../../apps/cloud-functions/src/adapters/request-selection-cloudbase-submit';
 import type { CloudBaseF09TransactionDatabase } from '../../apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-runner';
@@ -14,7 +14,6 @@ import { controlledCapacity, type TrialControl } from '../fr00-121-repair-contro
 type Database = CloudBaseF09TransactionDatabase<SelectionTransaction>;
 export type TrialLedger = {
   readonly directory: string; readonly clock: () => number; readonly anchor: TrialAnchor; readonly rows: TrialRows;
-  readonly readCapacity: (at: number) => unknown;
   readonly control: TrialControl;
 };
 type Permit = {
@@ -24,6 +23,8 @@ type Permit = {
   claimed: boolean; known: boolean;
 };
 const permits = new AsyncLocalStorage<Permit>();
+// A failed or unacknowledged stop must also block a fresh binding in this process.
+const stoppedDirectories = new Set<string>();
 
 function snapshot(data: object): object {
   const copy: unknown = JSON.parse(JSON.stringify(data));
@@ -81,7 +82,7 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     throw new Error('REPAIR_TRIAL_LEDGER_REQUIRED');
   }
   const directory = resolve(ledger.directory);
-  const { clock, anchor, readCapacity, control } = ledger;
+  const { clock, anchor, control } = ledger;
   const { rows } = ledger;
   if (!rows?.names || !mapping || rows.names.idempotency !== mapping.idempotency ||
       rows.names.outbox !== mapping.outbox || rows.names.controls !== mapping.controls) {
@@ -94,25 +95,22 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     receiptId: receipt.documentId, mapping: { ...mapping }, sha256: sha256Utf8Hex };
   const { digest } = rowGuard(config);
   const verifyCapacity = capacityGuard(trial.tradeId);
-  let stopAttempted = false;
   const stopControl: TrialControl = {
-    read: window => control.read(window),
     stop: (window, generation) => {
-      stopAttempted = true;
+      stoppedDirectories.add(directory);
       return control.stop(window, generation);
     },
   };
   const requireCapacity = (window: TrialBillingWindow, now: number, cutoff?: number, occupiedStarts?: readonly number[],
-    previous?: TrialSnapshot, sending?: boolean) => {
+    previous?: TrialSnapshot, sending?: boolean, authority?: TrialAuthority) => {
     if (window.environmentId !== environmentId) throw new Error('REPAIR_TRIAL_BILLING_WINDOW');
-    if (typeof readCapacity !== 'function') throw new Error('REPAIR_TRIAL_CAPACITY_EVIDENCE');
-    if (stopAttempted || typeof control?.read !== 'function' || typeof control.stop !== 'function') {
+    if (stoppedDirectories.has(directory) || !authority || typeof control?.stop !== 'function') {
       throw new Error('REPAIR_TRIAL_CONTROL');
     }
-    const evidence = readCapacity(now);
-    return controlledCapacity(stopControl, verifyCapacity, evidence, now, window, clock, cutoff, occupiedStarts, previous, sending);
+    return controlledCapacity(stopControl, verifyCapacity, authority, now, window, clock, cutoff, occupiedStarts, previous, sending);
   };
   const runTrial = async (requests: readonly TrialRequest[], invoke: (entry: TrialRequest) => Promise<void>) => {
+    if (stoppedDirectories.has(directory)) throw new Error('REPAIR_TRIAL_CONTROL');
     const guard = rowGuard(config);
     return singleTrade.runSynthetic(directory, clock, requests, async (entry, send) => {
       const permit = { directory, entry, send, anchor, trial, rows: guard, claimed: false, known: false };

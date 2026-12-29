@@ -13,7 +13,14 @@ export type TrialSend = <T>(action: 'start' | 'commit' | 'rollback' | 'read' | '
 
 export interface TrialAnchor {
   read(): string;
+  read(window: TrialBillingWindow): TrialAuthority;
   advance(previous: string | null, hash: string): boolean;
+}
+
+export interface TrialAuthority {
+  readonly hash: string;
+  readonly head: unknown;
+  readonly evidence: unknown;
 }
 
 export interface TrialBillingWindow {
@@ -41,7 +48,8 @@ export const singleTrade: {
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
     work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
     anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: (window: TrialBillingWindow, at: number,
-      cutoff?: number, occupiedStarts?: readonly number[], previous?: TrialSnapshot, sending?: boolean) => {
+      cutoff?: number, occupiedStarts?: readonly number[], previous?: TrialSnapshot, sending?: boolean,
+      authority?: TrialAuthority) => {
         cutoff: number; checkedAt: number; snapshot: TrialSnapshot;
         occupiedStarts: readonly number[] }): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
   assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {

@@ -23,4 +23,64 @@ function syntheticAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-114-anc
   };
 }
 
-module.exports = { syntheticAnchor };
+// The synthetic authority owns a separate record. Publishing is a fixture operation,
+// outside the candidate's read path. A guarded read loads the entire record once.
+function controlledAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-anchor-'))) {
+  const path = join(directory, 'head');
+  const counts = { reads: 0, guarded: 0, writes: 0, stops: 0, comparisons: 0 };
+  const load = () => JSON.parse(fs.readFileSync(path, 'utf8'));
+  const save = record => fs.writeFileSync(path, JSON.stringify(record), { flush: true });
+  // Concurrent fixture writers fail closed. This lock is local to one filesystem.
+  const mutate = update => {
+    const lock = path + '.lock';
+    const fd = fs.openSync(lock, 'wx');
+    try {
+      return update(load());
+    } finally {
+      fs.closeSync(fd);
+      fs.unlinkSync(lock);
+    }
+  };
+  return {
+    directory, counts,
+    publish(head, evidence) {
+      mutate(record => {
+        if (record.head?.stopped) throw new Error('stopped authority');
+        save({ hash: record.hash, head, evidence });
+      });
+    },
+    read(window) {
+      counts.reads++;
+      if (window) counts.guarded++;
+      const record = load();
+      return window ? record : record.hash;
+    },
+    advance(previous, hash) {
+      counts.writes++;
+      if (previous === null) {
+        fs.writeFileSync(path, JSON.stringify({ hash }), { flag: 'wx', flush: true });
+        return true;
+      }
+      counts.comparisons++;
+      return mutate(record => {
+        if (record.hash !== previous) return false;
+        save({ ...record, hash });
+        return true;
+      });
+    },
+    stop(window, generation) {
+      counts.stops++;
+      counts.comparisons++;
+      return mutate(record => {
+        const { head } = record;
+        if (head.stopped || head.generation !== generation || Object.keys(window).some(key => head.window[key] !== window[key])) return false;
+        if (this.failStop) return false;
+        save({ ...record, head: { ...head, generation: generation + 1, stopped: true } });
+        if (this.loseStopAck) throw new Error('stop acknowledgement lost');
+        return true;
+      });
+    },
+  };
+}
+
+module.exports = { syntheticAnchor, controlledAnchor };

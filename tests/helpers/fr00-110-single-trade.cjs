@@ -6,7 +6,7 @@ const { mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { singleTrade, singleTradeProjection } = require('../../tools/fr00-99-repair-budget.cjs');
-const { syntheticAnchor } = require('./fr00-114-anchor.cjs');
+const { syntheticAnchor, controlledAnchor } = require('./fr00-114-anchor.cjs');
 const { expiresAt } = require('./fr00-95-supplement.cjs');
 
 const actions = {
@@ -96,8 +96,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const trial = mode.startsWith('trial');
   const manifest = trial ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
-  const directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
-  const anchor = syntheticAnchor();
+  let directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
+  let anchor = trial ? controlledAnchor() : syntheticAnchor();
   const capacityCase = mode.startsWith('trial native capacity');
   const controlledCase = mode === 'trial native capacity controlled window SDK guard';
   let now = capacityCase ? 3_010_000 : 1;
@@ -117,17 +117,9 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   evidence.snapshot = { source: 'synthetic-source', version: 1, cutoff: capacityCase ? now - 20_000 : now,
     balance: 30_000_000, pending: 1_000_000, adjustment: 0, proof: 'synthetic-v1', generation: 1 };
   let head = { window, snapshot: evidence.snapshot, occupiedStarts: [], generation: 1, stopped: false };
-  const control = {
-    read: () => head,
-    stop: (bound, generation) => {
-      assert.deepEqual(bound, window);
-      assert.equal(generation, head.generation);
-      head = { ...head, generation: generation + 1, stopped: true };
-      return true;
-    },
-  };
-  let readCapacity = () => evidence;
-  const ledger = { directory, anchor, control, clock: () => now, readCapacity: at => readCapacity(at) };
+  const control = { stop: (bound, generation) => anchor.stop(bound, generation) };
+  const ledger = { directory, anchor, control, clock: () => now };
+  const publishEvidence = sample => anchor.publish(head, sample);
   const committed = mode !== 'single trade SDK guard';
   const existing = mode.startsWith('existing trade');
   const triple = trial || existing || mode.startsWith('triple');
@@ -166,6 +158,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       baseFeeId: data.base.feeVersionId } };
     guard = rowGuard({ ...ledger.rows, manifest, receiptId: documentId, mapping: s.mapping, sha256: f.gatewayConfig.sha256 });
     singleTrade.createRowLedger(directory, capacityCase ? now - 1 : 0, tradeId, anchor, guard, window);
+    publishEvidence(evidence);
   } else singleTrade.createLedger(directory, 0, tradeId, anchor);
   let recovery = s.bindSupplement(manifest, trial ? ledger : undefined);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
@@ -327,6 +320,10 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     // Each legacy boundary sample is an independent synthetic control response.
     const sampleControl = () => {
       head = initialHead;
+      directory = ledger.directory = mkdtempSync(join(tmpdir(), 'fr00-122-sample-'));
+      anchor = ledger.anchor = controlledAnchor();
+      singleTrade.createRowLedger(directory, now - 1, tradeId, anchor, guard, window);
+      publishEvidence(evidence);
       return s.bindSupplement(manifest, ledger);
     };
     if (controlledCase) {
@@ -337,44 +334,42 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         additionalWindows: [controlled, { from: 4_200_000, through: 4_800_000 }] };
       let target = s.bindSupplement(manifest, ledger);
       const run = host => host.runTrial([a], () => s.send('fee', request, applicant, host));
-      readCapacity = () => ({ ...snapshot, validUntil: now });
+      publishEvidence({ ...snapshot, validUntil: now });
       await assert.rejects(run(target), /CAPACITY_EVIDENCE/);
-      readCapacity = () => ({ ...snapshot, additionalWindows: [...snapshot.additionalWindows,
+      publishEvidence({ ...snapshot, additionalWindows: [...snapshot.additionalWindows,
         { from: 6_000_000, through: 6_000_001 }] });
       await assert.rejects(run(target), /PG_SEGMENTS/);
       target = sampleControl();
       const rebound = s.bindSupplement(manifest, ledger);
-      readCapacity = () => undefined;
+      publishEvidence(undefined);
       await assert.rejects(run(rebound), /CAPACITY_EVIDENCE/);
-      readCapacity = () => ({ ...snapshot, occupiedStarts: [2_700_000, ...snapshot.occupiedStarts] });
+      publishEvidence({ ...snapshot, occupiedStarts: [2_700_000, ...snapshot.occupiedStarts] });
       await assert.rejects(run(rebound), /PG_SEGMENTS/);
-      readCapacity = () => snapshot;
       await assert.rejects(run(rebound), /CONTROL/);
       target = sampleControl();
       for (const change of [{ batchId: 'new-batch' }, { environmentId: 'other-env' }, { instanceId: 'other-pg' },
         { buildDigest: 'a'.repeat(64) }, { from: window.from + 1 }, { through: window.through - 1 }]) {
-        readCapacity = () => ({ ...snapshot, window: { ...window, ...change } });
+        publishEvidence({ ...snapshot, window: { ...window, ...change } });
         await assert.rejects(run(target), /BILLING_WINDOW/);
       }
-      readCapacity = () => ({ ...snapshot, window: undefined });
+      publishEvidence({ ...snapshot, window: undefined });
       await assert.rejects(run(target), /BILLING_WINDOW/);
-      readCapacity = () => ({ ...snapshot, tailThrough: window.through + 1 });
+      publishEvidence({ ...snapshot, tailThrough: window.through + 1 });
       await assert.rejects(run(target), /BILLING_WINDOW/);
-      readCapacity = () => {
-        now += 1;
-        return { ...snapshot, validUntil: now, businessThrough: now + 10_000 };
-      };
+      publishEvidence({ ...snapshot, validUntil: now + 1, businessThrough: now + 10_001 });
+      const clock = ledger.clock;
+      ledger.clock = () => now++;
+      target = s.bindSupplement(manifest, ledger);
       await assert.rejects(run(target), /CAPACITY_EVIDENCE/);
-      now -= 1;
+      ledger.clock = clock;
+      now = evidence.reconciledThrough;
+      target = s.bindSupplement(manifest, ledger);
       assert.equal(f.calls.length, offset);
       assert.equal(singleTrade.readLedger(directory, anchor).hash, before);
-      readCapacity = () => snapshot;
+      publishEvidence(snapshot);
       const outcome = await target.runTrial([a], () => {
         // Evidence was valid at admission. Reading it just before sending consumes the remaining slack.
-        readCapacity = () => {
-          now += 1;
-          return snapshot;
-        };
+        now += 1;
         return s.send('fee', request, applicant, target);
       });
       assert.equal(outcome[0].value, 'unknown');
@@ -397,11 +392,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         async (_, send) => {
           await send('read', async () => {});
           return 'known';
-        }, anchor, guard, (bound, at, cutoff, occupied, prior, sending) =>
-          controlledCapacity(control, verify, readCapacity(), at, bound, ledger.clock, cutoff, occupied, prior, sending));
+        }, anchor, guard, (bound, at, cutoff, occupied, prior, sending, authority) =>
+          controlledCapacity(control, verify, authority, at, bound, ledger.clock, cutoff, occupied, prior, sending));
       const publish = snapshot => {
         head = { ...head, snapshot };
-        readCapacity = () => ({ ...inTen, snapshot });
+        publishEvidence({ ...inTen, snapshot });
       };
       publish(evidence.snapshot);
       assert.equal((await preflight('pre1'))[0].value, 'known');
@@ -409,7 +404,9 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const reject = async reason => {
         const before = singleTrade.readLedger(directory, anchor);
         const rebound = s.bindSupplement(manifest, ledger);
+        const reads = anchor.counts.reads;
         await assert.rejects(run(rebound, () => assert.fail('unexpected admission')), reason);
+        assert.equal(anchor.counts.reads - reads, reason.source === 'CONTROL' && anchor.counts.stops ? 0 : 1);
         assert.equal(singleTrade.readLedger(directory, anchor).hash, before.hash);
         assert.equal(f.calls.length, offset);
       };
@@ -417,26 +414,29 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
           const assert = require('node:assert/strict');
           const { singleTrade } = require(process.argv[1]);
-          const anchor = require(process.argv[2]).syntheticAnchor(process.argv[3]);
-          const { capacityGuard } = require(process.argv[4]);
-          const { controlledCapacity } = require(process.argv[5]);
-          const { directory, head, evidence, request, reason } = JSON.parse(process.argv[6]);
+          const anchor = require(process.argv[2]).controlledAnchor(process.argv[3]);
+          const { buildSync } = require('esbuild');
+          const { outputFiles } = buildSync({ entryPoints: [process.argv[4]], bundle: true, write: false, platform: 'node', format: 'cjs' });
+          const local = { exports: {} };
+          new Function('module', 'require', outputFiles[0].text)(local, require);
+          const { directory, rows, manifest, mapping, request, reason, now } = JSON.parse(process.argv[5]);
           const state = singleTrade.readLedger(directory, anchor);
           assert.equal(state.snapshot.version, 2);
           assert.equal(state.snapshot.balance, 28_000_000);
-          const verify = capacityGuard(state.tradeId);
-          const control = { read: () => head, stop: () => assert.fail() };
-          const clock = () => evidence.reconciledThrough;
-          const run = singleTrade.runSynthetic(directory, clock, [request], () => assert.fail(), anchor, state.rows,
-            (bound, at, cutoff, occupied, prior, sending) =>
-              controlledCapacity(control, verify, evidence, at, bound, clock, cutoff, occupied, prior, sending));
-          assert.rejects(run, new RegExp(reason)).then(() => {
+          const control = { stop: (bound, generation) => anchor.stop(bound, generation) };
+          anchor.failStop = reason === 'FAILED_STOP';
+          const host = local.exports.singleTradeHost({ startTransaction: () => assert.fail() }, manifest,
+            state.window.environmentId, { directory, rows, anchor, control, clock: () => now }, mapping);
+          const run = host.runTrial([request], () => assert.fail());
+          assert.rejects(run, new RegExp(reason === 'FAILED_STOP' ? 'CONTROL' : reason)).then(() => {
+            assert.equal(anchor.counts.guarded, 1);
+            assert.equal(anchor.counts.stops, reason === 'FAILED_STOP' ? 1 : 0);
             assert.equal(singleTrade.readLedger(directory, anchor).hash, state.hash);
           }).catch(error => { console.error(error); process.exitCode = 1; });
         `, require.resolve('../../tools/fr00-99-repair-budget.cjs'), require.resolve('./fr00-114-anchor.cjs'),
-          anchor.directory, require.resolve('../../tools/fr00-117-repair-capacity.cjs'),
-          require.resolve('../../tools/fr00-121-repair-control.cjs'),
-          JSON.stringify({ directory, head, evidence: readCapacity(), request: a, reason })]);
+          anchor.directory, require.resolve('../../tools/fr00-25-release/single-trade-host.ts'),
+          JSON.stringify({ directory, rows: ledger.rows, manifest, mapping: { ...s.mapping, ...ledger.rows.names },
+            request: a, reason, now })]);
         assert.equal(child.status, 0, child.stderr.toString());
       };
       if (mode.includes('version during send')) {
@@ -445,11 +445,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           return s.send('fee', request, applicant, target);
         });
         assert.equal(outcome[0].value, 'unknown');
+        head = anchor.read(window).head;
         assert.equal(head.stopped, true);
         const frozen = singleTrade.readLedger(directory, anchor);
         assert.equal(frozen.frozen, true);
         assert.equal(frozen.snapshot.version, 1);
-        publish(evidence.snapshot);
         await reject(/CONTROL/);
         return;
       }
@@ -457,8 +457,12 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       assert.equal((await preflight('pre2'))[0].value, 'known');
       assert.deepEqual(singleTrade.readLedger(directory, anchor).snapshot, next);
       if (mode.includes('snapshot recovery')) {
-        readCapacity = () => ({ ...inTen, snapshot: evidence.snapshot });
+        publishEvidence({ ...inTen, snapshot: evidence.snapshot });
         await reject(/SNAPSHOT/);
+        publish(evidence.snapshot);
+        await reject(/SNAPSHOT/);
+        restart('SNAPSHOT');
+        publish({ ...next, version: 3, proof: 'v3', balance: 29_000_000 });
         restart('SNAPSHOT');
         for (const invalid of [evidence.snapshot, { ...next, balance: 29_000_000 }, { ...next, pending: 1 },
           { ...next, version: 3, proof: undefined }, { ...next, version: 3, proof: 'v3', balance: 29_000_000 },
@@ -469,22 +473,31 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         }
         publish(next);
         head = { ...head, generation: 2 };
+        publishEvidence({ ...inTen, snapshot: next });
         await reject(/SNAPSHOT/);
         return;
       }
       if (mode.includes('lost control')) {
         head = undefined;
+        publishEvidence(inTen);
         await reject(/CONTROL/);
         return;
       }
-      if (mode.includes('failed stop')) {
-        let writes = 0;
-        control.stop = () => { writes++; return false; };
+      if (mode.includes('failed stop') || mode.includes('lost stop acknowledgement')) {
+        anchor.failStop = mode.includes('failed stop');
+        anchor.loseStopAck = !anchor.failStop;
         head = { ...head, occupiedStarts: [0] };
+        publishEvidence({ ...inTen, snapshot: next });
         const failed = s.bindSupplement(manifest, ledger);
+        const before = { ...anchor.counts };
+        await assert.rejects(run(failed, () => assert.fail()), /CONTROL|acknowledgement lost/);
         await assert.rejects(run(failed, () => assert.fail()), /CONTROL/);
-        await assert.rejects(run(failed, () => assert.fail()), /CONTROL/);
-        assert.equal(writes, 1);
+        await assert.rejects(run(s.bindSupplement(manifest, ledger), () => assert.fail()), /CONTROL/);
+        assert.equal(anchor.counts.reads, before.reads + 1);
+        assert.equal(anchor.counts.stops, 1);
+        assert.equal(anchor.counts.writes, before.writes);
+        assert.equal(anchor.read(window).head.stopped, !anchor.failStop);
+        restart(anchor.failStop ? 'FAILED_STOP' : 'CONTROL');
         assert.equal(f.calls.length, offset);
         return;
       }
@@ -493,18 +506,23 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
         await reject(/BALANCE/);
       } else {
         head = { ...head, occupiedStarts: [0] };
+        publishEvidence({ ...inTen, snapshot: next });
         await reject(/PG_SEGMENTS/);
       }
+      head = anchor.read(window).head;
       assert.equal(head.generation, 2);
       assert.equal(head.stopped, true);
-      publish(next);
-      head = { ...head, occupiedStarts: [] };
       await reject(/CONTROL/);
       restart('CONTROL');
       return;
     }
     if (mode === 'trial native capacity loss after start SDK guard') {
-      readCapacity = () => f.calls.length === offset ? inTen : undefined;
+      publishEvidence(inTen);
+      f.guardRequests(async (params, stub) => {
+        assert.equal(params.action, 'database.startTransaction');
+        publishEvidence(undefined);
+        return stub();
+      });
       const outcome = await run(target);
       assert.equal(outcome[0].value, 'unknown');
       assert.deepEqual(f.calls.slice(offset).map(call => call.action), ['database.startTransaction']);
@@ -529,32 +547,32 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       [undefined, /CAPACITY_EVIDENCE/],
     ];
     for (const [sample, reason] of blocked) {
-      readCapacity = () => sample;
-      await assert.rejects(run(sampleControl(), () => assert.fail('must not invoke')), reason);
+      const host = sampleControl();
+      publishEvidence(sample);
+      await assert.rejects(run(host, () => assert.fail('must not invoke')), reason);
       assert.equal(f.calls.length, offset);
       assert.equal(singleTrade.readLedger(directory, anchor).hash, initial);
     }
     const rebound = sampleControl();
-    readCapacity = () => ({ ...inTen, occupiedStarts: [...inTen.occupiedStarts, 0] });
+    publishEvidence({ ...inTen, occupiedStarts: [...inTen.occupiedStarts, 0] });
     await assert.rejects(run(rebound), /PG_SEGMENTS/);
-    sampleControl();
-    readCapacity = () => ({ ...inTen, occupiedStarts: undefined });
+    const admitted = sampleControl();
+    publishEvidence({ ...inTen, occupiedStarts: undefined });
     await assert.rejects(run(s.bindSupplement(manifest, ledger)), /CAPACITY_EVIDENCE/);
     assert.equal(f.calls.length, offset);
     assert.equal(singleTrade.readLedger(directory, anchor).hash, initial);
     // Even after admission, a changed upper bound stops the first SDK transmission.
-    readCapacity = () => inTen;
-    const outcome = await run(target, () => {
-      readCapacity = () => ({ ...inTen, occupiedStarts: [], cleanupThrough: 3_300_000 });
-      return s.send('fee', request, applicant, target);
+    publishEvidence(inTen);
+    const outcome = await run(admitted, () => {
+      publishEvidence({ ...inTen, occupiedStarts: [], cleanupThrough: 3_300_000 });
+      return s.send('fee', request, applicant, admitted);
     });
     assert.equal(outcome[0].value, 'unknown');
     assert.equal(f.calls.length, offset);
     const stopped = singleTrade.readLedger(directory, anchor);
     assert.equal(stopped.frozen, true);
     assert.equal(stopped.entries[0].sdk, 128);
-    readCapacity = () => inTen;
-    await assert.rejects(run(target, () => assert.fail('frozen')), /CONTROL/);
+    await assert.rejects(run(admitted, () => assert.fail('frozen')), /CONTROL/);
     assert.equal(f.calls.length, offset);
     return;
   }
@@ -675,7 +693,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     const batch = [a, b('B1', 'deferred'), b('B2', 'deferred')];
     const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
       const { singleTrade } = require(process.argv[1]);
-      const anchor = require(process.argv[4]).syntheticAnchor(process.argv[5]);
+      const anchor = require(process.argv[4]).controlledAnchor(process.argv[5]);
       const snapshot = JSON.parse(process.argv[6]);
       const verify = require(process.argv[7]).capacityGuard(snapshot.tradeId);
       const rows = singleTrade.readLedger(process.argv[2], anchor).rows;
@@ -856,6 +874,9 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     const calls = f.calls.slice(offset);
     const state = singleTrade.readLedger(directory, anchor);
     assert.equal(calls.length, unknown ? 132 : 148);
+    // Two successful reservations, plus deliberate preflight rejections in this fixture.
+    assert.equal(anchor.counts.guarded, calls.length + 2 + (unknown ? 1 : 4));
+    assert.equal(anchor.counts.stops, 0);
     assert.deepEqual(state.entries.map(item => item.sdk), [128, 16, 16, unknown ? 16 : 32]);
     assert.equal(state.attempted.length, unknown ? 4 : 5);
     assert.deepEqual(new Set(state.attempted), new Set(calls.filter(call => call.action === 'database.insertDocument')
@@ -870,28 +891,27 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       const local = { exports: {} };
       new Function('module', 'require', outputFiles[0].text)(local, require);
       const input = JSON.parse(process.argv[2]);
-      const anchor = require(process.argv[3]).syntheticAnchor(input.anchorDirectory);
+      const anchor = require(process.argv[3]).controlledAnchor(input.anchorDirectory);
       const { singleTrade } = require(process.argv[4]);
-      let restoredEvidence;
-      const control = { read: () => ({ window: input.evidence.window, snapshot: input.evidence.snapshot,
-        generation: 1, stopped: false, occupiedStarts: [] }), stop: () => assert.fail() };
-      const ledger = { ...input.ledger, anchor, control, clock: () => 1, readCapacity: () => restoredEvidence };
+      const head = anchor.read(input.evidence.window).head;
+      const ledger = { ...input.ledger, anchor, control: { stop: () => assert.fail() }, clock: () => 1 };
       const host = local.exports.singleTradeHost({ startTransaction: () => assert.fail() }, input.manifest,
         input.evidence.window.environmentId, ledger, input.mapping);
       (async () => {
+        anchor.publish(head, undefined);
         await assert.rejects(host.runTrial([input.retries[0]], () => assert.fail()), /CAPACITY_EVIDENCE/);
         const before = singleTrade.readLedger(ledger.directory, anchor);
         assert.deepEqual(before.window, input.evidence.window);
         assert.equal(before.cutoff, input.evidence.cutoff);
         assert.deepEqual(before.occupiedStarts, input.evidence.occupiedStarts);
-        restoredEvidence = { ...input.evidence, window: { ...input.evidence.window, batchId: 'reopened' } };
+        anchor.publish(head, { ...input.evidence, window: { ...input.evidence.window, batchId: 'reopened' } });
         await assert.rejects(host.runTrial([input.retries[0]], () => assert.fail()), /BILLING_WINDOW/);
-        restoredEvidence = { ...input.evidence, cutoff: input.evidence.cutoff - 1 };
+        anchor.publish(head, { ...input.evidence, cutoff: input.evidence.cutoff - 1 });
         await assert.rejects(host.runTrial([input.retries[0]], () => assert.fail()), /CAPACITY_EVIDENCE/);
-        restoredEvidence = { ...input.evidence, validUntil: 1 };
+        anchor.publish(head, { ...input.evidence, validUntil: 1 });
         await assert.rejects(host.runTrial([input.retries[0]], () => assert.fail()), /CAPACITY_EVIDENCE/);
         assert.equal(singleTrade.readLedger(ledger.directory, anchor).hash, before.hash);
-        restoredEvidence = input.evidence;
+        anchor.publish(head, input.evidence);
         for (const attempt of input.retries) {
           await assert.rejects(host.runTrial([attempt], () => assert.fail()), input.unknown ? /phase reversed/ : /duplicate id|phase exhausted/);
         }

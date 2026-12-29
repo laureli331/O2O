@@ -2,8 +2,11 @@
 
 const { billingWindow, checkpoint } = require('./fr00-99-repair-budget.cjs');
 
-function controlledCapacity(control, verify, evidence, now, window, clock, cutoff, occupied = [], previous, sending) {
-  const head = control.read(window);
+// A, B and R each retain a denied ledger/authority read pair and one attempted stop.
+const stopAllowance = 3 * (2 + 1);
+
+function controlledCapacity(control, verify, authority, now, window, clock, cutoff, occupied = [], previous, sending) {
+  const { head, evidence } = authority;
   if (!head || head.stopped !== false || !Number.isSafeInteger(head.generation) || head.generation <= 0 ||
       JSON.stringify(billingWindow(head.window)) !== JSON.stringify(window) || !Array.isArray(head.occupiedStarts) ||
       !head.occupiedStarts.every(start => Number.isSafeInteger(start) && start >= 0 && start <= now &&
@@ -12,7 +15,7 @@ function controlledCapacity(control, verify, evidence, now, window, clock, cutof
   }
   try {
     const checkedAt = clock();
-    const capacity = verify(evidence, now, window, checkedAt, cutoff, [...occupied, ...head.occupiedStarts]);
+    const capacity = verify(evidence, now, window, checkedAt, cutoff, [...occupied, ...head.occupiedStarts], stopAllowance);
     const snapshot = checkpoint(head.snapshot, previous, capacity.cutoff);
     if (snapshot.generation !== head.generation) throw new Error('REPAIR_TRIAL_SNAPSHOT');
     if (sending && snapshot.version !== previous.version) throw new Error('REPAIR_TRIAL_SNAPSHOT');
@@ -27,4 +30,4 @@ function controlledCapacity(control, verify, evidence, now, window, clock, cutof
   }
 }
 
-module.exports = { controlledCapacity };
+module.exports = { controlledCapacity, stopAllowance };

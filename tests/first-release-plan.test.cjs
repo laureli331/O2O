@@ -3,6 +3,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('FR00-122 links conditional incident costs and the release gates', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const filename = 'fr00-122-repair-single-trade-authority.md';
+  const doc = readDoc(filename);
+  const { projection } = require('../tools/fr00-116-repair-budget.cjs');
+  const { stopAllowance } = require('../tools/fr00-121-repair-control.cjs');
+  const base = projection();
+  for (const requests of [0, 1, 3, stopAllowance, stopAllowance + 23, 248, 249]) {
+    const points = (base.points + requests / 100).toFixed(5);
+    assert.ok(doc.includes(`| ${requests} | ${base.api + requests} | ${points} |`));
+  }
+  assert.match(doc, /隔离试跑继续阻塞。FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
+  for (const name of ['first-release-plan-20261123.md', 'fr00-dispatch-handoff.md', 'fr00-121-repair-single-trade-control.md']) {
+    assert.ok(readDoc(name).includes(`[FR00-122](${filename})`), name);
+  }
+});
+
 test('FR00-121 counts both reads, attempted stop writes and the remaining hard stop', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-121-repair-single-trade-control.md';

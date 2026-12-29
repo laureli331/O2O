@@ -76,7 +76,7 @@ function create(directory, startedAt, plan, tradeId, anchor, rows, window) {
   if (anchor) check(anchor.advance(null, digest(header)) === true, 'anchor initialization failed');
 }
 
-function read(directory, plan, anchor) {
+function read(directory, plan, anchor, guarded = false) {
   const lines = fs.readFileSync(path.join(directory, 'trial.jsonl'), 'utf8').split('\n');
   check(lines.pop() === '', 'incomplete ledger');
   const header = lines.shift();
@@ -118,16 +118,24 @@ function read(directory, plan, anchor) {
       if (state.rows && event.attempted) state.attempted.push(...event.attempted);
     }
   }
-  if (anchor) check(anchor.read() === state.hash, 'anchor mismatch');
+  if (anchor) {
+    // The guarded response must bind the same digest to the current control and capacity evidence.
+    const response = guarded && state.window ? anchor.read(state.window) : anchor.read();
+    if (guarded && state.window) {
+      check(response && response.hash === state.hash, 'anchor mismatch');
+      state.authority = response;
+    } else check(response === state.hash, 'anchor mismatch');
+  }
   return state;
 }
 
-function append(directory, time, plan, transition, anchor) {
+function append(directory, time, plan, transition, anchor, guarded = false) {
   const lock = path.join(directory, 'trial.lock');
   const fd = fs.openSync(lock, 'wx');
   try {
-    const state = read(directory, plan, anchor);
-    const at = typeof time === 'function' ? time() : time;
+    const startedRead = guarded ? time() : undefined;
+    const state = read(directory, plan, anchor, guarded);
+    const at = guarded ? startedRead : typeof time === 'function' ? time() : time;
     check(Number.isSafeInteger(at) && at >= state.lastAt, 'clock reversed');
     const event = { at, ...transition(state, at) };
     const previous = state.hash;
@@ -170,7 +178,7 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
     check(Boolean(state.window) === Boolean(requireCapacity), 'REPAIR_TRIAL_BILLING_WINDOW');
     check(at - state.startedAt <= limits.windowMinutes * 60_000 - limits.timeoutSeconds * 1000, 'window exhausted');
     check(!state.legacySnapshot, 'REPAIR_TRIAL_SNAPSHOT');
-    const capacity = requireCapacity?.(state.window, at, state.cutoff, state.occupiedStarts, state.snapshot);
+    const capacity = requireCapacity?.(state.window, at, state.cutoff, state.occupiedStarts, state.snapshot, false, state.authority);
     const cutoff = capacity?.cutoff;
     if (state.window) check(Number.isSafeInteger(cutoff) && cutoff >= (state.cutoff ?? 0) && cutoff <= at,
       'REPAIR_TRIAL_CAPACITY_EVIDENCE');
@@ -213,7 +221,7 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
     check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= (rows ? fixed.sdk : plan.sdk), 'trial exhausted');
     const snapshot = state.window ? checkpoint(capacity.snapshot, state.snapshot, cutoff) : undefined;
     return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts, snapshot };
-  }, anchor);
+  }, anchor, Boolean(requireCapacity));
 }
 
 function finishBatch(directory, time, ids, unknown, plan, anchor, expectedHash, attempted) {
@@ -276,10 +284,10 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
   let lastAt = at;
   let stopped = false;
   let ledgerError;
-  function assertReservation(request) {
+  function assertReservation(request, sending = false) {
     if (ledgerError) throw ledgerError;
     try {
-      const state = read(directory, singlePlan, anchor);
+      const state = read(directory, singlePlan, anchor, sending && Boolean(requireCapacity));
       check(state.hash === hash && state.tradeId === request.tradeId &&
         state.pending.some(item => item.id === request.id), 'reservation changed');
       return state;
@@ -305,13 +313,14 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
         check(!inFlight, 'send pending');
         check(typeof transport === 'function', 'missing synthetic transport');
         inFlight = Promise.resolve().then(async () => {
-          checkTime(clock());
+          const now = clock();
+          checkTime(now);
           check(!stopped || action === 'rollback', 'batch stopped');
           const remaining = count(action);
-          const state = anchor && assertReservation(request);
+          const state = anchor && assertReservation(request, true);
           if (requireCapacity) {
-            const { cutoff, checkedAt, snapshot } = requireCapacity(state.window, clock(), state.cutoff,
-              state.occupiedStarts, state.snapshot, true);
+            const { cutoff, checkedAt, snapshot } = requireCapacity(state.window, now, state.cutoff,
+              state.occupiedStarts, state.snapshot, true, state.authority);
             check(cutoff === state.cutoff, 'REPAIR_TRIAL_CAPACITY_EVIDENCE');
             check(JSON.stringify(checkpoint(snapshot, state.snapshot, cutoff)) === JSON.stringify(state.snapshot),
               'REPAIR_TRIAL_SNAPSHOT');

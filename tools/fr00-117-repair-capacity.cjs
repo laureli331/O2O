@@ -16,7 +16,7 @@ function capacityGuard(tradeId) {
   const occupied = new Set();
   let lastOrigin;
   let lastCutoff;
-  return (evidence, now, bound, sentAt = now, minimumCutoff = 0, priorOccupied = []) => {
+  return (evidence, now, bound, sentAt = now, minimumCutoff = 0, priorOccupied = [], reservedRequests = 0) => {
     if (!evidence || evidence.tradeId !== tradeId || !timestamp(now) ||
         !evidenceFields.every(field => typeof evidence.references?.[field] === 'string' &&
           evidence.references[field].trim().length > 0)) {
@@ -61,7 +61,11 @@ function capacityGuard(tradeId) {
         [...required].some(index => index < segment(bound.from) || index > segment(bound.through)))) {
       throw new Error('REPAIR_TRIAL_BILLING_WINDOW');
     }
-    if (!fits({ ...charges, extraPgSegments: 0 })) throw new Error('REPAIR_TRIAL_EXTRA_COST');
+    if (!Number.isSafeInteger(charges.requests) || charges.requests < 0 ||
+        !Number.isSafeInteger(reservedRequests) || reservedRequests < 0 ||
+        !fits({ extraPgSegments: 0, ...charges, requests: charges.requests + reservedRequests })) {
+      throw new Error('REPAIR_TRIAL_EXTRA_COST');
+    }
     lastOrigin = segmentOrigin;
     lastCutoff = cutoff;
     return { cutoff, occupiedStarts: [...occupied].sort((a, b) => a - b) };
