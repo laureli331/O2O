@@ -121,6 +121,7 @@ function read(directory, plan, anchor, guarded = false) {
     }
   }
   if (anchor) {
+    anchor.assertBinding?.(state.window, state.tradeId, state.rows?.digest);
     // The guarded response must bind the same digest to the current control and capacity evidence.
     const response = guarded && state.window ? anchor.read(state.window) : anchor.read();
     if (guarded && state.window) {

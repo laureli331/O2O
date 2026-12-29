@@ -119,6 +119,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   let head = { window, snapshot: evidence.snapshot, occupiedStarts: [], generation: 1, stopped: false };
   const control = { stop: (bound, generation) => anchor.stop(bound, generation) };
   let ledger = { directory, anchor, control, clock: () => now };
+  const authorized = mode.startsWith('trial native entry authorized');
   const gated = mode.startsWith('trial native entry');
   const entryDirectory = gated && mkdtempSync(join(tmpdir(), 'fr00-123-entry-'));
   const publishEvidence = sample => anchor.publish(head, sample);
@@ -163,7 +164,12 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     publishEvidence(evidence);
   } else singleTrade.createLedger(directory, 0, tradeId, anchor);
   if (gated) {
-    ledger = require('../../tools/fr00-123-repair-entry.cjs').supervisor(entryDirectory)(ledger);
+    if (authorized) {
+      const { launch } = require('./fr00-124-launch.cjs');
+      ledger = await launch(ledger, { window, tradeId, digest: guard.digest, validUntil: evidence.validUntil }, ledger.clock);
+    } else {
+      ledger = require('../../tools/fr00-123-repair-entry.cjs').supervisor(entryDirectory)(ledger);
+    }
     for (const change of [{ entry: undefined }, { control }, { directory: entryDirectory }]) {
       assert.throws(() => s.bindSupplement(manifest, { ...ledger, ...change }), /ENTRY/);
     }
@@ -330,15 +336,16 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     anchor.loseStopAck = !anchor.failStop;
     const publish = requests => publishEvidence({ ...evidence, charges: { ...evidence.charges, requests } });
     if (duringSend) {
-      publish(215);
+      const headroom = 248 - ledger.entry.allowance;
+      publish(headroom);
       await assert.rejects(confirmation.runTrial([a], () => {
-        publish(216);
+        publish(headroom + 1);
         return a.invoke();
       }), /ENTRY/);
       assert.deepEqual(anchor.counts, { reads: 3, guarded: 2, writes: 2, stops: 1, comparisons: 2 });
       assert.deepEqual(singleTrade.readLedger(directory, anchor).pending.map(item => item.sdk), [128]);
     } else {
-      publish(216);
+      publish(249 - ledger.entry.allowance);
       await assert.rejects(confirmation.runTrial([a], () => assert.fail()), /CONTROL|acknowledgement lost/);
       assert.deepEqual(anchor.counts, { reads: 1, guarded: 1, writes: 1, stops: 1, comparisons: 1 });
     }

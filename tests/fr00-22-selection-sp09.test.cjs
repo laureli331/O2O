@@ -4647,6 +4647,8 @@ const batchCases = [
   ['FR00-123', ['trial native entry SDK guard', 'trial native entry unknown SDK guard',
     'trial native entry failed stop SDK guard', 'trial native entry lost stop acknowledgement SDK guard',
     'trial native entry stop during send SDK guard']],
+  ['FR00-124', ['trial native entry authorized SDK guard', 'trial native entry authorized unknown SDK guard',
+    'trial native entry authorized stop during send SDK guard']],
 ];
 for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' candidate batch supplement: ' + mode, { timeout: 20000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');

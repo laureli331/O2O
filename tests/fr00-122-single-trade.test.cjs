@@ -35,18 +35,20 @@ function fixture(clock = () => 1, launch) {
   singleTrade.createRowLedger(directory, 0, 'trade', anchor, rows, window);
   anchor.publish(head, evidence);
   const verify = capacityGuard('trade');
-  const ledger = launch ? launch({ directory, anchor, control: anchor }) : { anchor, control: anchor };
+  let ledger = { directory, anchor, control: anchor };
+  const ready = launch && Promise.resolve(launch(ledger)).then(bound => { ledger = bound; });
   const run = (entry, work) => {
     const invoke = () => singleTrade.runSynthetic(directory, clock, [entry], work, ledger.anchor, rows,
       (bound, at, cutoff, occupied, previous, sending, authority) =>
         controlledCapacity(ledger.control, verify, authority, at, bound, clock, cutoff, occupied, previous, sending));
     return ledger.entry ? ledger.entry.run(invoke) : invoke();
   };
-  return { directory, anchor, run };
+  return { directory, anchor, run, ready };
 }
 
 async function fullRun(t, launch) {
-  const { directory, anchor, run } = fixture(undefined, launch);
+  const { directory, anchor, run, ready } = fixture(undefined, launch);
+  await ready;
   const reads = t.mock.method(fs, 'readFileSync');
   const count = path => reads.mock.calls.filter(call => call.arguments[0] === path).length;
   let sent = 0;
@@ -83,6 +85,11 @@ test('FR00-122 counts physical file reads at all ten reservations and 288 SDK at
 test('FR00-123 retains all 288 attempts and rejects the eleventh batch before either read', t => {
   const { supervisor } = require('../tools/fr00-123-repair-entry.cjs');
   return fullRun(t, supervisor(fs.mkdtempSync(join(tmpdir(), 'fr00-123-entry-'))));
+});
+
+test('FR00-124 a single authorized launch retains all 288 attempts and the ten-batch cap', t => {
+  const { launch } = require('./helpers/fr00-124-launch.cjs');
+  return fullRun(t, ledger => launch(ledger, { window, tradeId: 'trade', digest: rows.digest, validUntil: 10_000 }, clock));
 });
 
 test('FR00-122 rejects a missing or mismatched authority on the first read without a fallback', async () => {

@@ -18,6 +18,7 @@ export type TrialLedger = {
   readonly control: TrialControl;
   readonly entry?: {
     readonly allowance: number;
+    acceptsTrade(tradeId: string, digest: string): boolean;
     accepts(directory: string, anchor: TrialAnchor, control: TrialControl): boolean;
     close(): void;
     run(work: () => ReturnType<typeof singleTrade.runSynthetic>): ReturnType<typeof singleTrade.runSynthetic>;
@@ -104,6 +105,7 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
   const config = { manifest: trial, fixtures: [...rows.fixtures], names: { ...rows.names },
     receiptId: receipt.documentId, mapping: { ...mapping }, sha256: sha256Utf8Hex };
   const { digest } = rowGuard(config);
+  if (gate && !gate.acceptsTrade(trial.tradeId, digest)) throw new Error('REPAIR_TRIAL_ENTRY');
   const verifyCapacity = capacityGuard(trial.tradeId);
   const stopControl: TrialControl = {
     allowance: gate?.allowance,

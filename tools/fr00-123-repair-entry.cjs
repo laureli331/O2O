@@ -12,7 +12,7 @@ const allowance = stopAllowance + 1 + batches * 2 + 3;
 
 // Local synthetic supervisor only. The directory is provisioned once per batch,
 // separately from both stores. Never pass the launch capability to a worker.
-function supervisor(directory) {
+function supervisor(directory, authorization) {
   let launched = false;
   return function launch(ledger) {
     if (launched) throw new Error('REPAIR_TRIAL_ENTRY');
@@ -25,7 +25,10 @@ function supervisor(directory) {
     let remaining = batches;
     const { directory: ledgerDirectory, anchor, control } = ledger;
     const entry = Object.freeze({
-      allowance,
+      allowance: authorization?.allowance ?? allowance,
+      acceptsTrade(tradeId, digest) {
+        return !authorization || (authorization.tradeId === tradeId && authorization.digest === digest);
+      },
       accepts(directory, store, stop) {
         return directory === ledgerDirectory && store === guardedAnchor && stop === guardedControl;
       },
@@ -52,6 +55,13 @@ function supervisor(directory) {
     const guardedAnchor = Object.freeze({
       entry,
       assertActive,
+      assertBinding(window, tradeId, digest) {
+        if (authorization && (!entry.acceptsTrade(tradeId, digest) ||
+            JSON.stringify(window) !== JSON.stringify(authorization.window))) {
+          closed = true;
+          throw new Error('REPAIR_TRIAL_ENTRY');
+        }
+      },
       read(window) {
         assertActive();
         return anchor.read(window);
