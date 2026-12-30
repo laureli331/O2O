@@ -143,6 +143,16 @@ test('FR00-134 ticket followup distinguishes historical billing from authority t
   assert.match(followup, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
 });
 
+test('FR00-134 exhausted resources and a purchase quote do not grant trial authority', () => {
+  const name = 'fr00-134-resource-package-exhaustion.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${name})`));
+  const billing = readDoc(name);
+  assert.match(billing, /按量开关关闭/);
+  assert.match(billing, /10,000 点包.*¥10\.00/);
+  assert.match(billing, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
+  assert.match(billing, /FR00-117 第 03 项缺证停发/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
