@@ -100,6 +100,21 @@ test('FR00-128 only one process can consume the same shared reservation and atte
   audit(f, name);
 });
 
+test('FR00-128 a reader sees the previous recovery record until its replacement is complete', t => {
+  const { recovery } = fixture();
+  const before = recovery.read(window);
+  const write = fs.writeFileSync;
+  let observed;
+  t.mock.method(fs, 'writeFileSync', (path, data, options) => {
+    write(path, '', options);
+    observed = recovery.read(window);
+    write(path, data, { ...options, flag: 'w' });
+  });
+  recovery.revoke('synthetic-account');
+  assert.deepEqual(observed, before);
+  assert.deepEqual(recovery.read(window).revoked, ['synthetic-account']);
+});
+
 test('FR00-128 separate local locks still contend on the one independent recovery record', async t => {
   const a = fixture();
   const b = fixture(a.recovery);

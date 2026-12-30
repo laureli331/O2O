@@ -25,7 +25,7 @@ test('FR00-51 separates existing resources, candidates and permissions', () => {
 });
 
 test('FR00-51 proposed call totals and approval boundaries remain explicit', () => {
-  const rows = doc.split('\n').filter((line) => /^\| .* \| \d+ \| \d+ \| 0 \|$/.test(line));
+  const rows = doc.split(/\r?\n/).filter((line) => /^\| .* \| \d+ \| \d+ \| 0 \|$/.test(line));
   assert.equal(rows.length, 6);
   const counts = rows.map((line) => line.split('|').slice(2, 5).map((value) => Number(value.trim())));
   const sum = counts.slice(0, -1).reduce((total, row) => total.map((n, i) => n + row[i]), [0, 0, 0]);

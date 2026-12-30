@@ -5,7 +5,7 @@ const { test } = require('node:test');
 
 const reportName = 'fr00-105-receipt-timer-support-ticket.md';
 const readDoc = (name) => readFileSync(join(__dirname, '../docs', name), 'utf8');
-const report = readDoc(reportName);
+const report = readDoc(reportName).replaceAll('\r\n', '\n');
 const ticket = report.split('## 可复制工单\n')[1]?.split('## 待回执\n')[0] ?? '';
 
 test('FR00-105 ticket identifies the exact managed timer using the existing read evidence', () => {

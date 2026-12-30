@@ -148,7 +148,7 @@ test('current and archived documents retain valid links, UTF-8, table widths and
 });
 
 test('PRD technical chapters retain source inventory and resolvable links', () => {
-  const technical = prd.slice(prd.indexOf('<a id="prd-technical-guide"></a>'));
+  const technical = prd.slice(prd.indexOf('<a id="prd-technical-guide"></a>')).replaceAll('\r\n', '\n');
   const headings = [...technical.matchAll(/^## (\d+)\. /gm)].map(match => Number(match[1]));
   assert.deepEqual(headings, [17, 18, 19, 20, 21]);
 

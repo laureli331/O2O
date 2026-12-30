@@ -29,7 +29,12 @@ function controlledAnchor(directory = fs.mkdtempSync(join(tmpdir(), 'fr00-122-an
   const path = join(directory, 'head');
   const counts = { reads: 0, guarded: 0, writes: 0, stops: 0, comparisons: 0 };
   const load = () => JSON.parse(fs.readFileSync(path, 'utf8'));
-  const save = record => fs.writeFileSync(path, JSON.stringify(record), { flush: true });
+  // Readers do not hold the writer lock. Publish a complete snapshot in one rename.
+  const save = record => {
+    const pending = path + '.pending';
+    fs.writeFileSync(pending, JSON.stringify(record), { flag: 'wx', flush: true });
+    fs.renameSync(pending, path);
+  };
   // Concurrent fixture writers fail closed. This lock is local to one filesystem.
   const mutate = update => {
     const lock = path + '.lock';
