@@ -131,6 +131,15 @@ test('FR00-134 read-only handoff preserves the binding stop and billing evidence
   assert.match(evidence, /A3-03 保持 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 ticket followup distinguishes historical billing from authority to proceed', () => {
+  const followupName = 'fr00-134-support-followup.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${followupName})`));
+  const followup = readDoc(followupName);
+  assert.match(followup, /202612290245.*本稿待用户确认，尚未提交/);
+  assert.match(followup, /12:12 后端余额为 3,060\.21 点.*无法证明当前余额/);
+  assert.match(followup, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
