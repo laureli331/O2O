@@ -107,6 +107,20 @@ test('FR00-134 handoff records the approved local validation without granting tr
   assert.match(proposal, /A3-03 保持 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 dispatch records the written design without lifting gates', () => {
+  const filename = 'fr00-134-ordered-acceptance-proposal.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-rpc-local-validation.md']) {
+    assert.ok(readDoc(source).includes(`(${filename})`), source);
+  }
+  const design = readDoc(filename);
+  assert.match(design, /第 02–08 项未启动/);
+  assert.match(design, /FR00-117 第 03 项缺证停发/);
+  assert.match(design, /试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0/);
+  assert.match(design, /以持久命令入账为最终受理属于业务和审批口径变更/);
+  assert.match(design, /最终受理点必须是接收端不可绕过的不可分割动作/);
+  assert.match(design, /停流已生效、终态明确且证据封存后，仅清退另批的本批新增对象/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
