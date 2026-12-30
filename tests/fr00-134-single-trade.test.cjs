@@ -136,6 +136,9 @@ test('FR00-134 ticket followup distinguishes historical billing from authority t
   assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${followupName})`));
   const followup = readDoc(followupName);
   assert.match(followup, /202612290245.*北京时间 20:36:27 提交补问.*工单状态为「处理中」/);
+  assert.match(followup, /北京时间 20:45:50 回复/);
+  assert.match(followup, /方案 A 按当前 CloudBase 原生能力判定不通过/);
+  assert.match(followup, /命令先入账时，须明确停流后哪些在途动作允许继续执行，哪些必须拒绝或冻结/);
   assert.match(followup, /12:12 后端余额为 3,060\.21 点.*无法证明当前余额/);
   assert.match(followup, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
 });
