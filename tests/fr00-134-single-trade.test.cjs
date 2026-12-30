@@ -11,6 +11,38 @@ const { model, singleTradeProjection } = require('../tools/fr00-99-repair-budget
 const readDoc = name => readFileSync(join(__dirname, '..', 'docs', name), 'utf8');
 const filename = 'fr00-134-repair-entry-approval.md';
 const doc = readDoc(filename);
+const rollback = doc.split('## 分步回滚与清退')[1];
+const rollbackInFlight = rollback.split('**在途**')[1].split('**清退**')[0];
+
+test('FR00-134 document contract preserves reservations and unknown in-flight outcomes', () => {
+  const route = doc.split('## 路由和受理验收')[1].split('## 费用复算')[0];
+  const inFlight = route.split('**在途保全。**')[1];
+  assert.ok(inFlight);
+  assert.match(inFlight, /受理先发生时，冻结新业务，保留整批预扣和受理凭据/);
+  assert.match(inFlight, /按固定业务请求号关联.*原键终态/);
+  assert.match(inFlight, /未结、缺回执或结果冲突保持 `unknown`，转人工复核/);
+  assert.match(inFlight, /禁止补发、换键、退额、盲目回滚和自动清退/);
+  assert.match(rollbackInFlight, /无法证明则保留未知，禁止追加 SDK/);
+});
+
+test('FR00-134 document contract limits R to approved original-identity original-key reads', () => {
+  const route = doc.split('## 路由和受理验收')[1].split('## 费用复算')[0];
+  const role = route.split('\n').find(line => line.startsWith('| R 独立只读 |'));
+  assert.ok(role);
+  assert.match(role, /仅 `operation.getResult`，绑定 A 原主体、费用对象、操作、原请求号和原键/);
+  assert.match(role, /仅本人绑定、交易、费用、阶段及原回执，业务零写/);
+  assert.match(route, /丢响应已结且能独立核实才允许已批 R 查回/);
+  assert.match(rollbackInFlight, /R 仅在另批且满足原键查回条件下只读/);
+});
+
+test('FR00-134 document contract requires terminal and independent evidence before approved cleanup', () => {
+  const cleanup = rollback.split('**清退**')[1].split('**核销**')[0];
+  assert.match(cleanup, /^仅限已批且本批新建对象/);
+  assert.match(cleanup, /停流、终态明确且独立证据封存后，逐项撤销/);
+  assert.match(cleanup, /按稳定分页逐键核归属、删除、回读/);
+  assert.match(cleanup, /缺键、多行、错批、未结、超时或删除结果未知即停/);
+  assert.match(rollback, /控制资源和独立证据保留至终态、账单与审计核对完成，另批按清册清退/);
+});
 
 test('FR00-134 the approval links preserve the stop and separate evidence from execution', () => {
   for (const name of ['fr00-117-repair-single-trade-approval.md', 'fr00-133-repair-fee-confirmation.md',
@@ -28,12 +60,23 @@ test('FR00-134 the approval links preserve the stop and separate evidence from e
   assert.match(doc, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 挂起，12\/31 检查点不变/);
 });
 
-test('FR00-134 only the written inquiry is confirmed and the SDK acceptance gap remains', () => {
-  for (const name of [filename, 'first-release-plan-20261123.md', 'fr00-dispatch-handoff.md']) {
+test('FR00-134 preserves historical approval status and records the local assessment in handoff', () => {
+  for (const name of [filename, 'first-release-plan-20261123.md']) {
     const status = readDoc(name);
     assert.match(status, /第 01 项.*客服回复.*第 02–08 项未启动.*本地.*PG RPC.*原生 SQL.*可行性/);
     assert.match(status, /第 03 项.*缺证停发/);
   }
+  const handoff = readDoc('fr00-dispatch-handoff.md').split('\n')
+    .find(line => line.startsWith('- **单笔维修新建入口**。'));
+  assert.ok(handoff);
+  assert.match(handoff, /第 01 项已归档用户转述的客服回复/);
+  assert.match(handoff, /用户已同意仅做本地可行性评估，已完成 .*FR00-130.*方案 B 的静态比较/);
+  assert.match(handoff, /协议兼容、受理顺序、独立恢复、双机身份与权限、费用及回退/);
+  assert.match(handoff, /FR00-129.*条件写与事务归属存在缺口/);
+  assert.match(handoff, /单次 PG RPC 或原生 SQL 仍须证明受理与停流、撤权同序、独立恢复域、双机身份、费用上界及回退/);
+  assert.match(handoff, /下一步另审，SDK 替换、架构变更和云端操作均须另批/);
+  assert.match(handoff, /第 02–08 项未启动，试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0/);
+  assert.match(handoff, /第 03 项缺证停发/);
   assert.match(doc, /CloudBase 在数据库接手前不会复查叫停、权限和预扣.*平台撤权只影响后续请求/);
   assert.match(doc, /时间戳不足以证明共用顺序.*独立记录变更与费用版本同序/);
   assert.match(doc, /统一身份连库无法区分机器.*两宿主须分别有可信身份.*同库恢复不能替代独立恢复域/);
