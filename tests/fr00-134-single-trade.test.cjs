@@ -88,6 +88,19 @@ test('FR00-134 preserves historical approval status and records the local assess
   assert.match(doc, /288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试.*均为硬停/);
 });
 
+test('FR00-134 handoff links to a local decision without granting trial authority', () => {
+  const decisionName = 'fr00-134-local-next-decision.md';
+  const proposal = readDoc(decisionName);
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${decisionName})`));
+  assert.match(proposal, /第 02–08 项未启动，FR00-117 第 03 项缺证停发。试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0/);
+  assert.match(proposal, /A、B 均只提审本地验证。SDK 或驱动替换、架构变更及云端操作另批/);
+  assert.match(proposal, /仅丢响应、终态已结且可独立核实，R 才能在另批后按原主体、原费用对象、原请求、原操作及原键只读查回/);
+  assert.match(proposal, /未结、缺回执或证据冲突保持未知并转人工.*零盲目回滚、零自动清退/);
+  assert.match(proposal, /停流已生效、终态明确且独立证据已封存后，模拟只清退已审批的本批新增对象/);
+  assert.match(proposal, /288 SDK、10 PG 段、3184 次请求、193 点、新增现金 ¥0、零重试/);
+  assert.match(proposal, /A3-03 保持 HOLD，FR01 暂不放行。下一步由用户选择 A、B 或 C/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
