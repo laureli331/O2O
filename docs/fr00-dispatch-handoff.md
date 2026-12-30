@@ -6,7 +6,7 @@
 
 ## 已验证与阻塞
 
-**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 证实独立权威预读后只锁业务库仍会使用旧授权，已停止这一路径。用户已同意编制 [同序受理书面方案](fr00-134-ordered-acceptance-proposal.md)。下一步按书面方案提审是否对现有最终接收端补只读证据。
+**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 证实独立权威预读后只锁业务库仍会使用旧授权，已停止这一路径。按 [同序受理书面方案](fr00-134-ordered-acceptance-proposal.md) 完成 [隔离环境只读取证](fr00-134-ordered-acceptance-readonly.md)，在实际接收端绑定缺证处停止。获得可关联的入口或平台接收操作及独立资源标识后再继续。
 
 - **单笔维修新建入口**。[FR00-134](fr00-134-repair-entry-approval.md) 第 01 项已归档用户转述的客服回复。平台不会在数据库接手前复查停流、权限和预扣。用户已同意仅做本地可行性评估，已完成 [FR00-130](fr00-130-repair-single-trade-receiver-review.md) 方案 B 的静态比较，范围为协议兼容、受理顺序、独立恢复、双机身份与权限、费用及回退。[FR00-129](fr00-129-repair-single-trade-send-acceptance.md) 留档表明现有 SDK 的条件写与事务归属存在缺口。单次 PG RPC 或原生 SQL 仍须证明受理与停流、撤权同序、独立恢复域、双机身份、费用上界及回退。下一步另审，SDK 替换、架构变更和云端操作均须另批。第 02–08 项未启动，试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0。FR00-117 第 03 项缺证停发。
 

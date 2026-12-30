@@ -121,6 +121,16 @@ test('FR00-134 dispatch records the written design without lifting gates', () =>
   assert.match(design, /停流已生效、终态明确且证据封存后，仅清退另批的本批新增对象/);
 });
 
+test('FR00-134 read-only handoff preserves the binding stop and billing evidence gap', () => {
+  const evidenceName = 'fr00-134-ordered-acceptance-readonly.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${evidenceName})`));
+  const evidence = readDoc(evidenceName);
+  assert.match(evidence, /停点为实际接收端绑定缺证/);
+  assert.match(evidence, /实际叠计、抵扣、预算和现金上界继续待证/);
+  assert.match(evidence, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
+  assert.match(evidence, /A3-03 保持 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
