@@ -1141,7 +1141,7 @@ AI定制流程：填写标题/短句/宣传重点/风格、可选参考图→生
 | 14 AI 整理、次数与看板 | 第 9、12 节 → [次数批次](#t-aiquotas)、[文字候选](#op-ai-organize)、[看板](#op-stats-dashboard)。用户明确采用后再决定发布；真实采集、用量与支付按对应门槛验收 |
 | 15 后台作业与接入适配 | 第 6、8、9 节 → [到期](#op-job-expiretrade)、[出账](#op-job-issuebill)、[投递](#op-job-dispatch)。调度入口及业务事实按不同证据验证，SP09 定时器沿专项任务验收 |
 
-维修与跑腿已保留 `repair.publish`、`errand.publish` 和 `request.select` 等 shared 契约。申请及选人的金额接受依托需求版本、时间版本和服务端按分比较；金额改回同值也不会使旧申请版本复活。原包的 `priceVersion`、扩充后的选人请求及 `application.ackPolicy` 属候选。先复用[首批计划 FR00-02 至 FR00-05](first-release-plan-20261123.md)和[现有选人用例](../packages/shared/src/application/request-selection-service.ts)，再按需补足承担方知悉费率的可信记录。选人只读预检与受控云写门槛继续按 FR00-18、FR00-19 记录。
+维修与跑腿已保留 `repair.publish`、`errand.publish` 和 `request.select` 等 shared 契约。申请及选人的金额接受依托需求版本、时间版本和服务端按分比较；金额改回同值也不会使旧申请版本复活。维修按 [04.05 本人确认计佣告知](#op-application-ackpolicy)和 [04.09 选人](#op-trade-selectapplicant)执行，校验 `priceVersion` 和当前申请版本。[本地验收](fr00-repair-publication-local.md)覆盖文字维修需求，跑腿扩展仍按[首批计划](first-release-plan-20261123.md)核对。选人只读预检与受控云写门槛继续按 FR00-18、FR00-19 记录。
 
 SP09 撤回身份核验同意、独立最小回执和回执清理由[隐私专项](sp03-data-privacy-deletion-20261104.md)维护。该路径超出原包的 82 张逻辑表与 173 个操作，当前方案按既有正式函数、清理作业和 V05 入口核查。原包的通用操作结果表不能代替七日最小回执，注销入口也不能代替撤回同意。
 
@@ -1989,7 +1989,7 @@ F02–F05、F10 · SP14–SP18。当前指针用于快速读取，版本表保�
 
 #### 02.06 申请版本 · `applicationRevisions`
 
-每次修改、撤回和重新接受生成版本。跑腿不能另报价。
+每次修改、撤回、重新接受和独立确认计佣告知都追加版本。跑腿不能另报价。维修申请补确认沿用原申请条款和本次首次有效申请时间，主记录版本与当前修订号一同递增。
 
 **唯一约束**　`_id`、`applicationId+revision`。
 
@@ -2003,7 +2003,10 @@ F02–F05、F10 · SP14–SP18。当前指针用于快速读取，版本表保�
 | `version` | Int | 是 | 记录版本，从1递增，历史只追加行保持1 |
 | `applicationId` | String · FK | 是 | 申请主记录 → [applications](#t-applications).`_id` |
 | `revision` | Int | 是 | 递增序号 |
-| `action` | Enum | 是 | 提交／修改／接受新时间／撤回／重新申请 |
+| `action` | Enum | 是 | 提交／修改／接受新时间／撤回／重新申请／确认计佣告知 |
+| `previousRevisionId` | String · FK | 条件 | 补确认时指向本次确认前的申请版本 |
+| `ackPolicyId`、`policyRevision` | String · FK、Int | 条件 | 已向本人展示并由本人确认的计佣标准和修订号 |
+| `acknowledgedBy`、`acknowledgedAt` | String · FK、Date | 条件 | 申请人本人及服务端记录的确认时刻 |
 | `demandRevisionId` | String · FK | 是 | 接受的需求版本 → [demandRevisions](#t-demandrevisions).`_id` |
 | `timeVersion` | Int | 是 | 接受的时间版 |
 | `priceVersion` | Int | 是 | 接受的金额版 |
@@ -4988,7 +4991,8 @@ V03、V07、V08 · SP16–SP18。服务申请人是佣金承担方，闲置由�
 | 权限 | 本人申请尚有效 |
 | 请求 payload | `policyId:Id`、`applicationRevisionId:Id`、`confirmed:Bool` |
 | 成功返回 value | `policyId:Id`、`acknowledgedAt:Time`、`version:Ver` |
-| 业务处理 | 绑定当前申请版本和已展示标准，建议补充告知记录。标准或已告知条件发生变化时要求重新知悉，不能由发布者代签。 |
+| 业务处理 | 维修申请人确认当前已展示标准，须传 `confirmed=true`。在同一事务核对本人、资格、当前申请和需求版本、有效标准，追加「确认计佣告知」版本，保留原说明、预估费、接受条件和排序时间，更新主记录与原键回执。旧候选快照失效，发布者刷新后才可选定。标准或已告知条件变化时须重新确认。 |
+| 验收 | 缺标准时可申请，标准恢复后由本人补确认。拒绝代签、旧版本和失效标准。失败整笔回滚，同键同载荷回放原结果，异载荷拒绝。响应丢失时按原主体、申请 ID、操作及原键只读查回，禁止自动重发。 |
 | 异常示例 | `POLICY_CHANGED` |
 | 主要数据表 | [applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[commissionPolicies](#t-commissionpolicies)、[auditLogs](#t-auditlogs) |
 
@@ -5048,7 +5052,7 @@ V03、V07、V08 · SP16–SP18。服务申请人是佣金承担方，闲置由�
 | 权限 | 当前需求发布者，核实双方资格 |
 | 请求 payload | `demandVersion:Ver`、`applicationId:Id`、`applicationVersion:Ver`、`applicationRevisionId:Id`、`timeVersion:Ver`、`priceVersion:Ver`、`policyId:Id` |
 | 成功返回 value | `tradeId:Id`、`version:Ver`、`termsId:Id`、`dueAt:Time`、`rateBps:Int`、`capFen?:Fen` |
-| 业务处理 | TX02。核实本轮、申请和承担方知悉的标准，开始仍在未来。一次写入轮次胜者、交易、条款、费率快照、授权和通知任务。其余申请按本轮结果失效，不要求接单人再确认。缺标准拒绝确认。 |
+| 业务处理 | TX02。核实本轮、申请和承担方知悉的标准，开始仍在未来。维修选人须核对当前申请版本、本人知悉时间、标准 ID 和修订号。补确认前的候选版本失效，标准修订号变化须重新知悉并刷新名单。一次写入轮次胜者、交易、条款、费率快照、授权和通知任务。其余申请按本轮结果失效，选定后无需接单人再次确认。缺标准拒绝确认。 |
 | 异常示例 | `ROUND_ALREADY_TAKEN` |
 | 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[applications](#t-applications)、[applicationRevisions](#t-applicationrevisions)、[commissionPolicies](#t-commissionpolicies)、[trades](#t-trades)、[tradeTerms](#t-tradeterms)、[contactGrants](#t-contactgrants)、[outbox](#t-outbox)、[auditLogs](#t-auditlogs) |
 

@@ -70,6 +70,7 @@ export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPor
           <Text className="repair-label">{current.community} {current.landmark}</Text>
           {current.owner ? <Button className="repair-primary" disabled={blocked} onClick={() => void flow.load('candidates')}>查看候选</Button>
             : own ? <><Text className="repair-label">我的申请</Text><Candidate row={own} />
+              {flow.canAcknowledge && <Button className="repair-primary" onClick={flow.openAcknowledgement}>确认佣金标准</Button>}
               {current.profileId && <Button className="repair-primary" disabled={blocked} onClick={flow.openApplication}>修改申请</Button>}
               <Button className="repair-secondary" disabled={blocked} onClick={flow.withdraw}>撤回有效申请</Button></>
             : current.profileId ? <Button className="repair-primary" disabled={blocked} onClick={flow.openApplication}>申请接单</Button>
@@ -109,6 +110,13 @@ export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPor
           <Candidate row={choice} />
           <Text className="repair-note">接单员承担 {current.rate}% 服务费佣金，按月结算</Text>
           <Button className="repair-primary" disabled={blocked} loading={busy} onClick={() => void flow.submit()}>确认选择</Button>
+          <Button className="repair-secondary" disabled={busy} onClick={() => void back()}>返回核对</Button>
+        </View>}
+        {step === 'ackPolicy' && own && <View className="repair-card">
+          <Candidate row={own} />
+          <Text className="repair-label">接单员按双方约定的服务费承担 {current.rate}% 佣金，按月结算</Text>
+          <Text className="repair-note">上门费和检查费计入服务费，材料费不计佣金。预估服务费仅供参考。</Text>
+          <Button className="repair-primary" disabled={!flow.canAcknowledge} loading={busy} onClick={() => void flow.submit()}>已知悉并确认</Button>
           <Button className="repair-secondary" disabled={busy} onClick={() => void back()}>返回核对</Button>
         </View>}
         {step === 'withdraw' && <View className="repair-card">

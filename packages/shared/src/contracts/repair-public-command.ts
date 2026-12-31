@@ -6,7 +6,7 @@ import { parseCnyFen, isCnyFen } from './money';
 import { parseFeeItemAmount, validateFeeItemName, validateFeeItemNote, validateFeePlanItemCount, validateFeeStageName } from './fee-stage-fields';
 import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, type PrivateAddressBookTaskSnapshot } from './private-address-book';
 
-export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'application.update' | 'trade.selectApplicant';
+export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'application.update' | 'application.ackPolicy' | 'trade.selectApplicant';
 export interface RepairPublicForm {
   readonly kind: '维修'; readonly title: string; readonly description: string; readonly communityId: string;
   readonly categoryId: string; readonly landmark?: string; readonly imageIds: readonly string[];
@@ -24,6 +24,8 @@ export type RepairPublicCommand =
   | (Base & { readonly operation: 'application.submit'; readonly expectedVersion: number; readonly payload: ApplicationFields & {
     readonly profileId: string; readonly policyId?: string; readonly acknowledged?: boolean } })
   | (Base & { readonly operation: 'application.update'; readonly expectedVersion: number; readonly payload: ApplicationFields })
+  | (Base & { readonly operation: 'application.ackPolicy'; readonly expectedVersion: number; readonly payload: {
+    readonly policyId: string; readonly applicationRevisionId: string; readonly confirmed: true } })
   | (Base & { readonly operation: 'trade.selectApplicant'; readonly expectedVersion: number; readonly payload: {
     readonly demandVersion: number; readonly applicationId: string; readonly applicationVersion: number;
     readonly applicationRevisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly policyId: string } });
@@ -250,6 +252,12 @@ export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | 
         ...(serviceAddress ? { privateData: { serviceAddress } } : {}) } };
     }
     if (!version(e.expectedVersion)) return null;
+    if (e.operation === 'ackPolicy') {
+      if (!only(p, ['policyId', 'applicationRevisionId', 'confirmed']) || !id(p.policyId)
+        || !id(p.applicationRevisionId) || p.confirmed !== true) return null;
+      return { ...base, operation: 'application.ackPolicy', expectedVersion: e.expectedVersion,
+        payload: { policyId: p.policyId, applicationRevisionId: p.applicationRevisionId, confirmed: true } };
+    }
     if (e.operation === 'submit' || e.operation === 'update') {
       if (!id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !record(p.terms)
         || !only(p.terms, ['note', 'estimateYuan']) || (p.terms.note !== undefined && (typeof p.terms.note !== 'string' || Array.from(p.terms.note).length > 300))

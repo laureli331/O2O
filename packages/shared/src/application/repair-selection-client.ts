@@ -7,6 +7,7 @@ type Selection = Exclude<RepairPublicCommand, { operation: 'demand.publish' }>;
 export type RepairSelectionRequest =
   | (Omit<Extract<Selection, { operation: 'application.submit' }>, 'operation'> & { operation: 'submit' })
   | (Omit<Extract<Selection, { operation: 'application.update' }>, 'operation'> & { operation: 'update' })
+  | (Omit<Extract<Selection, { operation: 'application.ackPolicy' }>, 'operation'> & { operation: 'ackPolicy' })
   | (Omit<Extract<Selection, { operation: 'trade.selectApplicant' }>, 'operation'> & { operation: 'selectApplicant' })
   | (Omit<RepairWithdrawalCommand, 'operation'> & { operation: 'withdraw' });
 
@@ -14,6 +15,7 @@ function parseRequest(input: unknown): RepairSelectionRequest | null {
   const command = parseRepairPublicCommand(input);
   if (command?.operation === 'application.submit') return { ...command, operation: 'submit' };
   if (command?.operation === 'application.update') return { ...command, operation: 'update' };
+  if (command?.operation === 'application.ackPolicy') return { ...command, operation: 'ackPolicy' };
   if (command?.operation === 'trade.selectApplicant') return { ...command, operation: 'selectApplicant' };
   if (!input || typeof input !== 'object' || !('operation' in input) || input.operation !== 'withdraw') return null;
   const withdrawal = parseRepairWithdrawalCommand({ ...input, operation: 'application.withdraw' });
@@ -32,6 +34,10 @@ export function createRepairSelectionClient(ports: RepairSelectionPorts) {
     request => request.operation === 'selectApplicant' ? ports.transport.selectApplicant(request) : ports.transport.application(request),
     request => request.operation === 'selectApplicant' ? 'trade' : 'application',
     (request, value) => {
+      if (request.operation === 'ackPolicy') {
+        const result = publicValue('application.ackPolicy', value);
+        return result?.version === request.expectedVersion + 1 && result.policyId === request.payload.policyId ? result : null;
+      }
       if (request.operation === 'update') {
         const result = publicValue('application.update', value);
         return result?.version === request.expectedVersion + 1 ? result : null;
@@ -54,6 +60,8 @@ export function createRepairSelectionClient(ports: RepairSelectionPorts) {
     readPending: client.readPending,
     getResult: client.getResult,
     withdraw: (applicationId: string, version: number, roundId: string) => submit('withdraw', applicationId, version, { roundId }),
+    ackPolicy: (applicationId: string, version: number, applicationRevisionId: string, policyId: string) =>
+      submit('ackPolicy', applicationId, version, { applicationRevisionId, policyId, confirmed: true }),
     updateApplication: (applicationId: string, version: number, payload: Extract<Selection, { operation: 'application.update' }>['payload']) =>
       submit('update', applicationId, version, payload),
     submitApplication: (roundId: string, version: number, payload: Extract<Selection, { operation: 'application.submit' }>['payload']) =>

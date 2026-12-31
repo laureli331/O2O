@@ -8,9 +8,10 @@ export interface RepairDetailPorts {
 }
 
 type UseState = <S>(initial: S | (() => S)) => [S, (value: S | ((previous: S) => S)) => void];
-type Step = 'detail' | 'application' | 'candidates' | 'confirm' | 'withdraw';
+type Step = 'detail' | 'application' | 'candidates' | 'confirm' | 'withdraw' | 'ackPolicy';
 const headings = {
   detail: '需求详情', application: '申请接单', candidates: '选择接单员', confirm: '确认选择', withdraw: '撤回申请',
+  ackPolicy: '确认计佣告知',
 };
 
 export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
@@ -30,6 +31,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const changed = note !== (own?.note ?? '') || estimate !== (own?.estimate ?? '');
   const dirty = step === 'application' && pending === 'none' && !completed && (changed || accepted !== !!own);
   const blocked = busy || pending !== 'none' || !!completed;
+  const canAcknowledge = !blocked && !!own && !!detail?.policyId && detail.policyId !== own.policyId;
   const unavailable = pending === 'storage-unavailable';
 
   async function load(action: 'detail' | 'candidates') {
@@ -108,6 +110,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
           ...fields, profileId: detail.profileId,
           ...(detail.policyId ? { policyId: detail.policyId, acknowledged: true } : {}),
         });
+      } else if (step === 'ackPolicy' && canAcknowledge && own && detail?.policyId) {
+        result = await client.ackPolicy(own.applicationId, own.applicationVersion, own.applicationRevisionId, detail.policyId);
       } else if (step === 'confirm' && choice?.policyId && roster) {
         result = await client.selectApplicant(roster.roundId, roster.roundVersion, {
           applicationId: choice.applicationId, applicationVersion: choice.applicationVersion,
@@ -120,6 +124,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
       setPending(client.readPending().status);
       if (result.status === 'succeeded') {
         setCompleted(operation === 'confirm' || operation === 'selectApplicant' ? '已选定接单员'
+          : operation === 'ackPolicy' ? '已确认佣金标准'
           : operation === 'withdraw' ? '已撤回申请' : operation === 'update' ? '申请已修改' : '申请已提交');
       } else if (result.status === 'rejected') {
         setMessage(result.error.category === 'version-conflict' ? '信息已变更，请重新读取。' : '操作未通过，请检查资格和当前状态。');
@@ -145,6 +150,13 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     step, heading: pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
     detail, roster, choice, own, note, estimate, accepted, busy, blocked, dirty,
     canSave: !blocked && accepted && (!own || changed),
+    canAcknowledge,
+    openAcknowledgement: () => {
+      if (canAcknowledge) {
+        setMessage('');
+        setStep('ackPolicy');
+      }
+    },
     pending: pending === 'pending', completed, message: unavailable ? '暂时无法读取操作凭证。' : message,
     load, back, discard, openApplication, submit, setNote, setEstimate, setAccepted,
     choose: (row: RepairCandidate) => { if (row.policyId && !blocked) setChoice(row); },

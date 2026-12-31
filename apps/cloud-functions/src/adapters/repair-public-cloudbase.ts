@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
 import { createRepairProofAccess, type RepairProofFiles } from '../../../../packages/shared/src/application/repair-proof-access';
-import { createRepairPublicGateway, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
+import { createRepairPublicGateway, policyMatches, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
 import { parseRepairPublicCommand, parseRepairContactQuery, parseRepairFeeRequest } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
@@ -148,9 +148,10 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     updateApplication(tx, account, command) {
       if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
       return updateRepairApplication(tx, account, command, {
-        ...common, ...accounts.writeControl, applications: storage.repairApplications,
+        ...common, ...accounts.writeControl, applications: storage.repairApplications, policyMatches,
         readQualification: (view, id) => accounts.readQualification(view, id, true),
         createPrivate: storage.createApplicationPrivate,
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
       });
     },
     readTrade: (tx, id) => read(tx, 'sp08_selection_trades', id),

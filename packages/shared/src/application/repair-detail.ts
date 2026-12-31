@@ -45,15 +45,16 @@ async function readCandidate<T>(tx: T, ports: DetailPorts<T>, applicationId: str
     || details.revisionId !== main.activeRevisionId || (details.explanation !== null && typeof details.explanation !== 'string')
     || (details.estimatedServiceFeeFen !== null && !isCnyFen(details.estimatedServiceFeeFen))) throw Error('INVALID_TERMS');
   const policyId = revision.acknowledgedPolicyId;
+  const policy = id(policyId) ? await ports.policy(tx, account, policyId) : null;
   const eligible = record(profile) && profile._id === revision.profileId && profile.accountId === account
     && profile.kind === 'repair' && profile.active === true && main.acceptedDemandVersion === demandVersion
     && revision.demandRevisionId === revisionId && revision.timeVersion === timeVersion && revision.priceVersion === priceVersion
     && revision.policyAcknowledgedBy === account && version(revision.policyAcknowledgedAt) && revision.policyAcknowledgedAt <= now
-    && id(policyId) && policyMatches(await ports.policy(tx, account, policyId), account, policyId, now)
+    && id(policyId) && policyMatches(policy, account, policyId, now) && revision.policyRevision === policy.revision
     && evaluateAccountQualification(account, await ports.readQualification(tx, account)).qualified;
   return {
     applicationId, applicationRevisionId: main.activeRevisionId, applicationVersion: main.version,
-    rankAt: main.rankAt, appliedAt: beijing(main.rankAt), edited: revision.action === 'update',
+    rankAt: main.rankAt, appliedAt: beijing(main.rankAt), edited: revision.action === 'update' || revision.edited === true,
     name: record(profile) && id(profile.displayName) ? profile.displayName : '接单员',
     note: details.explanation ?? '', estimate: isCnyFen(details.estimatedServiceFeeFen) ? formatCnyFen(details.estimatedServiceFeeFen) : '',
     policyId: eligible ? policyId : undefined,
