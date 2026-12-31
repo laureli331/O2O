@@ -168,6 +168,17 @@ test('FR00-134 command admission proposal is traceable from the handoff and supp
   assert.match(proposal, /免费方案先交付全部可复验证据.*才提交单独采购和试跑单/);
 });
 
+test('FR00-134 B-1 synthetic evidence stays within the approved local scope', () => {
+  const name = 'fr00-134-command-admission-local-validation.md';
+  const proposal = readDoc('fr00-134-command-admission-proposal.md');
+  assert.ok(proposal.includes(`(${name})`));
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${name})`));
+  const validation = readDoc(name);
+  assert.match(validation, /正式改变受理口径另批/);
+  assert.match(validation, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
+  assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
