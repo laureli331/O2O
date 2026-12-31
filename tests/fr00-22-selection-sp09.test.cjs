@@ -3231,8 +3231,13 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, revisionId: 'wrong' } }, applicant)).body.status, 'rejected');
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, priceVersion: 2 } }, applicant)).body.status, 'rejected');
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, profileId: 'wrong' } }, applicant)).body.status, 'rejected');
+  const originalPolicy = f.read(policies, 'applicant:policy-1');
+  f.seed(policies, 'applicant:policy-1', { ...originalPolicy, active: false });
+  const applicantView = () => gateway.readLocalDetail(result.demandId, 'detail', applicant, 'profile-1', 'policy-1');
+  assert.equal((await applicantView()).policyId, undefined);
   f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
   assert.equal((await measure('submit', () => post('/api/v1/application/submit', apply, applicant))).body.status, 'unknown');
+  f.seed(policies, 'applicant:policy-1', originalPolicy);
   const applyOffset = f.calls.length;
   const applied = await measure('submitQuery', () => lookup(result.roundId, 'application', 'submit', 'apply-key', applicant));
   assert.equal(applied.value.original.requestId, 'apply-72');
@@ -3245,7 +3250,11 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
       applicationId: a.applicationId, applicationVersion: a.version, applicationRevisionId: a.applicationRevisionId,
       timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
   const snapshot = f.businessState();
-  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.status, 'rejected'); // no acknowledgement
+  const restored = await applicantView();
+  assert.equal(restored.policyId, 'policy-1');
+  assert.equal(restored.candidates[0].policyId, undefined);
+  assert.equal((await gateway.readLocalDetail(result.demandId, 'candidates', invocation)).candidates[0].policyId, undefined);
+  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.error.code, 'APPLICATION_STALE');
   assert.deepEqual(f.businessState(), snapshot);
   const withdrawal = { protocolVersion: 1, requestId: 'withdraw-72', operationKey: 'withdraw-key', objectId: a.applicationId,
     operation: 'withdraw', expectedVersion: a.version, payload: { roundId: result.roundId } };
