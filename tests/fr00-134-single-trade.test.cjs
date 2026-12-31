@@ -175,6 +175,9 @@ test('FR00-134 B-1 synthetic evidence stays within the approved local scope', ()
   assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${name})`));
   const validation = readDoc(name);
   assert.match(validation, /正式改变受理口径另批/);
+  assert.match(validation, /B1、B2 各自零新增许可、零新增传输、零新增 PG 接手/);
+  assert.match(validation, /原现场重叠验收仍缺证/);
+  assert.match(validation, /撤权先于 PG 接手时，旧请求须零受理/);
   assert.match(validation, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
   assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);
 });

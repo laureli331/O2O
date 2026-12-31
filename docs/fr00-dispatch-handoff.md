@@ -8,7 +8,7 @@
 
 **隔离环境费用。** [资源包用尽复核](fr00-134-resource-package-exhaustion.md) 确认可用资源点为 0、按量关闭。目标环境 1 万点资源包报价 ¥10.00，用户可按是否需立即恢复环境决定是否加购。
 
-**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 已否定跨域预读后只锁业务库的路径。[工单 202612290245 人工回复](fr00-134-support-followup.md) 确认当前 CloudBase 原生能力不能满足方案 A 的原受理门槛。按 [方案 B 命令受理提审稿](fr00-134-command-admission-proposal.md) 完成 [B-1 本地合成验收](fr00-134-command-admission-local-validation.md)。用户接受一笔停流前已获许可、尚未观察到停流的原请求可能首次发送。下一步按 [受理口径提审稿](fr00-134-b1-admission-contract.md) 处理旧重叠用例和受理变更审批。
+**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 已否定跨域预读后只锁业务库的路径。[工单 202612290245 人工回复](fr00-134-support-followup.md) 确认当前 CloudBase 原生能力不能满足方案 A 的原受理门槛。按 [方案 B 命令受理提审稿](fr00-134-command-admission-proposal.md) 完成 [B-1 本地合成验收](fr00-134-command-admission-local-validation.md)。用户接受一笔停流前已获许可、尚未观察到停流的原请求可能首次发送。按 [受理口径提审稿](fr00-134-b1-admission-contract.md) 完成两层对照，A 未结时 B1/B2 零新增许可，原快照复演分别延后、零写。原现场重叠验收仍缺证，替换条款待用户决定，撤权仍要求旧请求零受理。
 
 原门槛及取证停点见 [同序受理书面方案](fr00-134-ordered-acceptance-proposal.md) 和 [隔离环境只读取证](fr00-134-ordered-acceptance-readonly.md)。
 

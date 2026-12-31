@@ -15,13 +15,14 @@ const commission = {
   subject: 'scheduler', feeObject: command.feeObject, operation: 'job.formCommission',
   key: 'commission', requestId: 'B3', digest: 'commission-content',
 };
+const scans = ['B1', 'B2'].map(requestId => ({ ...commission, requestId, key: requestId }));
 const applicant = { host: 'host-1', subject: command.subject, role: 'A' };
 const secondApplicant = { ...applicant, host: 'host-2' };
 const scheduler = { host: applicant.host, subject: commission.subject, role: 'B' };
 const executor = { principal: 'synthetic-executor', generation: 1 };
 const reader = { subject: command.subject, role: 'R', approved: true };
 const operations = new Map([[command.operation, 'A'], [commission.operation, 'B']]);
-const manifest = new Map([[command.key, command], [commission.key, commission]]);
+const manifest = new Map([command, ...scans, commission].map(request => [request.key, request]));
 
 function sameBinding(left, right) {
   const fields = ['subject', 'feeObject', 'operation', 'key', 'requestId'];
@@ -108,6 +109,14 @@ function fixture() {
         throw new Error('permit already consumed');
       }
       if (pending(events)) throw new Error('terminal outcome pending');
+      // B1 and B2 only probe the pending window in this fixture. Once it
+      // closes, their original admissions cannot authorize a later scan.
+      if (admission.request.operation === commission.operation) {
+        if (!sameBinding(admission.request, commission)) throw new Error('overlap probe outside pending window');
+        const confirmed = events.some(event => event.type === 'settled' &&
+          sameBinding(event.receipt, command) && event.receipt.outcome === 'committed');
+        if (!confirmed) throw new Error('B3 requires a confirmed A commit');
+      }
       return { type: 'permit', admission: admission.sequence, request: admission.request, ...executor };
     });
     if (loseAck) throw new Error('permit acknowledgement lost');
@@ -157,7 +166,7 @@ function fixture() {
       if (permit.request.operation === command.operation) {
         commits.fee = permit.request.key;
         commits.notices.push(permit.request.subject, 'synthetic-owner');
-      } else {
+      } else if (sameBinding(permit.request, commission)) {
         commits.commission = permit.request.key;
       }
     }
@@ -201,6 +210,68 @@ function fixture() {
     },
   };
 }
+
+test('FR00-134 B-1 blocks both scheduled scans while A lacks terminal proof, then permits the original B3 once', () => {
+  const f = fixture();
+  const accepted = f.admit(applicant, command);
+  const [b1, b2] = scans.map(scan => f.admit(scheduler, scan));
+  const permit = f.issue(applicant, accepted);
+
+  // Pre-admit both scans to exercise the permit check itself. These points in
+  // the model do not recreate the two intermediate states of the business path.
+  function assertBlocked(scan, expectedCount) {
+    const before = f.independent.read(window);
+    const commits = structuredClone(f.commits);
+    assert.throws(() => f.issue(scheduler, scan), /terminal outcome pending/);
+    assert.deepEqual(f.independent.read(window), before);
+    assert.deepEqual(f.select('permit'), [permit]);
+    assert.deepEqual(f.counts, { firstSends: expectedCount, pgTakes: expectedCount });
+    assert.deepEqual(f.commits, commits);
+    assert.equal(f.commits.commission, null);
+  }
+
+  assertBlocked(b1, 0);
+  f.send(permit);
+  const receipt = f.deliver(permit);
+  assert.equal(receipt.outcome, 'committed');
+  assert.deepEqual(f.select('settled'), []);
+  assertBlocked(b2, 1);
+
+  f.settle(receipt);
+  for (const scan of [b1, b2]) {
+    assert.throws(() => f.issue(scheduler, scan), /overlap probe outside pending window/);
+    assert.throws(() => f.issue(scheduler, { ...scan, request: commission }), { code: 'ERR_ASSERTION' });
+  }
+  assert.deepEqual(f.select('permit'), [permit]);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
+  assert.equal(f.commits.commission, null);
+  const original = f.admit(scheduler, commission);
+  const b3 = f.issue(scheduler, original);
+  f.send(b3);
+  const result = f.deliver(b3);
+  assert.ok(sameBinding(result, commission));
+  f.settle(result);
+  assert.deepEqual(f.admit(scheduler, commission), original);
+  assert.throws(() => f.issue(scheduler, original), /permit already consumed/);
+  assert.deepEqual(f.select('permit').map(event => event.request.requestId), ['A', 'B3']);
+  assert.deepEqual(f.counts, { firstSends: 2, pgTakes: 2 });
+  assert.equal(f.commits.commission, commission.key);
+});
+
+test('FR00-134 B-1 a verified rollback of A still denies B3', () => {
+  const f = fixture();
+  const permit = f.issue(applicant, f.admit(applicant, command));
+  f.send(permit);
+  const receipt = f.deliver(permit, { rollback: true });
+  assert.equal(receipt.outcome, 'rolled-back');
+  f.settle(receipt);
+  assert.deepEqual(f.select('settled').map(event => event.receipt), [receipt]);
+  const b3 = f.admit(scheduler, commission);
+  assert.throws(() => f.issue(scheduler, b3), /B3 requires a confirmed A commit/);
+  assert.deepEqual(f.select('permit'), [permit]);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
+  assert.deepEqual(f.commits, { fee: null, commission: null, receipts: [], notices: [] });
+});
 
 test('FR00-134 B-1 two host identities share one reservation and each permit waits for the prior terminal proof', () => {
   const f = fixture();

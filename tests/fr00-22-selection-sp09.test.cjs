@@ -4731,6 +4731,91 @@ for (const sameKey of [true, false]) test('FR00-133 two clients, ' + (sameKey ? 
   assert.equal(f.all(mapping.commissions).length, 1);
 });
 
+test('FR00-134 B-1 replays the three FR00-111 business snapshots without a concurrent decision', async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { expiresAt } = require('./helpers/fr00-95-supplement.cjs');
+  const { verifyCandidateBatch } = require('./helpers/fr00-97-batch-scan.cjs');
+  const scene = linkedProposalFixture(t, proofScope, true);
+  const { f, trades, settlements, fees } = scene;
+  const admissions = 'synthetic_fr95_admissions';
+  const commissions = 'synthetic_fr95_commissions';
+  const ordering = 'synthetic_fr97_trade_order';
+  const snapshots = [];
+  let gateway;
+  const stub = requester.request;
+  const capture = {
+    ...scene, invocation, owner, tables, grants, outbox, environmentId, proofScope, latch, demands,
+    readDocument: readCloudBaseTransactionDocument,
+    createIdempotencyDocumentId: loaded.exports.createIdempotencyDocumentId,
+    bind(...args) {
+      const target = scene.bind(...args);
+      gateway ??= target;
+      return target;
+    },
+    f: {
+      ...f,
+      onCommit(callback) {
+        f.onCommit(session => {
+          const keys = [...session.writes.keys()];
+          if (keys.some(key => key.startsWith(admissions + '/') || key.startsWith(commissions + '/'))) {
+            snapshots.push(structuredClone(session.snapshot));
+          }
+          return callback(session);
+        });
+      },
+    },
+  };
+  await verifyCandidateBatch(capture, 'triple SDK guard');
+  assert.equal(snapshots.length, 3);
+  // Replay only the captured committed state after the original transactions have ended.
+  requester.request = stub;
+  f.onCommit(undefined);
+  const [beforeAdmission, beforeDecision, beforeCommission] = snapshots;
+  const restore = snapshot => {
+    f.useFreshStore();
+    for (const [key, row] of snapshot) f.seed(key.split('/')[0], row._id, structuredClone(row));
+    const [trade] = f.all(trades);
+    const tradeId = trade._id;
+    const admission = f.all(admissions).find(row => row.sequence === 2);
+    assert.equal(f.all(commissions).length, 0);
+    f.setClock(expiresAt + 1);
+    const scan = requestId => gateway.scanRepairSupplement(tradeId,
+      { source: 'internal-job', environmentId, scope: 'job.formCommission', tradeId, requestId });
+    return { trade, tradeId, admission, scan };
+  };
+  for (const [id, snapshot, expectedCalls] of [['B1', beforeAdmission, 10], ['B2', beforeDecision, 4]]) {
+    const { trade, tradeId, admission, scan } = restore(snapshot);
+    assert.equal(f.read(settlements, tradeId).serviceFen, 1010);
+    assert.equal(f.read(fees, trade.pendingFeeId).state, 'pending');
+    if (id === 'B1') {
+      assert.equal(admission, undefined);
+      assert.equal(trade.supplementDecisionAdmissionId, null);
+      assert.equal(f.read(ordering, tradeId).through, expiresAt - 1);
+    } else {
+      assert.deepEqual([admission.state, admission.receivedAt], ['received', expiresAt]);
+      assert.equal(trade.supplementDecisionAdmissionId, admission._id);
+    }
+    const offset = f.calls.length;
+    assert.equal((await scan(id)).status, 'deferred');
+    const calls = f.calls.slice(offset);
+    assert.equal(calls.length, expectedCalls);
+    assert.ok(calls.some(call => call.action === 'database.getDocument' && call.name === trades));
+    assert.equal(calls.some(call => /insertDocument|modifyDocument/.test(call.action)), false);
+    assert.deepEqual(f.snapshotKeys(), new Set(snapshot.keys()));
+    for (const [key, row] of snapshot) assert.deepEqual(f.read(key.split('/')[0], row._id), row);
+  }
+  const { tradeId, admission, scan } = restore(beforeCommission);
+  assert.equal(admission.state, 'processed');
+  assert.equal(f.read(settlements, tradeId).serviceFen, 2010);
+  const result = await scan('B3');
+  assert.equal(result.status, 'succeeded');
+  assert.deepEqual([result.value.basisFen, result.value.commissionFen], [2010, 101]);
+  const offset = f.calls.length;
+  assert.deepEqual(await scan('B3-replay'), result);
+  assert.equal(f.calls.slice(offset).some(call => /insertDocument|modifyDocument/.test(call.action)), false);
+  assert.deepEqual(f.all(commissions).map(row => row._id), [tradeId]);
+});
+
 for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit boundary']) test('FR00-96 synthetic batch supplement: ' + mode, { timeout: 10000 }, async t => {
   const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
   const { verifyBatchScan } = require('./helpers/fr00-96-batch-scan.cjs');
