@@ -36,6 +36,8 @@ export function matchesRepairApplicationRevision(main: Record<string, unknown>, 
     && main.version === revision.revision
     && ((revision.action === 'submit' && revision.revision === 1)
       || (revision.action === 'withdraw' && revision.revision > 1)
+      || (revision.action === 'update' && revision.revision > 1 && positive(revision.rankAt)
+        && revision.rankAt === main.rankAt && positive(revision.createdAt) && revision.createdAt >= revision.rankAt)
       || (revision.action === 'reapply' && revision.revision >= 3));
 }
 

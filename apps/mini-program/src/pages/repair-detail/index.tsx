@@ -19,7 +19,7 @@ function Candidate({ row }: { readonly row: RepairCandidate }) {
     <Text className="repair-label">{row.name}</Text>
     {row.note && <Text className="repair-choice-note">{row.note}</Text>}
     <Text className="repair-note">{row.estimate ? '预估服务费 ¥' + row.estimate : '费用待协商'}</Text>
-    <Text className="repair-note">申请时间 {row.appliedAt}</Text>
+    <Text className="repair-note">申请时间 {row.appliedAt}{row.edited && ' · 已修改'}</Text>
   </View>;
 }
 
@@ -70,6 +70,7 @@ export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPor
           <Text className="repair-label">{current.community} {current.landmark}</Text>
           {current.owner ? <Button className="repair-primary" disabled={blocked} onClick={() => void flow.load('candidates')}>查看候选</Button>
             : own ? <><Text className="repair-label">我的申请</Text><Candidate row={own} />
+              {current.profileId && <Button className="repair-primary" disabled={blocked} onClick={flow.openApplication}>修改申请</Button>}
               <Button className="repair-secondary" disabled={blocked} onClick={flow.withdraw}>撤回有效申请</Button></>
             : current.profileId ? <Button className="repair-primary" disabled={blocked} onClick={flow.openApplication}>申请接单</Button>
             : <Text className="repair-note">请先完善接单资料并完成资格核验</Text>}
@@ -82,11 +83,11 @@ export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPor
           <Input className="repair-input" type="digit" value={flow.estimate} placeholder="未填为待协商"
             onInput={event => flow.setEstimate(event.detail.value)} />
           <Text className="repair-note">预估金额仅供参考，正式费用由双方协商</Text>
-          <Text className="repair-label">{current.policyId ? `接单员承担 ${current.rate}% 服务费佣金，按月结算` : '佣金标准待确认，暂不能选定'}</Text>
+          <Text className="repair-label">{(own ? own.policyId : current.policyId) ? `接单员承担 ${current.rate}% 服务费佣金，按月结算` : '佣金标准待确认，暂不能选定'}</Text>
           <CheckboxGroup onChange={event => flow.setAccepted(event.detail.value.includes('accept'))}>
-            <Label className="repair-consent"><Checkbox value="accept" checked={flow.accepted} />接受当前服务起止时间{current.policyId && '并知悉佣金标准'}</Label>
+            <Label className="repair-consent"><Checkbox value="accept" checked={flow.accepted} />接受当前服务起止时间{!own && current.policyId && '并知悉佣金标准'}</Label>
           </CheckboxGroup>
-          <Button className="repair-primary" disabled={blocked || !flow.accepted} loading={busy} onClick={() => void flow.submit()}>提交申请</Button>
+          <Button className="repair-primary" disabled={!flow.canSave} loading={busy} onClick={() => void flow.submit()}>{own ? '保存修改' : '提交申请'}</Button>
         </View>}
         {step === 'candidates' && <>
           {!current.candidates.length && <Text className="repair-note">暂无申请</Text>}

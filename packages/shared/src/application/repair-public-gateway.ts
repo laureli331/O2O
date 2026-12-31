@@ -20,6 +20,8 @@ export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
   readonly readRevision: (tx: T, id: string) => Promise<unknown>;
   readonly readApplication: (tx: T, id: string) => Promise<unknown>;
   readonly readApplicationRevision: (tx: T, id: string) => Promise<unknown>;
+  readonly updateApplication: (tx: T, accountId: string, command: Extract<RepairPublicCommand, { operation: 'application.update' }>) =>
+    Promise<PublicResult | 'ACCESS_DENIED' | 'APPLICATION_LOCKED' | 'APPLICATION_STALE'>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
   readonly readTerms: (tx: T, id: string) => Promise<unknown>;
   /** For an address, the catalog must attest communityNameUnique=true in the applicable service area. */
@@ -64,6 +66,8 @@ export function publicValue(operation: string, value: unknown): PublicResult | n
   if (operation === 'demand.publish' && id(value.demandId) && ver(value.version) && id(value.revisionId)
     && id(value.roundId) && ver(value.roundVersion) && value.state === 'open') return {
       demandId: value.demandId, version: value.version, revisionId: value.revisionId, roundId: value.roundId, roundVersion: value.roundVersion, state: value.state };
+  if (operation === 'application.update' && ver(value.version) && value.version > 1 && id(value.applicationRevisionId)
+    && ver(value.rankAt)) return { version: value.version, applicationRevisionId: value.applicationRevisionId, rankAt: value.rankAt };
   if (operation === 'application.submit' && id(value.applicationId) && ver(value.version) && id(value.applicationRevisionId)
     && ver(value.rankAt) && value.state === 'active') return { applicationId: value.applicationId, version: value.version,
       applicationRevisionId: value.applicationRevisionId, rankAt: value.rankAt, state: value.state };
@@ -89,12 +93,16 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
       if (!record(demand) || demand._id !== value.demandId || demand.ownerAccountId !== accountId || demand.kind !== 'repair'
         || !record(revision) || revision._id !== value.revisionId || revision.demandId !== value.demandId
         || !record(round) || round._id !== value.roundId || round.demandId !== value.demandId || round.revisionId !== value.revisionId) return null;
-    } else if (operation === 'application.submit') {
-      const application = await ports.readApplication(tx, String(value.applicationId));
+    } else if (operation === 'application.submit' || operation === 'application.update') {
+      const applicationId = operation === 'application.update' ? objectId : String(value.applicationId);
+      const application = await ports.readApplication(tx, applicationId);
       const revision = await ports.readApplicationRevision(tx, String(value.applicationRevisionId));
-      if (!record(application) || application._id !== value.applicationId || application.applicantAccountId !== accountId
-        || application.roundId !== objectId || !record(revision) || revision._id !== value.applicationRevisionId
-        || revision.applicationId !== value.applicationId || revision.revision !== value.version || revision.createdAt !== value.rankAt
+      if (!record(application) || application._id !== applicationId || application.applicantAccountId !== accountId
+        || !record(revision) || revision._id !== value.applicationRevisionId
+        || revision.applicationId !== applicationId || revision.revision !== value.version) return null;
+      if (operation === 'application.update') {
+        if (revision.action !== 'update' || revision.rankAt !== value.rankAt) return null;
+      } else if (application.roundId !== objectId || revision.createdAt !== value.rankAt
         || (revision.action !== 'submit' && revision.action !== 'reapply')) return null;
     } else if (operation === 'trade.selectApplicant') {
       const trade = await ports.readTrade(tx, String(value.tradeId));
@@ -132,7 +140,11 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
         return { status: 'succeeded', requestId: original.requestId, value: original.value };
       }
       let value: PublicResult;
-      if (c.operation === 'demand.publish') {
+      if (c.operation === 'application.update') {
+        const updated = await ports.updateApplication(tx, account, c);
+        if (typeof updated === 'string') return reject(c.requestId, updated === 'ACCESS_DENIED' ? 'forbidden' : 'version-conflict', updated);
+        value = updated;
+      } else if (c.operation === 'demand.publish') {
         const f = c.payload.form;
         const serviceAddress = c.payload.privateData?.serviceAddress;
         const catalog = await ports.catalog(tx, account, f);
@@ -247,6 +259,7 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
     if (!q) throw new Error('REPAIR_INVALID_QUERY');
     const operation = q.payload.module === 'demand' && q.payload.originalOperation === 'publish' ? 'demand.publish'
       : q.payload.module === 'application' && q.payload.originalOperation === 'submit' ? 'application.submit'
+      : q.payload.module === 'application' && q.payload.originalOperation === 'update' ? 'application.update'
       : q.payload.module === 'trade' && q.payload.originalOperation === 'selectApplicant' ? 'trade.selectApplicant' : null;
     if (!operation) return reject(q.requestId, 'invalid-input', 'INVALID_OBJECT');
     return ports.runAtomic(async tx => {

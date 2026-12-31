@@ -53,7 +53,8 @@ async function readCandidate<T>(tx: T, ports: DetailPorts<T>, applicationId: str
     && evaluateAccountQualification(account, await ports.readQualification(tx, account)).qualified;
   return {
     applicationId, applicationRevisionId: main.activeRevisionId, applicationVersion: main.version,
-    rankAt: main.rankAt, appliedAt: beijing(main.rankAt), name: record(profile) && id(profile.displayName) ? profile.displayName : '接单员',
+    rankAt: main.rankAt, appliedAt: beijing(main.rankAt), edited: revision.action === 'update',
+    name: record(profile) && id(profile.displayName) ? profile.displayName : '接单员',
     note: details.explanation ?? '', estimate: isCnyFen(details.estimatedServiceFeeFen) ? formatCnyFen(details.estimatedServiceFeeFen) : '',
     policyId: eligible ? policyId : undefined,
   };

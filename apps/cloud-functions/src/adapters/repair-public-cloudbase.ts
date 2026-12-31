@@ -7,6 +7,7 @@ import { parseRepairPublicCommand, parseRepairContactQuery, parseRepairFeeReques
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
 import { readRepairDetail } from '../../../../packages/shared/src/application/repair-detail';
+import { updateRepairApplication } from '../../../../packages/shared/src/application/repair-application-update';
 import { runNewQualifiedRequestCommand } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
 import { persistNewRequestCommand } from '../../../../packages/shared/src/application/request-write-service';
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
@@ -144,6 +145,14 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     readRevision: (tx, id) => read(tx, repair.collections.revisions, id),
     readApplication: (tx, id) => read(tx, c.applications, id),
     readApplicationRevision: (tx, id) => read(tx, applicationRevisions, id),
+    updateApplication(tx, account, command) {
+      if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
+      return updateRepairApplication(tx, account, command, {
+        ...common, ...accounts.writeControl, applications: storage.repairApplications,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        createPrivate: storage.createApplicationPrivate,
+      });
+    },
     readTrade: (tx, id) => read(tx, 'sp08_selection_trades', id),
     catalog: trusted.catalog, profile: trusted.profile, policy: trusted.policy, readTerms: trusted.readTerms,
     readContactVersion: trusted.readContactVersion, readVerifiedContact: trusted.readVerifiedContact,

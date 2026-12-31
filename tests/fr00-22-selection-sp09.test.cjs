@@ -2797,6 +2797,113 @@ function publicRepairFixture(t) {
     bundle, notifications, config, contactVersions, contacts, objections };
 }
 
+for (const firstCommit of ['update', 'select']) test('FR00-72 application update and selection overlap: ' + firstCommit + ' commits first', async t => {
+  const { f, post, publish, lookup } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  const { revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const terms = { revisionId, timeVersion: 1, priceVersion: 1, terms: { note: '初次申请', estimateYuan: '30' } };
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { ...terms, profileId: 'profile-1', policyId: 'policy-1', acknowledged: true },
+  }, provider)).body.value;
+  const edit = { protocolVersion: 1, requestId: 'edit', operationKey: 'edit', objectId: first.applicationId,
+    expectedVersion: first.version, operation: 'update', payload: { ...terms, terms: { note: '新说明' } } };
+  const select = { protocolVersion: 1, requestId: 'select', operationKey: 'select', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'selectApplicant', payload: { applicationId: first.applicationId, applicationVersion: first.version,
+      applicationRevisionId: first.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  const actions = {
+    update: () => post('/api/v1/application/update', edit, provider),
+    select: () => post('/api/v1/trade/selectApplicant', select),
+  };
+  const second = firstCommit === 'update' ? 'select' : 'update';
+  const paused = latch();
+  const resume = latch();
+  f.pauseBeforeFacts(async () => { f.pauseBeforeFacts(undefined); paused.release(); await resume.waiting; });
+  const delayed = actions[second]();
+  await Promise.race([paused.waiting, delayed.then(() => assert.fail('expected overlapping qualification read'))]);
+  try { assert.equal((await actions[firstCommit]()).body.status, 'succeeded'); }
+  finally { resume.release(); }
+  assert.equal((await delayed).body.status, 'unknown');
+  const main = f.read(applications, first.applicationId);
+  const selected = firstCommit === 'select';
+  assert.equal(main.status, selected ? 'selected' : 'active');
+  assert.equal(main.version, selected ? 1 : 2);
+  assert.equal(f.all('sp08_selection_trades').length, selected ? 1 : 0);
+  assert.equal(f.read(repair.collections.applicationRevisions, fixtureApplicationRevisionId(first.applicationId, 2)) !== undefined, !selected);
+  assert.equal((await lookup(first.applicationId, 'application', 'update', 'edit', provider)).status, selected ? 'unknown' : 'succeeded');
+  assert.equal((await lookup(roundId, 'trade', 'selectApplicant', 'select')).status, selected ? 'succeeded' : 'unknown');
+});
+
+test('FR00-72 update preserves rank, guards ownership and versions, rolls back every write and recovers the original', async t => {
+  const { f, post, publish, lookup, gateway } = publicRepairFixture(t);
+  const { collections } = f.gatewayConfig;
+  const provider = { ...invocation, openId: 'provider' };
+  const { demandId, revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const terms = { revisionId, timeVersion: 1, priceVersion: 1, terms: { note: '初次申请', estimateYuan: '30' } };
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { ...terms, profileId: 'profile-1', policyId: 'policy-1', acknowledged: true },
+  }, provider)).body.value;
+  const original = f.read(repair.collections.applicationRevisions, first.applicationRevisionId);
+  const request = { protocolVersion: 1, requestId: 'edit', operationKey: 'edit', objectId: first.applicationId,
+    expectedVersion: first.version, operation: 'update', payload: { ...terms, terms: { note: '改为下午' } } };
+  const edit = (input = request, caller = provider) => post('/api/v1/application/update', input, caller);
+  f.setClock(first.rankAt + 500);
+  const snapshot = () => [f.businessState(), f.all(collections.applicationPrivate), f.all(collections.idempotency), f.all(tables.controls)];
+  const before = snapshot();
+  assert.equal((await edit(request, invocation)).body.error.code, 'ACCESS_DENIED');
+  assert.equal((await edit({ ...request, expectedVersion: 2 })).body.error.code, 'APPLICATION_LOCKED');
+  for (const payload of [{ revisionId: 'other' }, { timeVersion: 2 }, { priceVersion: 2 }]) {
+    assert.equal((await edit({ ...request, payload: { ...request.payload, ...payload } })).body.error.code, 'APPLICATION_STALE');
+  }
+  for (const payload of [{ policyId: 'fake' }, { profileId: 'other' }, { terms: { estimateYuan: '1.001' } }]) {
+    assert.equal((await edit({ ...request, payload: { ...request.payload, ...payload } })).body.status, 'rejected');
+  }
+  assert.deepEqual(snapshot(), before);
+  for (const name of [repair.collections.applicationRevisions, collections.applicationPrivate, collections.idempotency]) {
+    f.failInsert(name);
+    assert.equal((await edit()).body.status, 'unknown');
+    assert.deepEqual(snapshot(), before);
+  }
+  f.failInsert(undefined);
+  f.failUpdate(applications, 0);
+  assert.equal((await edit()).body.status, 'unknown');
+  assert.deepEqual(snapshot(), before);
+  f.failUpdate(undefined);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await edit()).body.status, 'unknown');
+  const offset = f.calls.length;
+  const reply = await lookup(first.applicationId, 'application', 'update', 'edit', provider);
+  const result = reply.value.original;
+  assert.deepEqual(result, { status: 'succeeded', requestId: 'edit', value: {
+    version: 2, applicationRevisionId: fixtureApplicationRevisionId(first.applicationId, 2), rankAt: first.rankAt,
+  } });
+  assert.equal((await lookup(first.applicationId, 'application', 'update', 'edit')).status, 'unknown');
+  assert.equal((await lookup(roundId, 'application', 'update', 'edit', provider)).status, 'unknown');
+  assert.deepEqual((await edit({ ...request, requestId: 'repeat' })).body, result);
+  assert.equal((await edit({ ...request, payload: terms })).body.error.code, 'OPERATION_KEY_CONFLICT');
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const revision = f.read(repair.collections.applicationRevisions, result.value.applicationRevisionId);
+  assert.equal(revision.createdAt, first.rankAt + 500);
+  assert.equal(revision.policyAcknowledgedAt, original.policyAcknowledgedAt);
+  assert.deepEqual(f.read(repair.collections.applicationRevisions, first.applicationRevisionId), original);
+  assert.equal(f.read(collections.applicationPrivate, first.applicationRevisionId).estimatedServiceFeeFen, 3000);
+  assert.equal(f.read(collections.applicationPrivate, revision._id).estimatedServiceFeeFen, null);
+  assert.equal((await gateway.readLocalDetail(demandId, 'candidates', invocation)).candidates[0].note, '改为下午');
+  const oldSelect = { protocolVersion: 1, requestId: 'stale', operationKey: 'stale', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'selectApplicant', payload: { applicationId: first.applicationId, applicationVersion: first.version,
+      applicationRevisionId: first.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  assert.equal((await post('/api/v1/trade/selectApplicant', oldSelect)).body.error.code, 'APPLICATION_STALE');
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  const withdraw = { ...request, operation: 'withdraw', requestId: 'withdraw', operationKey: 'withdraw',
+    expectedVersion: 2, payload: { roundId } };
+  assert.equal((await post('/api/v1/application/withdraw', withdraw, provider)).body.status, 'succeeded');
+  assert.equal((await edit({ ...request, expectedVersion: 3, operationKey: 'after-withdraw' })).body.error.code, 'APPLICATION_LOCKED');
+  assert.deepEqual(await lookup(first.applicationId, 'application', 'update', 'edit', provider), reply);
+});
+
 test('FR00-72 page flow requires consent, preserves the original command and restores the candidate choice', async t => {
   const { f, gateway, post, publish } = publicRepairFixture(t);
   const { demandId } = (await post('/api/v1/demand/publish', publish)).body.value;
@@ -2846,10 +2953,35 @@ test('FR00-72 page flow requires consent, preserves the original command and res
   assert.equal(applicant().pending, true);
   await applicant().submit();
   assert.equal(applicant().completed, '申请已提交');
+  const editor = screen(provider);
+  await editor().load('detail');
+  const original = editor().own;
+  editor().openApplication();
+  assert.equal(editor().heading, '修改申请');
+  assert.equal(editor().note, '上门检查');
+  assert.equal(editor().dirty, false);
+  assert.equal(editor().canSave, false);
+  editor().setEstimate('20.50');
+  assert.equal(editor().canSave, true);
+  editor().setEstimate('');
+  assert.equal(editor().dirty, false);
+  editor().setNote('更换水龙头');
+  assert.equal(editor().back(), 'confirm-exit');
+  f.setClock(original.rankAt + 1000);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await editor().submit();
+  assert.equal(editor().pending, true);
+  await editor().submit();
+  assert.equal(editor().completed, '申请已修改');
   const publisher = screen(invocation);
   await publisher().load('detail');
   await publisher().load('candidates');
   const row = publisher().roster.candidates[0];
+  assert.equal(row.applicationId, original.applicationId);
+  assert.equal(row.applicationVersion, 2);
+  assert.equal(row.rankAt, original.rankAt);
+  assert.equal(row.note, '更换水龙头');
+  assert.equal(row.edited, true);
   publisher().choose(row);
   publisher().trackScroll(175);
   publisher().confirm();
@@ -2857,14 +2989,14 @@ test('FR00-72 page flow requires consent, preserves the original command and res
   assert.equal(publisher().back(), 'back');
   assert.equal(publisher().choice.applicationId, row.applicationId);
   assert.equal(publisher().scrollTop, 175);
-  assert.deepEqual(calls, ['application', 'operation']);
+  assert.deepEqual(calls, ['application', 'operation', 'application', 'operation']);
   publisher().confirm();
   f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
   await publisher().submit();
   assert.equal(publisher().pending, true);
   await publisher().submit();
   assert.equal(publisher().completed, '已选定接单员');
-  assert.deepEqual(calls, ['application', 'operation', 'trade', 'operation']);
+  assert.deepEqual(calls, ['application', 'operation', 'application', 'operation', 'trade', 'operation']);
 });
 
 test('FR00-72 detail and selection client scope candidates and recover both writes without resending', async t => {

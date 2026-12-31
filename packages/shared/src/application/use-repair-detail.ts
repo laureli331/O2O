@@ -27,7 +27,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const [completed, setCompleted] = useState('');
   const [pending, setPending] = useState(() => ports?.client.readPending().status ?? 'none');
   const own = detail && !detail.owner ? detail.candidates[0] : undefined;
-  const dirty = step === 'application' && pending === 'none' && !completed && !!(note || estimate || accepted);
+  const changed = note !== (own?.note ?? '') || estimate !== (own?.estimate ?? '');
+  const dirty = step === 'application' && pending === 'none' && !completed && (changed || accepted !== !!own);
   const blocked = busy || pending !== 'none' || !!completed;
   const unavailable = pending === 'storage-unavailable';
 
@@ -56,7 +57,10 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   }
 
   function openApplication() {
-    if (blocked || !detail?.profileId || own || detail.owner) return;
+    if (blocked || !detail?.profileId || detail.owner) return;
+    setNote(own?.note ?? '');
+    setEstimate(own?.estimate ?? '');
+    setAccepted(!!own);
     setStep('application');
     setMessage('');
   }
@@ -82,7 +86,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     if (!ports || busy || completed || unavailable) return;
     const { client } = ports;
     const action = pending === 'pending' ? client.readPending() : null;
-    const operation = action?.status === 'pending' ? action.request.operation : step;
+    const operation = action?.status === 'pending' ? action.request.operation : step === 'application' && own ? 'update' : step;
     if (!action && step === 'application' && (!accepted || !detail?.profileId || (estimate && !parseCnyFen(estimate).ok)
       || Array.from(note).length > 300)) {
       setMessage('请核对服务时间、申请说明和预估服务费。');
@@ -93,10 +97,15 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     try {
       let result;
       if (action) result = await client.getResult();
-      else if (step === 'application' && detail?.profileId && !own) {
-        result = await client.submitApplication(detail.roundId, detail.roundVersion, {
+      else if (step === 'application' && detail?.profileId) {
+        const fields = {
           revisionId: detail.revisionId, timeVersion: detail.timeVersion, priceVersion: detail.priceVersion,
-          profileId: detail.profileId, terms: { ...(note.trim() ? { note: note.trim() } : {}), ...(estimate ? { estimateYuan: estimate } : {}) },
+          terms: { ...(note.trim() ? { note: note.trim() } : {}), ...(estimate ? { estimateYuan: estimate } : {}) },
+        };
+        if (own && !changed) return;
+        result = own ? await client.updateApplication(own.applicationId, own.applicationVersion, fields)
+          : await client.submitApplication(detail.roundId, detail.roundVersion, {
+          ...fields, profileId: detail.profileId,
           ...(detail.policyId ? { policyId: detail.policyId, acknowledged: true } : {}),
         });
       } else if (step === 'confirm' && choice?.policyId && roster) {
@@ -111,7 +120,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
       setPending(client.readPending().status);
       if (result.status === 'succeeded') {
         setCompleted(operation === 'confirm' || operation === 'selectApplicant' ? '已选定接单员'
-          : operation === 'withdraw' ? '已撤回申请' : '申请已提交');
+          : operation === 'withdraw' ? '已撤回申请' : operation === 'update' ? '申请已修改' : '申请已提交');
       } else if (result.status === 'rejected') {
         setMessage(result.error.category === 'version-conflict' ? '信息已变更，请重新读取。' : '操作未通过，请检查资格和当前状态。');
         if (step === 'confirm') {
@@ -133,7 +142,9 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   return {
     scrollTop: step === 'candidates' ? rosterScroll : 0,
     trackScroll: (top: number) => { if (step === 'candidates') setRosterScroll(top); },
-    step, heading: pending === 'pending' || completed ? '操作结果' : headings[step], detail, roster, choice, own, note, estimate, accepted, busy, blocked, dirty,
+    step, heading: pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
+    detail, roster, choice, own, note, estimate, accepted, busy, blocked, dirty,
+    canSave: !blocked && accepted && (!own || changed),
     pending: pending === 'pending', completed, message: unavailable ? '暂时无法读取操作凭证。' : message,
     load, back, discard, openApplication, submit, setNote, setEstimate, setAccepted,
     choose: (row: RepairCandidate) => { if (row.policyId && !blocked) setChoice(row); },

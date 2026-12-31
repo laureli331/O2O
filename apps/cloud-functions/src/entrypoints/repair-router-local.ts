@@ -19,6 +19,7 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/file/complete': { module: 'file', operation: 'complete' },
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
+  '/api/v1/application/update': { module: 'application', operation: 'update' },
   '/api/v1/trade/selectApplicant': { module: 'trade', operation: 'selectApplicant' },
   '/api/v1/trade/getContact': { module: 'trade', operation: 'getContact' },
   '/api/v1/trade/decideChange': { module: 'trade', operation: 'decideChange' },
@@ -181,7 +182,8 @@ function publicCloud(module: unknown, request: unknown) {
   if (!record(request)) return false;
   const operation = own(request, 'operation');
   return (module === 'demand' && operation === 'publish')
-    || (module === 'application' && operation === 'submit') || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact'));
+    || (module === 'application' && (operation === 'submit' || operation === 'update'))
+    || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact'));
 }
 function lifecycleRoute(module: unknown, request: unknown) {
   return record(request) && ((module === 'trade' && own(request, 'operation') === 'decideChange')
@@ -228,7 +230,7 @@ function otherForm(request: Record<string, unknown>) {
 function publicQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
   return !!q && ((q.payload.module === 'demand' && q.payload.originalOperation === 'publish')
-    || (q.payload.module === 'application' && q.payload.originalOperation === 'submit')
+    || (q.payload.module === 'application' && (q.payload.originalOperation === 'submit' || q.payload.originalOperation === 'update'))
     || (q.payload.module === 'trade' && q.payload.originalOperation === 'selectApplicant'));
 }
 function id(value: unknown): value is string { return typeof value === 'string' && !!value && value.trim() === value; }
