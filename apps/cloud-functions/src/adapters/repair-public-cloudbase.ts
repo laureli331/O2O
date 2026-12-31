@@ -27,11 +27,14 @@ import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, sup
 import { createRepairSupplementScan, discoverRepairScanItem, inspectRepairScanItem, parseRepairScanInput,
   validRepairScanCheckpoint, type RepairScanSource } from '../../../../packages/shared/src/application/repair-supplement-scan';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { parseRepairTradeQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
+import { readRepairTradeDetail } from '../../../../packages/shared/src/application/repair-trade-detail';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
     readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
+    readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
@@ -503,6 +506,18 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return { status: 'unknown', requestId } as const;
     }
   }
+  async function tradeDetail(input: unknown, context: unknown) {
+    const query = parseRepairTradeQuery(input);
+    if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
+    const actor = accountResolver(context);
+    if (!actor || !lifecycle || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
+    try {
+      return await readRepairTradeDetail({ ...common, resolveAccount: actor.resolveAccount, readLifecycle: lifecycle.readLifecycle,
+        readChange: lifecycle.readChange, readProtection: trusted.readProtection, fee }, query);
+    } catch {
+      return { status: 'unknown', requestId: query.requestId } as const;
+    }
+  }
   async function readLocalDetail(demandId: string, action: 'detail' | 'candidates', context: unknown,
     profileId?: string, policyId?: string) {
     const actor = accountResolver(context);
@@ -517,7 +532,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  return { readLocalDetail, submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  return { readLocalDetail, tradeDetail, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

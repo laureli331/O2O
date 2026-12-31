@@ -1,18 +1,43 @@
-import { parseCnyFen } from '../contracts/money';
-import type { RepairDetail, RepairCandidate } from './repair-detail';
+import { formatCnyFen, parseCnyFen } from '../contracts/money';
+import { beijing, type RepairDetail, type RepairCandidate } from './repair-detail';
+import type { RepairTradeDetail } from './repair-trade-detail';
 import type { RepairSelectionClient } from './repair-selection-client';
 
 export interface RepairDetailPorts {
   readonly read: (action: 'detail' | 'candidates') => Promise<RepairDetail | null>;
   readonly client: RepairSelectionClient;
+  readonly initialTradeId?: string;
 }
 
 type UseState = <S>(initial: S | (() => S)) => [S, (value: S | ((previous: S) => S)) => void];
-type Step = 'detail' | 'application' | 'candidates' | 'confirm' | 'withdraw' | 'ackPolicy';
+type Step = 'detail' | 'application' | 'candidates' | 'confirm' | 'withdraw' | 'ackPolicy' | 'trade';
 const headings = {
   detail: '需求详情', application: '申请接单', candidates: '选择接单员', confirm: '确认选择', withdraw: '撤回申请',
   ackPolicy: '确认计佣告知',
+  trade: '维修服务详情',
 };
+
+function tradeView(detail: RepairTradeDetail) {
+  const { trade, terms, changes, objections, feeState, protectionUntil } = detail;
+  const status = { active: '进行中', cancelled: '已取消', ended: '正常结束', 故障暂停: '故障暂停' };
+  const proposals = { extension: '延期', cancel: '取消', content: '内容变更' };
+  return {
+    id: trade.tradeId, role: trade.side === '发布方' ? '发布者' : '接单员', status: status[trade.state],
+    content: terms.content, start: beijing(terms.startAt), due: beijing(trade.dueAt),
+    ended: trade.endedAt ? beijing(trade.endedAt) : undefined,
+    protection: protectionUntil ? beijing(protectionUntil) : undefined,
+    fee: feeState === '待定' ? '待协商' : feeState,
+    serviceFee: terms.serviceFeeFen === undefined ? undefined : formatCnyFen(terms.serviceFeeFen),
+    changes: changes.map(change => ({
+      id: change.changeId, label: proposals[change.kind] + '待确认',
+      content: change.proposal?.content, due: change.dueAt ? beijing(change.dueAt) : undefined, reason: change.reason,
+    })),
+    objections: objections.map(objection => ({
+      id: objection.objectionId, label: (objection.kind === 'delivery' ? '交付' : '费用') + '异议',
+      status: objection.state === 'active' ? '处理中' : '待解除', received: beijing(objection.receivedAt),
+    })),
+  };
+}
 
 export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const [step, setStep] = useState<Step>('detail');
@@ -26,6 +51,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [completed, setCompleted] = useState('');
+  const [tradeId, setTradeId] = useState(ports?.initialTradeId);
+  const [trade, setTrade] = useState<RepairTradeDetail | null>(null);
   const [pending, setPending] = useState(() => ports?.client.readPending().status ?? 'none');
   const own = detail && !detail.owner ? detail.candidates[0] : undefined;
   const changed = note !== (own?.note ?? '') || estimate !== (own?.estimate ?? '');
@@ -34,8 +61,31 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const canAcknowledge = !blocked && !!own && !!detail?.policyId && detail.policyId !== own.policyId;
   const unavailable = pending === 'storage-unavailable';
 
+  async function loadTrade(id: string) {
+    if (!ports?.client.getTrade) return;
+    setTradeId(id);
+    setStep('trade');
+    setTrade(null);
+    setBusy(true);
+    setMessage('');
+    try {
+      const data = await ports.client.getTrade(id);
+      setTrade(data);
+      if (!data) setMessage('暂时无法查看服务详情，请重新读取。');
+    } catch {
+      setMessage('暂时无法查看服务详情，请重新读取。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openTrade() {
+    if (tradeId && !busy && pending === 'none') await loadTrade(tradeId);
+  }
+
   async function load(action: 'detail' | 'candidates') {
     if (!ports || blocked) return;
+    if (ports.initialTradeId) return openTrade();
     setBusy(true);
     setMessage('');
     try {
@@ -69,6 +119,13 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
 
   function back() {
     if (busy) return 'blocked';
+    if (step === 'trade' && completed) {
+      setTrade(null);
+      setStep('confirm');
+      setMessage('');
+      return 'back';
+    }
+    if (step === 'trade') return 'exit';
     if (step === 'detail' || pending !== 'none' || completed) return 'exit';
     if (dirty) return 'confirm-exit';
     setStep(step === 'confirm' ? 'candidates' : 'detail');
@@ -126,6 +183,10 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
         setCompleted(operation === 'confirm' || operation === 'selectApplicant' ? '已选定接单员'
           : operation === 'ackPolicy' ? '已确认佣金标准'
           : operation === 'withdraw' ? '已撤回申请' : operation === 'update' ? '申请已修改' : '申请已提交');
+        if ((operation === 'confirm' || operation === 'selectApplicant') && typeof result.value.tradeId === 'string') {
+          const id = result.value.tradeId;
+          if (client.getTrade && client.readPending().status === 'none') await loadTrade(id);
+        }
       } else if (result.status === 'rejected') {
         setMessage(result.error.category === 'version-conflict' ? '信息已变更，请重新读取。' : '操作未通过，请检查资格和当前状态。');
         if (step === 'confirm') {
@@ -147,7 +208,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   return {
     scrollTop: step === 'candidates' ? rosterScroll : 0,
     trackScroll: (top: number) => { if (step === 'candidates') setRosterScroll(top); },
-    step, heading: pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
+    step, heading: step === 'trade' ? headings.trade : pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
+    trade: trade ? tradeView(trade) : null, openTrade, canOpenTrade: !!tradeId && !!ports?.client.getTrade,
     detail, roster, choice, own, note, estimate, accepted, busy, blocked, dirty,
     canSave: !blocked && accepted && (!own || changed),
     canAcknowledge,

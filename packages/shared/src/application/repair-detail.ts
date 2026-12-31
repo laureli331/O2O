@@ -24,7 +24,7 @@ function version(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function beijing(epoch: number) {
+export function beijing(epoch: number) {
   return new Date(epoch + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 }
 

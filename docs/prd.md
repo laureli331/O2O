@@ -5207,6 +5207,7 @@ V07 · SP18–SP20。交易正常结束只能由云端时钟判断。未决的�
 | 请求 payload | `{}`（无业务参数） |
 | 成功返回 value | [`trade:TradeCard`](#dto-tradecard)、[`terms:Terms`](#dto-terms)、[`changes:Change[]`](#dto-change)、[`objections:Objection[]`](#dto-objection)、`protectionUntil?:Time`、`feeState:Str`、`actions:Str[]` |
 | 业务处理 | 只返回当前合法约定、未决提案、异议与可操作范围，不把私密凭据混入详情。 |
+| 维修验收 | 选定成功或原键查回后以原交易 ID 进入详情。双方各自读取同一笔交易，第三人不可见。核对轮次、申请、条款及当前变更、异议、保护和费用记录，缺证或错属拒绝。故障暂停与保护截止单独呈现，保留约定到期时间。刷新只读，失败清空旧详情。只读入口的操作范围限重新读取，联系方式、地址和凭据走专用授权。 |
 | 异常示例 | `TRADE_NOT_VISIBLE` |
 | 主要数据表 | [trades](#t-trades)、[tradeTerms](#t-tradeterms)、[tradeChanges](#t-tradechanges)、[objections](#t-objections)、[tradeProtections](#t-tradeprotections)、[feeSettlements](#t-feesettlements) |
 

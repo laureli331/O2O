@@ -1,4 +1,6 @@
-import { parseRepairPublicCommand, type RepairPublicCommand } from '../contracts/repair-public-command';
+import { parseRepairPublicCommand, parseRepairTradeQuery, type RepairPublicCommand } from '../contracts/repair-public-command';
+import { parseCommandResult } from '../contracts/result';
+import { projectRepairTrade } from './repair-trade-detail';
 import { createRepairCommandClient, type RepairCommandPorts } from './repair-command-client';
 import { publicValue } from './repair-public-gateway';
 import { parseRepairWithdrawalCommand, type RepairWithdrawalCommand } from './repair-application-withdrawal';
@@ -26,6 +28,7 @@ export interface RepairSelectionPorts extends RepairCommandPorts<RepairSelection
   readonly transport: RepairCommandPorts<RepairSelectionRequest>['transport'] & {
     readonly application: (request: Exclude<RepairSelectionRequest, { operation: 'selectApplicant' }>) => Promise<unknown>;
     readonly selectApplicant: (request: Extract<RepairSelectionRequest, { operation: 'selectApplicant' }>) => Promise<unknown>;
+    readonly getTrade?: (request: { protocolVersion: 1; requestId: string; objectId: string; operation: 'get'; payload: object }) => Promise<unknown>;
   };
 }
 
@@ -56,7 +59,17 @@ export function createRepairSelectionClient(ports: RepairSelectionPorts) {
     }));
   }
 
+  async function getTrade(tradeId: string) {
+    if (!ports.transport.getTrade) return null;
+    const request = { protocolVersion: 1, requestId: await ports.createRequestId(), objectId: tradeId, operation: 'get', payload: {} } as const;
+    if (!parseRepairTradeQuery(request)) return null;
+    const result = parseCommandResult(await ports.transport.getTrade(request));
+    if (!result.ok || result.value.requestId !== request.requestId || result.value.status !== 'succeeded') return null;
+    return projectRepairTrade(result.value.value, tradeId);
+  }
+
   return {
+    getTrade: ports.transport.getTrade ? getTrade : undefined,
     readPending: client.readPending,
     getResult: client.getResult,
     withdraw: (applicationId: string, version: number, roundId: string) => submit('withdraw', applicationId, version, { roundId }),

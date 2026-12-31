@@ -88,6 +88,16 @@ export function parseRepairFileAccessQuery(input: unknown) {
   } catch { return null; }
 }
 
+export function parseRepairTradeQuery(input: unknown) {
+  try {
+    const q = copyData(input);
+    if (!record(q) || !only(q, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'])
+      || q.protocolVersion !== 1 || !id(q.requestId) || !id(q.objectId) || q.operation !== 'get'
+      || !record(q.payload) || Object.keys(q.payload).length !== 0) return null;
+    return { requestId: q.requestId, tradeId: q.objectId };
+  } catch { return null; }
+}
+
 export function parseRepairContactQuery(input: unknown) {
   try {
     const q = copyData(input);

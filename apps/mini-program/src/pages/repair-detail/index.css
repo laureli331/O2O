@@ -1,7 +1,7 @@
 @import '../repair-publish/index.css';
 
 .repair-detail-title { display: block; font-size: 38rpx; font-weight: 700; margin: 12rpx 0; overflow-wrap: anywhere; }
-.repair-detail-time { display: block; margin-top: 12rpx; }
+.repair-detail-time { display: block; margin-top: 12rpx; overflow-wrap: anywhere; }
 .repair-choice { display: block; padding: 24rpx; margin-bottom: 16rpx; border-radius: 16rpx; background: white; }
 .repair-choice-selected { border: 2rpx solid #286949; }
 .repair-choice-disabled { color: #65746b; }

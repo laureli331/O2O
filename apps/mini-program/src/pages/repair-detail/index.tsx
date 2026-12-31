@@ -23,6 +23,32 @@ function Candidate({ row }: { readonly row: RepairCandidate }) {
   </View>;
 }
 
+function TradeView({ trade }: { readonly trade: NonNullable<ReturnType<typeof useRepairDetail>['trade']> }) {
+  return <>
+    <View className="repair-card">
+      <Text className="repair-label">{trade.role} · {trade.status}</Text>
+      <Text className="repair-choice-note">服务编号 {trade.id}</Text>
+      <Text className="repair-choice-note">{trade.content}</Text>
+      <Text className="repair-detail-time">开始 {trade.start}</Text>
+      <Text className="repair-detail-time">到期 {trade.due}</Text>
+      {trade.ended && <Text className="repair-detail-time">结束 {trade.ended}</Text>}
+      {trade.protection && <Text className="repair-detail-time">故障保护至 {trade.protection}</Text>}
+      <Text className="repair-label">费用 {trade.fee}</Text>
+      {trade.serviceFee && <Text className="repair-detail-time">约定服务费 ¥{trade.serviceFee}</Text>}
+    </View>
+    {trade.changes.map(change => <View className="repair-card" key={change.id}>
+      <Text className="repair-label">{change.label}</Text>
+      {change.content && <Text className="repair-choice-note">{change.content}</Text>}
+      {change.due && <Text className="repair-detail-time">拟延至 {change.due}</Text>}
+      {change.reason && <Text className="repair-choice-note">{change.reason}</Text>}
+    </View>)}
+    {trade.objections.map(objection => <View className="repair-card" key={objection.id}>
+      <Text className="repair-label">{objection.label} · {objection.status}</Text>
+      <Text className="repair-detail-time">收到时间 {objection.received}</Text>
+    </View>)}
+  </>;
+}
+
 export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPorts }) {
   const flow = useRepairDetail(useState, ports);
   const { step, detail, roster, choice, own, pending, completed, busy, blocked } = flow;
@@ -53,8 +79,12 @@ export function RepairDetailScreen({ ports }: { readonly ports?: RepairDetailPor
       <Text className="repair-heading">{flow.heading}</Text>
     </View>
     <View className="repair-content">
-      {completed ? <View className="repair-card">
+      {step === 'trade' ? <>
+        {flow.trade && <TradeView trade={flow.trade} />}
+        <Button className="repair-primary" loading={busy} disabled={busy} onClick={() => void flow.openTrade()}>重新读取</Button>
+      </> : completed ? <View className="repair-card">
         <Text className="repair-label">{completed}</Text>
+        {flow.canOpenTrade && <Button className="repair-secondary" onClick={() => void flow.openTrade()}>查看服务详情</Button>}
         <Button className="repair-primary" onClick={() => void back()}>完成</Button>
       </View> : pending ? <View className="repair-card">
         <Text className="repair-label">操作结果待确认</Text>

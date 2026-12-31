@@ -3913,7 +3913,9 @@ function lifecycleFixture(t) {
       return (await tx.collection(contacts).doc(accountId).update({ contactVersion: contactVersion + 1, phone, phoneVerifiedAt })).updated;
     },
   };
-  const runtime = { ...config, publicRepair: { ...config.publicRepair, lifecycle } };
+  const protections = 'synthetic_protections';
+  const runtime = { ...config, publicRepair: { ...config.publicRepair, lifecycle,
+    readProtection: (tx, id) => readCloudBaseTransactionDocument(tx, protections, id) } };
   const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, runtime);
   const post = async (path, request, caller = invocation) => {
     const reply = await gateway.http('POST', '/api/v1/' + path, JSON.stringify(request), caller);
@@ -3934,7 +3936,7 @@ function lifecycleFixture(t) {
     f.seed(trades, id, trade);
     f.seed(facts, id, { complete: true, tradeId: id, termsId: trade.termsId, tradeVersion: trade.version, protected: false,
       effectiveDeadline: trade.dueAt, feeState: 'none', openObjectionId: trade.openObjectionId, feeObjectionId: trade.feeObjectionId,
-      pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId });
+      pendingChangeId: null, pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId });
   };
   f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
   for (const accountId of [owner, 'applicant']) {
@@ -3989,9 +3991,170 @@ function lifecycleFixture(t) {
       }
     }
   };
-  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, fees, facts, scopes, proofs, now,
+  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, fees, facts, scopes, proofs, now, protections,
     applicant, journey, pending, seedTrade, snapshot, terminal, assertRollback };
 }
+
+for (const lost of [false, true]) test('FR00-72 trade.get page opens the selected trade after ' + (lost ? 'original-key recovery' : 'direct success'), async t => {
+  const { f, gateway, post, publish, applicant, seedTrade, facts } = lifecycleFixture(t);
+  const { demandId, revisionId, roundId, roundVersion } = (await post('demand/publish', publish)).value;
+  const apply = { protocolVersion: 1, requestId: 'apply', operationKey: 'apply', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+      terms: {}, policyId: 'policy-1', acknowledged: true } };
+  assert.equal((await post('application/submit', apply, applicant)).status, 'succeeded');
+  let sequence = 0;
+  const calls = [];
+  function screen(caller, initialTradeId) {
+    let saved = null;
+    const send = module => async request => {
+      calls.push(request.operation);
+      const result = await gateway.cloud({ module, request }, caller);
+      if (request.operation === 'selectApplicant' && result.status === 'succeeded') {
+        seedTrade(result.value.tradeId, {});
+        if (lost) return { status: 'unknown', requestId: request.requestId };
+      }
+      return result;
+    };
+    const ports = {
+      initialTradeId, read: action => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1'),
+      client: loaded.exports.createRepairSelectionClient({
+        createRequestId: () => 'view-' + ++sequence,
+        storage: { read: () => saved, save: value => { saved = value; }, clear: () => { saved = null; } },
+        transport: { application: send('application'), selectApplicant: send('trade'), getResult: send('operation'), getTrade: send('trade') },
+      }),
+    };
+    const states = [];
+    return () => {
+      let index = 0;
+      return loaded.exports.useRepairDetail(initial => {
+        const key = index++;
+        if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+        return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+      }, ports);
+    };
+  }
+  const publisher = screen(invocation);
+  await publisher().load('detail');
+  await publisher().load('candidates');
+  publisher().choose(publisher().roster.candidates[0]);
+  publisher().confirm();
+  await publisher().submit();
+  if (lost) {
+    assert.equal(publisher().pending, true);
+    assert.deepEqual(calls, ['selectApplicant']);
+    await publisher().submit();
+  }
+  const { trade, step } = publisher();
+  assert.equal(step, 'trade');
+  assert.equal(trade.role, '发布者');
+  assert.equal(trade.id, f.all('sp08_selection_trades')[0]._id);
+  assert.equal(trade.content, '请帮忙处理');
+  assert.deepEqual(calls, lost ? ['selectApplicant', 'getResult', 'get'] : ['selectApplicant', 'get']);
+  const provider = screen(applicant, trade.id);
+  await provider().load('detail');
+  assert.equal(provider().trade.role, '接单员');
+  assert.equal(provider().trade.id, trade.id);
+  assert.equal(provider().back(), 'exit');
+  assert.equal(publisher().back(), 'back');
+  assert.equal(publisher().completed, '已选定接单员');
+  assert.equal(publisher().trade, null);
+  const current = f.read(facts, trade.id);
+  f.seed(facts, trade.id, { ...current, complete: false });
+  await publisher().openTrade();
+  assert.equal(publisher().trade, null);
+  assert.match(publisher().message, /重新读取/);
+  f.seed(facts, trade.id, current);
+  await publisher().openTrade();
+  assert.equal(publisher().trade.id, trade.id);
+  assert.equal(calls.filter(op => op === 'selectApplicant').length, 1);
+});
+
+test('FR00-72 trade.get serves the two parties only, rechecks the selected trade and never writes or discloses contact fields', async t => {
+  const { f, gateway, post, cloud, journey, applicant, trades, facts, termsCollection, snapshot } = lifecycleFixture(t);
+  const { tradeId, termsId, dueAt, roundId } = await journey('trade-view');
+  const request = { protocolVersion: 1, requestId: 'trade-read', operation: 'get', objectId: tradeId, payload: {} };
+  const initial = snapshot();
+  const offset = f.calls.length;
+  const response = await gateway.http('POST', '/api/v1/trade/get', JSON.stringify(request), invocation);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  const publisher = JSON.parse(response.body);
+  assert.equal(publisher.status, 'succeeded');
+  const { value } = publisher;
+  assert.deepEqual(value.trade, { tradeId, termsId, dueAt, roundId, state: 'active', version: 1, kind: '维修', side: '发布方' });
+  assert.equal(value.terms.content, '请帮忙处理');
+  assert.equal(value.feeState, '待定');
+  assert.deepEqual(value.changes, []);
+  assert.deepEqual(value.objections, []);
+  assert.deepEqual(value.actions, ['trade.get']);
+  const receiver = await cloud('trade', request, applicant);
+  assert.deepEqual(receiver.value, { ...value, trade: { ...value.trade, side: '相对方' } });
+  assert.doesNotMatch(JSON.stringify(receiver), /合成详址|00000000001|synthetic-wechat|accountId|phone|serviceAddress|proofIds/i);
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  for (const caller of [{ ...invocation, openId: 'unknown' }, { ...invocation, appId: 'other' }]) {
+    assert.equal((await cloud('trade', request, caller)).status, 'rejected');
+  }
+  for (const extra of [{ expectedVersion: 1 }, { operationKey: 'x' }, { payload: { viewerId: owner } }, { objectId: roundId }]) {
+    assert.equal((await post('trade/get', { ...request, ...extra })).status, 'rejected');
+  }
+  const current = f.read(facts, tradeId);
+  for (const patch of [{ complete: false }, { pendingChangeId: undefined }, { tradeVersion: 2 }, { termsId: 'wrong' },
+    { protected: true }, { feeState: 'pending' }, { openObjectionId: 'stale' }]) {
+    f.seed(facts, tradeId, { ...current, ...patch });
+    assert.equal((await post('trade/get', request)).error.code, 'TRADE_NOT_VISIBLE');
+  }
+  f.seed(facts, tradeId, current);
+  const terms = f.read(termsCollection, termsId);
+  f.seed(termsCollection, termsId, { ...terms, serviceAddress: 'private' });
+  assert.equal((await post('trade/get', request)).status, 'rejected');
+  f.seed(termsCollection, termsId, terms);
+  const trade = f.read(trades, tradeId);
+  f.seed(trades, tradeId, { ...trade, applicationRevisionId: 'wrong' });
+  assert.equal((await post('trade/get', request)).status, 'rejected');
+  for (const state of ['ended', 'cancelled']) {
+    f.seed(trades, tradeId, { ...trade, version: 2, state, endedAt: trade.confirmedAt });
+    f.seed(facts, tradeId, { ...current, tradeVersion: 2 });
+    const result = await post('trade/get', request, applicant);
+    assert.equal(result.value.trade.state, state);
+    assert.equal(result.value.trade.endedAt, trade.confirmedAt);
+  }
+});
+
+test('FR00-72 trade.get checks current change, objection and protection records and rejects cross-trade links', async t => {
+  const { f, post, journey, applicant, trades, facts, changes, objections, protections, now, pending, seedTrade } = lifecycleFixture(t);
+  const { tradeId, termsId, dueAt } = await journey('trade-links');
+  const read = () => post('trade/get', { protocolVersion: 1, requestId: 'read', operation: 'get', objectId: tradeId, payload: {} }, applicant);
+  const extension = pending(tradeId, 'extension');
+  const change = { ...f.read(changes, extension), dueAt: dueAt + 1000, privateNote: 'secret' };
+  f.seed(changes, extension, change);
+  const protection = { tradeId, termsId, incidentId: 'incident', version: 1, state: '恢复保护', checkedAt: now(), protectUntil: dueAt + 500 };
+  f.seed(protections, 'protection', protection);
+  const objection = { tradeId, version: 1, kind: 'delivery', state: 'active', receivedAt: now(), lastNoteSeq: 0,
+    effectiveDeadline: dueAt, openedBy: owner, neededFields: ['phone'], viewerId: 'applicant' };
+  f.seed(objections, 'objection', objection);
+  seedTrade(tradeId, { openObjectionId: 'objection', activeProtectionIds: ['protection'] });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), protected: true, effectiveDeadline: protection.protectUntil });
+  const { value } = await read();
+  assert.equal(value.protectionUntil, protection.protectUntil);
+  assert.deepEqual(value.changes, [{ changeId: extension, kind: 'extension', dueAt: change.dueAt, version: 1,
+    baseTermsId: termsId, decisionAllowed: false, state: 'pending' }]);
+  assert.deepEqual(value.objections, [{ objectionId: 'objection', kind: 'delivery', receivedAt: now(), version: 1, state: 'active', lastNoteSeq: 0 }]);
+  assert.doesNotMatch(JSON.stringify(value), /secret|neededFields|viewerId|openedBy|incidentId/);
+  f.seed(protections, 'protection', { ...protection, state: '阻断中', protectUntil: undefined });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), effectiveDeadline: dueAt });
+  const blocked = (await read()).value;
+  assert.equal(blocked.trade.state, '故障暂停');
+  assert.equal(blocked.protectionUntil, undefined);
+  f.seed(protections, 'protection', protection);
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), effectiveDeadline: protection.protectUntil });
+  for (const [table, key, data] of [[changes, extension, change], [objections, 'objection', objection], [protections, 'protection', protection]]) {
+    f.seed(table, key, { ...data, tradeId: 'other' });
+    assert.equal((await read()).status, 'rejected');
+    f.seed(table, key, data);
+  }
+  f.seed(trades, tradeId, { ...f.read(trades, tradeId), activeProtectionIds: ['missing'] });
+  assert.equal((await read()).status, 'rejected');
+});
 
 test('FR00-75 internal expiry waits for the effective deadline, then revokes grants and delivers once', async t => {
   const { f, gateway, journey, pending, trades, changes, facts, termsCollection, seedTrade, snapshot, terminal, assertRollback,
@@ -4241,6 +4404,15 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   };
   const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
   const send = (module, request, actor = applicant) => gateway.cloud({ module, request }, actor);
+  const view = () => send('trade', { protocolVersion: 1, requestId: 'trade78', objectId: tradeId, operation: 'get', payload: {} });
+  const detail = await view();
+  assert.equal(detail.value.feeState, '待确认');
+  assert.equal(detail.value.changes[0].linkedFeeVersionId, pendingId);
+  assert.doesNotMatch(JSON.stringify(detail), /proofIds|denied-proof|internal-proof/);
+  const settlement = f.read(settlements, tradeId);
+  f.seed(settlements, tradeId, { ...settlement, termsId: 'other' });
+  assert.equal((await view()).status, 'rejected');
+  f.seed(settlements, tradeId, settlement);
   const lookup = (actor = applicant) => send('operation', { protocolVersion: 1, requestId: 'lookup78', objectId: pendingId,
     operation: 'getResult', payload: { module: 'fee', originalOperation: 'decide', originalOperationKey: 'decide78' } }, actor);
   const history = { protocolVersion: 1, requestId: 'history78', objectId: stageId, operation: 'history', payload: {} };

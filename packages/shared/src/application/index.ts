@@ -16,4 +16,5 @@ export * from './repair-publication-client';
 export * from './use-repair-publication';
 export * from './repair-selection-client';
 export type { RepairDetail, RepairCandidate } from './repair-detail';
+export type { RepairTradeDetail } from './repair-trade-detail';
 export * from './use-repair-detail';
