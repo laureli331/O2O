@@ -51,7 +51,7 @@ function receiptKey(accountId: string, objectId: string, operation: string, oper
 function digest(command: RepairPublicCommand, sha: IdempotencySha256Utf8Hex) {
   return hash(JSON.stringify([command.operation, command.objectId, 'expectedVersion' in command ? command.expectedVersion : null, command.payload]), sha);
 }
-function policyMatches(v: unknown, account: string, policyId: string, now: number) {
+export function policyMatches(v: unknown, account: string, policyId: string, now: number) {
   return record(v) && v.accountId === account && v.policyId === policyId && v.kind === 'repair' && v.active === true
     && v.configurationVersion === CURRENT_COMMISSION_POLICY.version && ver(v.revision) && id(v.approvedBy) && v.basis === '服务费'
     && ver(now) && ver(v.effectiveAt) && v.effectiveAt <= now
@@ -59,7 +59,7 @@ function policyMatches(v: unknown, account: string, policyId: string, now: numbe
     && v.rateBps === CURRENT_COMMISSION_POLICY.terms.repair.rateBasisPoints
     && v.capFen === CURRENT_COMMISSION_POLICY.terms.repair.capFen;
 }
-function publicValue(operation: string, value: unknown): PublicResult | null {
+export function publicValue(operation: string, value: unknown): PublicResult | null {
   if (!record(value)) return null;
   if (operation === 'demand.publish' && id(value.demandId) && ver(value.version) && id(value.revisionId)
     && id(value.roundId) && ver(value.roundVersion) && value.state === 'open') return {

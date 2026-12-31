@@ -6,6 +6,7 @@ import { createRepairPublicGateway, rejectRepairPublic, type RepairPublicGateway
 import { parseRepairPublicCommand, parseRepairContactQuery, parseRepairFeeRequest } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
+import { readRepairDetail } from '../../../../packages/shared/src/application/repair-detail';
 import { runNewQualifiedRequestCommand } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
 import { persistNewRequestCommand } from '../../../../packages/shared/src/application/request-write-service';
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
@@ -29,6 +30,7 @@ import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
+    readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
@@ -491,7 +493,21 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return { status: 'unknown', requestId } as const;
     }
   }
-  return { submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  async function readLocalDetail(demandId: string, action: 'detail' | 'candidates', context: unknown,
+    profileId?: string, policyId?: string) {
+    const actor = accountResolver(context);
+    const catalogLabels = trusted.catalogLabels;
+    if (!actor || !catalogLabels || (action !== 'detail' && action !== 'candidates')) return null;
+    try {
+      return await runAtomic(tx => readRepairDetail(tx, {
+        ...common, resolveAccount: actor.resolveAccount,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+        catalogLabels,
+      }, demandId, action, profileId, policyId));
+    } catch { return null; }
+  }
+  return { readLocalDetail, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

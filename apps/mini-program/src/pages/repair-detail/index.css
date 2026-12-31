@@ -1,0 +1,11 @@
+@import '../repair-publish/index.css';
+
+.repair-detail-title { display: block; font-size: 38rpx; font-weight: 700; margin: 12rpx 0; overflow-wrap: anywhere; }
+.repair-detail-time { display: block; margin-top: 12rpx; }
+.repair-choice { display: block; padding: 24rpx; margin-bottom: 16rpx; border-radius: 16rpx; background: white; }
+.repair-choice-selected { border: 2rpx solid #286949; }
+.repair-choice-disabled { color: #65746b; }
+.repair-choice radio { margin-right: 12rpx; }
+.repair-choice-note { display: block; margin-top: 8rpx; white-space: pre-wrap; overflow-wrap: anywhere; }
+.repair-consent { display: block; padding: 26rpx 0; }
+.repair-consent checkbox { margin-right: 12rpx; }

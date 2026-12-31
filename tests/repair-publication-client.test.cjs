@@ -177,6 +177,13 @@ test('malformed stored evidence and failed persistence block writes without over
   assert.deepEqual(await unavailable.client.getResult(), { status: 'no-pending' });
 });
 
+test('a silent storage failure cannot send a command without a durable original', async () => {
+  const f = fixture();
+  const client = createRepairPublicationClient({ ...f.ports, storage: { ...f.ports.storage, save() {} } });
+  assert.equal((await client.submit(form)).status, 'storage-unavailable');
+  assert.deepEqual(f.calls, []);
+});
+
 test('shared storage guards concurrent client instances and retains newer evidence after a delayed read', async () => {
   let firstRead;
   let count = 0;

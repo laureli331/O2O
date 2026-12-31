@@ -1,0 +1,58 @@
+import { parseRepairPublicCommand, type RepairPublicCommand } from '../contracts/repair-public-command';
+import { createRepairCommandClient, type RepairCommandPorts } from './repair-command-client';
+import { publicValue } from './repair-public-gateway';
+import { parseRepairWithdrawalCommand, type RepairWithdrawalCommand } from './repair-application-withdrawal';
+
+type Selection = Exclude<RepairPublicCommand, { operation: 'demand.publish' }>;
+export type RepairSelectionRequest =
+  | (Omit<Extract<Selection, { operation: 'application.submit' }>, 'operation'> & { operation: 'submit' })
+  | (Omit<Extract<Selection, { operation: 'trade.selectApplicant' }>, 'operation'> & { operation: 'selectApplicant' })
+  | (Omit<RepairWithdrawalCommand, 'operation'> & { operation: 'withdraw' });
+
+function parseRequest(input: unknown): RepairSelectionRequest | null {
+  const command = parseRepairPublicCommand(input);
+  if (command?.operation === 'application.submit') return { ...command, operation: 'submit' };
+  if (command?.operation === 'trade.selectApplicant') return { ...command, operation: 'selectApplicant' };
+  if (!input || typeof input !== 'object' || !('operation' in input) || input.operation !== 'withdraw') return null;
+  const withdrawal = parseRepairWithdrawalCommand({ ...input, operation: 'application.withdraw' });
+  return withdrawal ? { ...withdrawal, operation: 'withdraw' } : null;
+}
+
+export interface RepairSelectionPorts extends RepairCommandPorts<RepairSelectionRequest> {
+  readonly transport: RepairCommandPorts<RepairSelectionRequest>['transport'] & {
+    readonly application: (request: Extract<RepairSelectionRequest, { operation: 'submit' | 'withdraw' }>) => Promise<unknown>;
+    readonly selectApplicant: (request: Extract<RepairSelectionRequest, { operation: 'selectApplicant' }>) => Promise<unknown>;
+  };
+}
+
+export function createRepairSelectionClient(ports: RepairSelectionPorts) {
+  const client = createRepairCommandClient(ports, parseRequest,
+    request => request.operation === 'selectApplicant' ? ports.transport.selectApplicant(request) : ports.transport.application(request),
+    request => request.operation === 'selectApplicant' ? 'trade' : 'application',
+    (request, value) => {
+      if (request.operation !== 'withdraw') {
+        return publicValue(request.operation === 'submit' ? 'application.submit' : 'trade.selectApplicant', value);
+      }
+      if (!value || typeof value !== 'object' || !('state' in value) || value.state !== 'withdrawn'
+        || !('version' in value) || !request.expectedVersion || value.version !== request.expectedVersion + 1) return null;
+      return { state: value.state, version: value.version };
+    });
+
+  function submit(operation: RepairSelectionRequest['operation'], objectId: string, version: number, payload: RepairSelectionRequest['payload']) {
+    return client.submit(requestId => ({
+      protocolVersion: 1, requestId, operationKey: requestId, objectId, expectedVersion: version, operation, payload,
+    }));
+  }
+
+  return {
+    readPending: client.readPending,
+    getResult: client.getResult,
+    withdraw: (applicationId: string, version: number, roundId: string) => submit('withdraw', applicationId, version, { roundId }),
+    submitApplication: (roundId: string, version: number, payload: Extract<Selection, { operation: 'application.submit' }>['payload']) =>
+      submit('submit', roundId, version, payload),
+    selectApplicant: (roundId: string, version: number, payload: Extract<Selection, { operation: 'trade.selectApplicant' }>['payload']) =>
+      submit('selectApplicant', roundId, version, payload),
+  };
+}
+
+export type RepairSelectionClient = ReturnType<typeof createRepairSelectionClient>;

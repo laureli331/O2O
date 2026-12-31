@@ -39,6 +39,8 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
     export * from './packages/shared/src/application/repair-publication-client.ts';
+    export * from './packages/shared/src/application/repair-selection-client.ts';
+    export * from './packages/shared/src/application/use-repair-detail.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -2733,6 +2735,11 @@ function publicRepairFixture(t) {
     configurationVersion: '2026-12-11', revision: 1, approvedBy: 'synthetic-operator', basis: '服务费',
     effectiveAt: Date.parse('2026-12-01T00:00:00Z'), expiresAt: null, rateBps: 500, capFen: null });
   const trusted = {
+    async catalogLabels(tx, communityId, categoryId) {
+      const community = await readCloudBaseTransactionDocument(tx, catalog, communityId);
+      const category = await readCloudBaseTransactionDocument(tx, catalog, categoryId);
+      return community && category ? { community: community.name, category: category.name } : null;
+    },
     async catalog(tx, account, form) {
       if (account !== owner) return null;
       const community = await readCloudBaseTransactionDocument(tx, catalog, form.communityId);
@@ -2789,6 +2796,234 @@ function publicRepairFixture(t) {
   return { f, output, catalog, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish,
     bundle, notifications, config, contactVersions, contacts, objections };
 }
+
+test('FR00-72 page flow requires consent, preserves the original command and restores the candidate choice', async t => {
+  const { f, gateway, post, publish } = publicRepairFixture(t);
+  const { demandId } = (await post('/api/v1/demand/publish', publish)).body.value;
+  const provider = { ...invocation, openId: 'provider' };
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  let sequence = 0;
+  const calls = [];
+  function screen(caller) {
+    let saved = null;
+    const send = module => request => {
+      calls.push(module);
+      return gateway.cloud({ module, request }, caller);
+    };
+    const ports = {
+      read: action => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1'),
+      client: loaded.exports.createRepairSelectionClient({
+        createRequestId: () => 'screen-' + ++sequence,
+        storage: { read: () => saved, save: value => { saved = value; }, clear: () => { saved = null; } },
+        transport: { application: send('application'), selectApplicant: send('trade'), getResult: send('operation') },
+      }),
+    };
+    const states = [];
+    return () => {
+      let index = 0;
+      return loaded.exports.useRepairDetail(initial => {
+        const key = index++;
+        if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+        return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+      }, ports);
+    };
+  }
+  const applicant = screen(provider);
+  await applicant().load('detail');
+  applicant().openApplication();
+  applicant().setNote('上门检查');
+  assert.equal(applicant().back(), 'confirm-exit');
+  assert.equal(applicant().note, '上门检查');
+  await applicant().submit();
+  assert.deepEqual(calls, []);
+  applicant().setAccepted(true);
+  applicant().setEstimate('12.333');
+  await applicant().submit();
+  assert.deepEqual(calls, []);
+  applicant().setEstimate('');
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await applicant().submit();
+  assert.equal(applicant().pending, true);
+  await applicant().submit();
+  assert.equal(applicant().completed, '申请已提交');
+  const publisher = screen(invocation);
+  await publisher().load('detail');
+  await publisher().load('candidates');
+  const row = publisher().roster.candidates[0];
+  publisher().choose(row);
+  publisher().trackScroll(175);
+  publisher().confirm();
+  assert.equal(publisher().step, 'confirm');
+  assert.equal(publisher().back(), 'back');
+  assert.equal(publisher().choice.applicationId, row.applicationId);
+  assert.equal(publisher().scrollTop, 175);
+  assert.deepEqual(calls, ['application', 'operation']);
+  publisher().confirm();
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await publisher().submit();
+  assert.equal(publisher().pending, true);
+  await publisher().submit();
+  assert.equal(publisher().completed, '已选定接单员');
+  assert.deepEqual(calls, ['application', 'operation', 'trade', 'operation']);
+});
+
+test('FR00-72 detail and selection client scope candidates and recover both writes without resending', async t => {
+  const { f, gateway, post, publish, profiles, policies, termsCollection } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  const visitor = { ...invocation, openId: 'visitor' };
+  const { demandId } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', displayName: '小林', active: true });
+  const read = (caller, action = 'detail') => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1');
+  assert.equal(await read(visitor, 'candidates'), null);
+  assert.equal(await read({ ...provider, environmentId: 'wrong' }), null);
+  const detail = await read(provider);
+  assert.equal(detail.profileId, 'profile-1');
+  assert.equal(detail.policyId, 'policy-1');
+  assert.equal(detail.owner, false);
+  assert.equal(detail.candidates.length, 0);
+  assert.equal(detail.start, '2026-12-21 16:00');
+  const slots = new Map();
+  let seq = 0;
+  const writes = [];
+  const queries = [];
+  function connect(caller) {
+    const key = caller.openId;
+    const send = module => request => {
+      writes.push(request);
+      return gateway.cloud({ module, request }, caller);
+    };
+    return loaded.exports.createRepairSelectionClient({
+      createRequestId: () => 'selection-client-' + ++seq,
+      storage: { read: () => slots.get(key) ?? null, save: request => slots.set(key, request), clear: () => slots.delete(key) },
+      transport: { application: send('application'), selectApplicant: send('trade'), getResult: request => {
+        queries.push(request);
+        return gateway.cloud({ module: 'operation', request }, caller);
+      } },
+    });
+  }
+  const apply = { revisionId: detail.revisionId, timeVersion: detail.timeVersion, priceVersion: detail.priceVersion,
+    profileId: detail.profileId, terms: { note: '仅本人和发布者可见', estimateYuan: '12.30' }, policyId: detail.policyId, acknowledged: true };
+  const client = connect(provider);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'unknown');
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'unknown');
+  assert.equal(writes.length, 1);
+  assert.equal(connect(visitor).readPending().status, 'none');
+  const original = slots.get('provider');
+  assert.deepEqual(original.payload, apply);
+  const offset = f.calls.length;
+  const applied = await connect(provider).getResult();
+  assert.equal(applied.status, 'succeeded');
+  assert.equal(applied.requestId, original.requestId);
+  assert.equal(queries[0].payload.originalOperationKey, original.operationKey);
+  assert.equal(queries[0].payload.module, 'application');
+  assert.equal((await read(provider)).candidates[0].note, apply.terms.note);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const own = (await read(provider)).candidates[0];
+  assert.equal((await client.withdraw(own.applicationId, own.applicationVersion, detail.roundId)).status, 'succeeded');
+  assert.equal((await read(provider)).candidates.length, 0);
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'succeeded');
+  const readOffset = f.calls.length;
+  assert.equal((await read(visitor)).candidates.length, 0);
+  assert.equal(await read(provider, 'candidates'), null);
+  assert.equal((await read(invocation)).candidates.length, 0);
+  const roster = await read(invocation, 'candidates');
+  assert.equal(roster.candidates.length, 1);
+  assert.equal(f.calls.slice(readOffset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const candidate = roster.candidates[0];
+  assert.equal(candidate.estimate, '12.30');
+  assert.equal(candidate.policyId, 'policy-1');
+  const policy = f.read(policies, 'applicant:policy-1');
+  f.seed(policies, 'applicant:policy-1', { ...policy, active: false });
+  assert.equal((await read(invocation, 'candidates')).candidates[0].policyId, undefined);
+  f.seed(policies, 'applicant:policy-1', policy);
+  assert.doesNotMatch(JSON.stringify(roster), /applicantAccountId|phone|wechatHandle|privateData/);
+  const select = { demandVersion: roster.demandVersion, applicationId: candidate.applicationId,
+    applicationVersion: candidate.applicationVersion, applicationRevisionId: candidate.applicationRevisionId,
+    timeVersion: roster.timeVersion, priceVersion: roster.priceVersion, policyId: candidate.policyId };
+  const publisher = connect(invocation);
+  assert.equal((await publisher.selectApplicant(roster.roundId, roster.roundVersion, { ...select, applicationVersion: 1 })).status, 'rejected');
+  const before = f.businessState();
+  f.failInsert(name => name === termsCollection);
+  assert.equal((await publisher.selectApplicant(roster.roundId, roster.roundVersion, select)).status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  assert.equal((await publisher.getResult()).status, 'unknown');
+  assert.equal(publisher.readPending().status, 'pending');
+  f.failInsert(undefined);
+  assert.equal(publisher.readPending().status, 'pending');
+  assert.equal(writes.length, 5);
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  assert.equal(f.all(termsCollection).length, 0);
+  assert.equal(queries[1].payload.module, 'trade');
+  assert.equal(queries[1].payload.originalOperation, 'selectApplicant');
+  assert.equal(queries[1].payload.originalOperationKey, writes[4].operationKey);
+});
+
+test('FR00-72 competing selection clients recover only the committed trade by original key', async t => {
+  const { f, gateway, post, publish, profiles, policies, termsCollection } = publicRepairFixture(t);
+  const { demandId, roundId, revisionId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  const providers = ['provider', 'visitor'];
+  for (const [index, accountId] of ['applicant', 'other'].entries()) {
+    const profileId = 'profile-' + (index + 1);
+    f.qualify(accountId);
+    f.seed(tables.controls, accountId, { accountId, revision: 0 });
+    f.seed(profiles, profileId, { accountId, kind: 'repair', active: true, displayName: '小' + index });
+    f.seed(policies, accountId + ':policy-1', { ...f.read(policies, 'applicant:policy-1'), accountId });
+    f.seed('synthetic_contact_versions', accountId, { accountId, contactVersion: 8, active: true, phoneVerification: 'verified' });
+    const result = await post('/api/v1/application/submit', { protocolVersion: 1, operation: 'submit',
+      requestId: 'apply-' + index, operationKey: 'apply-' + index, objectId: roundId, expectedVersion: roundVersion,
+      payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId, terms: { note: '申请' + index },
+        acknowledged: true, policyId: 'policy-1' } }, { ...invocation, openId: providers[index] });
+    assert.equal(result.body.status, 'succeeded');
+  }
+  const roster = await gateway.readLocalDetail(demandId, 'candidates', invocation);
+  assert.equal(roster.candidates.length, 2);
+  for (const [index, openId] of providers.entries()) {
+    const own = await gateway.readLocalDetail(demandId, 'detail', { ...invocation, openId });
+    assert.deepEqual(own.candidates.map(row => row.note), ['申请' + index]);
+  }
+  let sequence = 0;
+  const clients = roster.candidates.map(() => {
+    let pending = null;
+    return loaded.exports.createRepairSelectionClient({
+      createRequestId: () => 'compete-' + ++sequence,
+      storage: { read: () => pending, save: request => { pending = request; }, clear: () => { pending = null; } },
+      transport: { selectApplicant: request => gateway.cloud({ module: 'trade', request }, invocation),
+        getResult: request => gateway.cloud({ module: 'operation', request }, invocation) },
+    });
+  });
+  const select = index => {
+    const { applicationId, applicationVersion, applicationRevisionId, policyId } = roster.candidates[index];
+    return clients[index].selectApplicant(roundId, roundVersion, { applicationId, applicationVersion, applicationRevisionId,
+      policyId, demandVersion: roster.demandVersion, timeVersion: roster.timeVersion, priceVersion: roster.priceVersion });
+  };
+  const pause = latch();
+  const resume = latch();
+  f.onCommit(async session => {
+    if (!session.writes.size) return false;
+    f.onCommit(undefined);
+    pause.release();
+    await resume.waiting;
+    return false;
+  });
+  const first = select(0);
+  await Promise.race([pause.waiting, first.then(() => assert.fail('expected first selection to pause before commit'))]);
+  try {
+    f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+    assert.equal((await select(1)).status, 'unknown');
+  } finally { resume.release(); }
+  assert.equal((await first).status, 'unknown');
+  const offset = f.calls.length;
+  assert.equal((await clients[0].getResult()).status, 'unknown');
+  const winner = await clients[1].getResult();
+  assert.equal(winner.status, 'succeeded');
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal(f.all('sp08_selection_receipts').length, 1);
+  assert.equal(f.all(termsCollection).length, 1);
+  assert.equal(f.all('sp08_selection_trades')[0]._id, winner.value.tradeId);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+});
 
 test('FR00-72 repair publication client recovers a lost reply through the bundled gateway', async (t) => {
   const { f, gateway, publish } = publicRepairFixture(t);

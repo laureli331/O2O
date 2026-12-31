@@ -1,8 +1,7 @@
 import { validateBeijingServiceTimeRange } from '../contracts/beijing-service-time-range';
-import type { OperationResultQuery } from '../contracts/operation-result-query';
+import { createRepairCommandClient, type RepairCommandPorts, type RepairCommandResult } from './repair-command-client';
 import { validateRepairOtherPublicText } from '../contracts/repair-other-public-text';
 import { parseRepairPublicCommand, type RepairPublicForm } from '../contracts/repair-public-command';
-import { parseCommandResult, type CommandResult } from '../contracts/result';
 
 export type { RepairPublicForm };
 
@@ -91,17 +90,9 @@ export interface RepairPublicationRequest {
   readonly payload: { readonly form: RepairPublicForm };
 }
 
-export interface RepairPublicationClientPorts {
-  readonly createRequestId: () => string | Promise<string>;
-  readonly storage: {
-    /** Use the active subject's storage namespace. Only an absent record returns null. */
-    readonly read: () => unknown;
-    readonly save: (request: RepairPublicationRequest) => void;
-    readonly clear: () => void;
-  };
-  readonly transport: {
+export interface RepairPublicationClientPorts extends RepairCommandPorts<RepairPublicationRequest> {
+  readonly transport: RepairCommandPorts<RepairPublicationRequest>['transport'] & {
     readonly publish: (request: RepairPublicationRequest) => Promise<unknown>;
-    readonly getResult: (query: OperationResultQuery) => Promise<unknown>;
   };
 }
 
@@ -114,8 +105,7 @@ export interface RepairPublicationReceipt {
   readonly state: 'open';
 }
 
-export type RepairPublicationClientResult = CommandResult<RepairPublicationReceipt>
-  | { readonly status: 'no-pending' | 'invalid-form' | 'storage-unavailable' | 'busy' };
+export type RepairPublicationClientResult = RepairCommandResult<RepairPublicationReceipt>;
 
 function parseRequest(input: unknown): RepairPublicationRequest | null {
   const parsed = parseRepairPublicCommand(input);
@@ -131,109 +121,23 @@ function positiveVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function publicationResult(raw: unknown, requestId: string): CommandResult<RepairPublicationReceipt> {
-  const parsed = parseCommandResult(raw);
-  if (parsed.ok && parsed.value.requestId === requestId) {
-    const result = parsed.value;
-    if (result.status !== 'succeeded') return result;
-    const value = result.value;
-    if (record(value) && id(value.demandId) && positiveVersion(value.version) && id(value.revisionId)
-      && id(value.roundId) && positiveVersion(value.roundVersion) && value.state === 'open') {
-      const { demandId, version, revisionId, roundId, roundVersion, state } = value;
-      return { status: 'succeeded', requestId, value: { demandId, version, revisionId, roundId, roundVersion, state } };
-    }
-  }
-  return { status: 'unknown', requestId };
+function publicationReceipt(_: RepairPublicationRequest, value: unknown): RepairPublicationReceipt | null {
+  if (!record(value) || !id(value.demandId) || !positiveVersion(value.version) || !id(value.revisionId)
+    || !id(value.roundId) || !positiveVersion(value.roundVersion) || value.state !== 'open') return null;
+  const { demandId, version, revisionId, roundId, roundVersion, state } = value;
+  return { demandId, version, revisionId, roundId, roundVersion, state };
 }
 
 export function createRepairPublicationClient(ports: RepairPublicationClientPorts) {
-  let busy = false;
-
-  function readPending() {
-    try {
-      const raw = ports.storage.read();
-      if (raw === null) return { status: 'none' } as const;
-      const request = parseRequest(raw);
-      if (request) return { status: 'pending', request } as const;
-    } catch {
-      // Preserve unreadable evidence and block new submissions.
-    }
-    return { status: 'storage-unavailable' } as const;
-  }
-
-  function finish(request: RepairPublicationRequest, result: CommandResult<RepairPublicationReceipt>): RepairPublicationClientResult {
-    try {
-      const current = readPending();
-      if (current.status === 'storage-unavailable') return current;
-      if (current.status === 'pending' && current.request.requestId === request.requestId
-        && current.request.operationKey === request.operationKey) ports.storage.clear();
-      return result;
-    } catch {
-      return { status: 'storage-unavailable' };
-    }
-  }
-
-  async function submit(form: RepairPublicForm): Promise<RepairPublicationClientResult> {
-    if (busy) return { status: 'busy' };
-    const pending = readPending();
-    if (pending.status === 'storage-unavailable') return pending;
-    if (pending.status === 'pending') return { status: 'unknown', requestId: pending.request.requestId };
-    busy = true;
-    try {
-      const requestId = await ports.createRequestId();
-      const request = parseRequest({
-        protocolVersion: 1, requestId, objectId: 'me', operation: 'publish',
-        operationKey: requestId, payload: { form },
-      });
-      if (!request) return { status: 'invalid-form' };
-      const current = readPending();
-      if (current.status === 'storage-unavailable') return current;
-      if (current.status === 'pending') return { status: 'unknown', requestId: current.request.requestId };
-      try {
-        ports.storage.save(request);
-      } catch {
-        return { status: 'storage-unavailable' };
-      }
-      try {
-        const result = publicationResult(await ports.transport.publish(request), requestId);
-        return result.status === 'succeeded' || result.status === 'rejected' ? finish(request, result) : result;
-      } catch {
-        return { status: 'unknown', requestId };
-      }
-    } catch {
-      return { status: 'invalid-form' };
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function getResult(): Promise<RepairPublicationClientResult> {
-    if (busy) return { status: 'busy' };
-    const pending = readPending();
-    if (pending.status === 'storage-unavailable') return pending;
-    if (pending.status === 'none') return { status: 'no-pending' };
-    const { request } = pending;
-    const unknown: CommandResult<RepairPublicationReceipt> = { status: 'unknown', requestId: request.requestId };
-    busy = true;
-    try {
-      const requestId = await ports.createRequestId();
-      if (!id(requestId) || requestId === request.requestId) return unknown;
-      const reply = parseCommandResult(await ports.transport.getResult({
-        protocolVersion: 1, requestId, objectId: request.objectId, operation: 'getResult',
-        payload: { module: 'demand', originalOperation: request.operation, originalOperationKey: request.operationKey },
-      }));
-      if (!reply.ok || reply.value.requestId !== requestId || reply.value.status !== 'succeeded'
-        || !record(reply.value.value) || !Object.hasOwn(reply.value.value, 'original')) return unknown;
-      const result = publicationResult(reply.value.value.original, request.requestId);
-      return result.status === 'succeeded' ? finish(request, result) : unknown;
-    } catch {
-      return unknown;
-    } finally {
-      busy = false;
-    }
-  }
-
-  return { readPending, submit, getResult };
+  const client = createRepairCommandClient(ports, parseRequest, ports.transport.publish, () => 'demand', publicationReceipt);
+  return {
+    readPending: client.readPending,
+    getResult: client.getResult,
+    submit: (form: RepairPublicForm) => client.submit(requestId => ({
+      protocolVersion: 1, requestId, objectId: 'me', operation: 'publish',
+      operationKey: requestId, payload: { form },
+    })),
+  };
 }
 
 export type RepairPublicationClient = ReturnType<typeof createRepairPublicationClient>;
