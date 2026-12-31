@@ -10,8 +10,9 @@
   display: flex;
   align-items: center;
   gap: 14rpx;
-  min-height: 44px;
-  padding: env(safe-area-inset-top) 102px 0 20rpx;
+  /* Keep the fallback capsule clearance in the same units as the WeChat measurements. */
+  min-height: 44PX;
+  padding: env(safe-area-inset-top) 102PX 0 20rpx;
   background: #fff;
 }
 
