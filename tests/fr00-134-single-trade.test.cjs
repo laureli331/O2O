@@ -179,6 +179,19 @@ test('FR00-134 B-1 synthetic evidence stays within the approved local scope', ()
   assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
+  const name = 'fr00-134-b1-admission-contract.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-command-admission-local-validation.md']) {
+    assert.ok(readDoc(source).includes(`(${name})`), source);
+  }
+  const proposal = readDoc(name);
+  assert.match(proposal, /FR00-117 第 03 项缺证停发/);
+  assert.match(proposal, /试跑云操作批准 0 次/);
+  assert.match(proposal, /撤权沿用原门槛。用户授权或数据库权限撤销先于实际 PG 接手时，旧请求须零受理/);
+  assert.match(proposal, /A3-03 保持 HOLD/);
+  assert.match(proposal, /FR01 暂不放行/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);
