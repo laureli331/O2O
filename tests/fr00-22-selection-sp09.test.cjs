@@ -38,6 +38,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/commission-policy.ts';
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
+    export * from './packages/shared/src/application/repair-publication-client.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -2788,6 +2789,45 @@ function publicRepairFixture(t) {
   return { f, output, catalog, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish,
     bundle, notifications, config, contactVersions, contacts, objections };
 }
+
+test('FR00-72 repair publication client recovers a lost reply through the bundled gateway', async (t) => {
+  const { f, gateway, publish } = publicRepairFixture(t);
+  const { createRepairPublicationClient, reviewRepairPublicationDraft } = loaded.exports;
+  const { form } = publish.payload;
+  const reviewed = reviewRepairPublicationDraft({
+    title: form.title, description: form.description, landmark: '', communityId: form.communityId,
+    categoryId: form.categoryId, startDate: '2026-12-21', startTime: '16:00', endDate: '2026-12-22', endTime: '12:00',
+  }, {
+    communities: [{ id: form.communityId, label: '合成社区' }],
+    categories: [{ id: form.categoryId, label: '合成分类' }],
+  });
+  assert.equal(reviewed.ok, true);
+  let stored = null;
+  let sequence = 0;
+  let writes = 0;
+  const client = createRepairPublicationClient({
+    createRequestId: () => 'repair-screen-' + ++sequence,
+    storage: { read: () => stored, save: request => { stored = request; }, clear: () => { stored = null; } },
+    transport: {
+      publish(request) {
+        writes++;
+        return gateway.cloud({ module: 'demand', request }, invocation);
+      },
+      getResult(request) { return gateway.cloud({ module: 'operation', request }, invocation); },
+    },
+  });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await client.submit(reviewed.value.form)).status, 'unknown');
+  assert.equal(stored.operationKey, 'repair-screen-1');
+  const offset = f.calls.length;
+  const recovered = await client.getResult();
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(recovered.requestId, 'repair-screen-1');
+  assert.equal(recovered.value.state, 'open');
+  assert.equal(writes, 1);
+  assert.equal(stored, null);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+});
 
 test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
   const { f, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish } = publicRepairFixture(t);

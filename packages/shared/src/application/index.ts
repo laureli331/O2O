@@ -12,3 +12,5 @@ export * from './resolve-identity-cleanup-receipt';
 export * from './resolve-qualified-account';
 export * from './run-account-identity-cleanup';
 export * from './run-new-qualified-request-command';
+export * from './repair-publication-client';
+export * from './use-repair-publication';
