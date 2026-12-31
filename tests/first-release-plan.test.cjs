@@ -274,6 +274,19 @@ test('FR00-107 links the device and isolated PG gates to the FR00-99 single-trad
   assert.match(doc, /FR00\/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 来源探针挂起/);
 });
 
+test('FR00-107 records four phone preview outcomes without granting business acceptance', () => {
+  const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
+  const publication = readDoc('fr00-repair-publication-local.md');
+  const preview = publication.split('## 真机页面预览验收')[1]?.split('\n## ')[0];
+  assert.ok(preview);
+  assert.equal((preview.match(/\| 通过 \|/g) ?? []).length, 4);
+  assert.match(preview, /发布服务保持禁用/);
+  assert.match(preview, /回到原首页，重新进入维修页表单为空/);
+  assert.match(publication, /FR00-117 第 03 项保持停发.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+  assert.match(readDoc('fr00-107-repair-device-checkpoint.md'), /维修发布预览四项通过[\s\S]*真实发布至查回.*PG 事务和终态继续待证/);
+  assert.match(readDoc('fr00-dispatch-handoff.md'), /维修详情、申请、候选与选定/);
+});
+
 test('FR00-98 separates proposed request ceilings, estimated billing and approved spending', () => {
   const { phases, limits, calculate } = require('../tools/fr00-98-repair-pg-budget.cjs');
   const detail = fs.readFileSync(path.join(root, 'docs/fr00-98-repair-pg-acceptance.md'), 'utf8');
