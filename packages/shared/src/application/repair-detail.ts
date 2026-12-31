@@ -5,7 +5,7 @@ import { matchesRepairApplicationRevision, repairApplicationId } from './repair-
 import { policyMatches, type RepairPublicGatewayPorts } from './repair-public-gateway';
 import { publicRepairRevision, readCurrentRepairVersion } from './repair-request-version';
 
-type DetailPorts<T> = Pick<RepairPublicGatewayPorts<T>, 'resolveAccount' | 'sha256' | 'readDemand' | 'readRevision'
+export type DetailPorts<T> = Pick<RepairPublicGatewayPorts<T>, 'resolveAccount' | 'sha256' | 'readDemand' | 'readRevision'
   | 'readRound' | 'readApplication' | 'readApplicationRevision' | 'profile' | 'policy' | 'nowMilliseconds'> & {
   readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
   readonly readQualification: (tx: T, account: string) => Promise<unknown>;
@@ -28,6 +28,16 @@ export function beijing(epoch: number) {
   return new Date(epoch + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 }
 
+export async function readRepairApplicationTerms<T>(tx: T, ports: Pick<DetailPorts<T>, 'readPrivate' | 'profile'>,
+  applicationId: string, account: string, revisionId: string, profileId: string) {
+  const profile = await ports.profile(tx, account, profileId);
+  const details = await ports.readPrivate(tx, revisionId);
+  if (!record(details) || details._id !== revisionId || details.accountId !== account || details.applicationId !== applicationId
+    || details.revisionId !== revisionId || (details.explanation !== null && typeof details.explanation !== 'string')
+    || (details.estimatedServiceFeeFen !== null && !isCnyFen(details.estimatedServiceFeeFen))) throw Error('INVALID_TERMS');
+  return { profile, details: { explanation: details.explanation, estimatedServiceFeeFen: details.estimatedServiceFeeFen } };
+}
+
 async function readCandidate<T>(tx: T, ports: DetailPorts<T>, applicationId: string, demandId: string, roundId: string,
   revisionId: string, timeVersion: number, priceVersion: number, demandVersion: number, now: number, viewer: string | null) {
   const main = await ports.readApplication(tx, applicationId);
@@ -39,11 +49,7 @@ async function readCandidate<T>(tx: T, ports: DetailPorts<T>, applicationId: str
   if (main.status === 'withdrawn' && revision.action === 'withdraw') return null;
   if (main.status !== 'active' || revision.action === 'withdraw' || !id(revision.profileId)) throw Error('INVALID_APPLICATION');
   const account = main.applicantAccountId;
-  const profile = await ports.profile(tx, account, revision.profileId);
-  const details = await ports.readPrivate(tx, main.activeRevisionId);
-  if (!record(details) || details._id !== main.activeRevisionId || details.accountId !== account || details.applicationId !== applicationId
-    || details.revisionId !== main.activeRevisionId || (details.explanation !== null && typeof details.explanation !== 'string')
-    || (details.estimatedServiceFeeFen !== null && !isCnyFen(details.estimatedServiceFeeFen))) throw Error('INVALID_TERMS');
+  const { profile, details } = await readRepairApplicationTerms(tx, ports, applicationId, account, main.activeRevisionId, revision.profileId);
   const policyId = revision.acknowledgedPolicyId;
   const policy = id(policyId) ? await ports.policy(tx, account, policyId) : null;
   const eligible = record(profile) && profile._id === revision.profileId && profile.accountId === account

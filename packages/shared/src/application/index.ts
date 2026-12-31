@@ -18,3 +18,4 @@ export * from './repair-selection-client';
 export type { RepairDetail, RepairCandidate } from './repair-detail';
 export type { RepairTradeDetail } from './repair-trade-detail';
 export * from './use-repair-detail';
+export * from './use-repair-orders';

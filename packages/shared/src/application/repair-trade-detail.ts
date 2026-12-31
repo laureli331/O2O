@@ -53,17 +53,23 @@ function objectionProjection(value: unknown) {
     receivedAt: value.receivedAt, lastNoteSeq: value.lastNoteSeq };
 }
 
+export function projectRepairTradeCard(trade: unknown) {
+  if (!row(trade) || !id(trade.tradeId) || !positive(trade.version) || !id(trade.roundId) || !id(trade.termsId)
+    || trade.kind !== '维修' || (trade.side !== '发布方' && trade.side !== '相对方') || !time(trade.dueAt)
+    || (trade.state !== 'active' && trade.state !== 'ended' && trade.state !== 'cancelled' && trade.state !== '故障暂停')
+    || (trade.state === 'active' || trade.state === '故障暂停' ? trade.endedAt !== undefined : !time(trade.endedAt))) return null;
+  return { tradeId: trade.tradeId, version: trade.version, roundId: trade.roundId, kind: trade.kind, side: trade.side,
+    state: trade.state, termsId: trade.termsId, dueAt: trade.dueAt, ...(time(trade.endedAt) ? { endedAt: trade.endedAt } : {}) } as const;
+}
+
 /** Rebuild the same allowlisted DTO at the server and client boundaries. */
 export function projectRepairTrade(value: unknown, tradeId: string) {
-  if (!row(value) || !row(value.trade) || !row(value.terms)) return null;
-  const { trade, terms, feeState, protectionUntil } = value;
-  if (!id(tradeId) || trade.tradeId !== tradeId || !positive(trade.version) || !id(trade.roundId)
-    || trade.kind !== '维修' || (trade.side !== '发布方' && trade.side !== '相对方')
-    || !id(trade.termsId) || terms.termsId !== trade.termsId || !positive(terms.revision) || !id(terms.content)
+  if (!row(value) || !row(value.terms)) return null;
+  const { terms, feeState, protectionUntil } = value;
+  const trade = projectRepairTradeCard(value.trade);
+  if (!trade || trade.tradeId !== tradeId || terms.termsId !== trade.termsId || !positive(terms.revision) || !id(terms.content)
     || !time(terms.startAt) || !time(trade.dueAt) || terms.dueAt !== trade.dueAt || terms.startAt >= trade.dueAt
     || (terms.serviceFeeFen !== undefined && !isCnyFen(terms.serviceFeeFen))
-    || (trade.state !== 'active' && trade.state !== 'ended' && trade.state !== 'cancelled' && trade.state !== '故障暂停')
-    || (trade.state === 'active' || trade.state === '故障暂停' ? trade.endedAt !== undefined : !time(trade.endedAt))
     || (protectionUntil !== undefined && (!time(protectionUntil) || protectionUntil < trade.dueAt
       || (trade.state !== 'active' && trade.state !== '故障暂停')))
     || (feeState !== '待定' && feeState !== '待确认' && feeState !== '补费中' && feeState !== '异议中' && feeState !== '可计佣')
@@ -77,8 +83,7 @@ export function projectRepairTrade(value: unknown, tradeId: string) {
     || new Set(objections.map(objection => objection?.kind)).size !== objections.length
     || ((trade.state === 'cancelled' || trade.state === 'ended') && changes.length)) return null;
   return {
-    trade: { tradeId, version: trade.version, roundId: trade.roundId, kind: trade.kind, side: trade.side,
-      state: trade.state, termsId: trade.termsId, dueAt: trade.dueAt, ...(time(trade.endedAt) ? { endedAt: trade.endedAt } : {}) },
+    trade,
     terms: { termsId: terms.termsId, revision: terms.revision, content: terms.content, startAt: terms.startAt, dueAt: trade.dueAt,
       ...(isCnyFen(terms.serviceFeeFen) ? { serviceFeeFen: terms.serviceFeeFen } : {}) },
     changes: changes.filter(change => change !== null), objections: objections.filter(objection => objection !== null),

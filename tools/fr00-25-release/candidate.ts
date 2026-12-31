@@ -133,6 +133,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   const trusted = trial && lifecycle ? { ...config.publicRepair, singleTradeTrial: trial,
     lifecycle: { ...lifecycle, readVerifiedInternalInvocation: (snapshot: unknown) => snapshot } } : config.publicRepair;
   const publicRepair = trusted ? createCloudBaseRepairPublicGateway(host?.database ?? database, { collections: config.collections,
+    orders: { pageSize: notifications.pageSize, scanLimit: notifications.scanLimit, cursorKey: notifications.cursorKey },
     time: config.time, sha256: config.sha256, repair: config.repair, trusted,
     expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation }) : undefined;
   const repair = createLocalRepairRouter({ write, writeQuery, select, selectionQuery, withdrawalResult, publicRepair });

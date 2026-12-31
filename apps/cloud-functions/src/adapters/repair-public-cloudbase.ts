@@ -27,8 +27,10 @@ import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, sup
 import { createRepairSupplementScan, discoverRepairScanItem, inspectRepairScanItem, parseRepairScanInput,
   validRepairScanCheckpoint, type RepairScanSource } from '../../../../packages/shared/src/application/repair-supplement-scan';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
-import { parseRepairTradeQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
+import { parseRepairOrdersQuery, parseRepairTradeQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { readRepairTradeDetail } from '../../../../packages/shared/src/application/repair-trade-detail';
+import { readRepairOrders } from '../../../../packages/shared/src/application/repair-orders';
+import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
@@ -57,6 +59,7 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     };
   };
 export interface RepairPublicConfiguration {
+  readonly orders: { readonly pageSize: number; readonly scanLimit: number; readonly cursorKey: string };
   readonly collections: WriteArguments[1]; readonly time: WriteArguments[2]; readonly sha256: WriteArguments[3];
   readonly repair: NonNullable<WriteArguments[4]>; readonly trusted: RepairPublicTrustedPorts;
   readonly expectedWechatAppId: string; readonly expectedEnvironmentId: string;
@@ -506,6 +509,25 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return { status: 'unknown', requestId } as const;
     }
   }
+  const cursorCodec = createAccountCursor(config.orders.cursorKey);
+  async function orders(input: unknown, context: unknown) {
+    const query = parseRepairOrdersQuery(input);
+    if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
+    const actor = accountResolver(context);
+    if (!actor || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'ACCESS_DENIED');
+    try {
+      return await readRepairOrders({
+        ...common, ...cursorCodec, resolveAccount: actor.resolveAccount,
+        pageSize: config.orders.pageSize, scanLimit: config.orders.scanLimit,
+        readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+        listIds: (tx, owner, account, offset, limit) => readAccountRowIds(tx,
+          owner === 'application' ? c.applications : 'sp08_selection_trades',
+          owner === 'publisher' ? 'publisherAccountId' : 'applicantAccountId', account, offset, limit),
+      }, query);
+    } catch {
+      return { status: 'unknown', requestId: query.requestId } as const;
+    }
+  }
   async function tradeDetail(input: unknown, context: unknown) {
     const query = parseRepairTradeQuery(input);
     if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
@@ -532,7 +554,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  return { readLocalDetail, tradeDetail, submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  return { readLocalDetail, tradeDetail, orders, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

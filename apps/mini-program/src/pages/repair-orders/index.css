@@ -1,0 +1,5 @@
+@import '../repair-detail/index.css';
+
+.repair-order-tabs { display: flex; gap: 10rpx; margin-bottom: 20rpx; }
+.repair-order-tab { flex: 1; min-width: 0; padding: 0; font-size: 28rpx; line-height: 88rpx; color: #40554a; background: white; }
+.repair-order-active { background: #286949; color: white; }

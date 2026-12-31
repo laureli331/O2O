@@ -5038,6 +5038,7 @@ V03、V07、V08 · SP16–SP18。服务申请人是佣金承担方，闲置由�
 | 请求 payload | `kind?:ServiceKind`、`state?:Str`、`cursor?:Str` |
 | 成功返回 value | [`items:Applicant[]`](#dto-applicant)、`nextCursor?:Str` |
 | 业务处理 | 从本人申请追溯轮次和需求，区分待重新接受、撤回与未选中。 |
+| 维修验收 | 以可信账号读取本人申请，核对原轮次、申请版本和当前胜者。撤回沿用撤回前的本人条款。未选中、撤回和已失效归入历史，待重新接受单列。已选中申请只在交易栏展示对应交易。游标须绑定账号、查询和筛选条件。 |
 | 异常示例 | `CURSOR_INVALID` |
 | 主要数据表 | [applications](#t-applications)、[rounds](#t-rounds)、[demands](#t-demands) |
 
@@ -5192,6 +5193,7 @@ V07 · SP18–SP20。交易正常结束只能由云端时钟判断。未决的�
 | 请求 payload | `side?:发布方/相对方`、`kind?:Kind`、`state?:Str`、`cursor?:Str` |
 | 成功返回 value | [`items:TradeCard[]`](#dto-tradecard)、`nextCursor?:Str` |
 | 业务处理 | 按当前账号在原交易中的角色筛选，保留取消和已结束记录。 |
+| 维修验收 | 「我承接的」按相对方读取，进行中与已结束、已取消分栏。打开交易按原交易 ID 重新授权，返回保留分栏、已加载记录和位置。拒绝跨账号或跨筛选复用游标，查询不写业务记录。 |
 | 异常示例 | `CURSOR_INVALID` |
 | 主要数据表 | [trades](#t-trades)、[rounds](#t-rounds)、[demands](#t-demands) |
 

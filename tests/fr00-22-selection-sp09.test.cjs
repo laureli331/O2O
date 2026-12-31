@@ -41,6 +41,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/application/repair-publication-client.ts';
     export * from './packages/shared/src/application/repair-selection-client.ts';
     export * from './packages/shared/src/application/use-repair-detail.ts';
+    export * from './packages/shared/src/application/use-repair-orders.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -177,14 +178,17 @@ function fixture(context, demandKind, settings = {}) {
     const existing = session.writes.get(rowKey) ?? session.snapshot.get(rowKey);
     if (action === 'database.getDocument') {
       const filter = params.query && EJSON.parse(params.query);
-      if (name === notices && filter && typeof filter.recipientId === 'string') {
+      const field = name === notices ? 'recipientId' : name === applications ? 'applicantAccountId'
+        : name === 'sp08_selection_trades' ? (filter?.publisherAccountId ? 'publisherAccountId' : 'applicantAccountId') : null;
+      if (field && filter && typeof filter[field] === 'string') {
         assert.equal(typeof transactionId, 'string');
         assert.deepEqual(EJSON.parse(params.order), { _id: -1 });
         const combined = new Map([...session.snapshot, ...session.writes]);
-        const rows = [...combined].filter(([key, row]) => key.startsWith(name + '/') && row.recipientId === filter.recipientId)
+        const rows = [...combined].filter(([key, row]) => key.startsWith(name + '/') && row[field] === filter[field])
           .map(([, row]) => row).sort((a, b) => a._id < b._id ? 1 : a._id > b._id ? -1 : 0)
           .slice(params.offset ?? 0, (params.offset ?? 0) + params.limit);
         const projection = params.projection && EJSON.parse(params.projection);
+        assert.deepEqual(projection, { _id: 1, [field]: 1 });
         return { data: { list: rows.map(row => JSON.stringify(projection
           ? Object.fromEntries(Object.entries(row).filter(([field]) => projection[field] === 1)) : row)) }, requestId };
       }
@@ -4067,6 +4071,172 @@ for (const lost of [false, true]) test('FR00-72 trade.get page opens the selecte
   await publisher().openTrade();
   assert.equal(publisher().trade.id, trade.id);
   assert.equal(calls.filter(op => op === 'selectApplicant').length, 1);
+});
+
+test('FR00-72 application.mine list keeps the tab and scroll on return and opens the current trade only once', async t => {
+  const { f, bundle, runtime, notifications, journey, applicant, trades, seedTrade, publish, post } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const current = await journey('mine-active');
+  const ended = await journey('mine-ended');
+  seedTrade(ended.tradeId, { state: 'ended', version: 2, endedAt: f.read(trades, ended.tradeId).confirmedAt });
+  const published = (await post('demand/publish', { ...publish, requestId: 'mine-apply', operationKey: 'mine-apply' })).value;
+  const first = (await post('application/submit', { protocolVersion: 1, requestId: 'apply', operationKey: 'apply', operation: 'submit',
+    objectId: published.roundId, expectedVersion: published.roundVersion, payload: { revisionId: published.revisionId,
+      timeVersion: 1, priceVersion: 1, profileId: 'profile-1', terms: { note: '上门检查' } } }, applicant)).value;
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 1 }, runtime);
+  let sequence = 0;
+  const operations = [];
+  const query = (module, request) => {
+    operations.push(request.operation);
+    return gateway.cloud({ module, request }, applicant);
+  };
+  const createRequestId = () => 'mine-' + ++sequence;
+  const ports = { query, createRequestId, detail: entry => ({
+    read: action => gateway.readLocalDetail(entry.demandId, action, applicant, 'profile-1', 'policy-1'),
+    client: loaded.exports.createRepairSelectionClient({ createRequestId, storage: { read: () => null },
+      transport: { getTrade: request => query('trade', request) } }),
+  }) };
+  const states = [];
+  const screen = () => {
+    let index = 0;
+    return loaded.exports.useRepairOrders(initial => {
+      const key = index++;
+      if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+      return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+    }, ports);
+  };
+  await screen().load();
+  assert.deepEqual(operations, ['mine', 'list']);
+  while (screen().more) await screen().load(true);
+  assert.deepEqual(screen().rows.map(row => row.id), [first.applicationId]);
+  screen().open(screen().rows[0].entry);
+  assert.equal((await screen().selected.read('detail')).candidates[0].applicationId, first.applicationId);
+  screen().close(false);
+  screen().switchTab('trades');
+  while (screen().more) await screen().load(true);
+  assert.deepEqual(screen().rows.map(row => row.id), [current.tradeId]);
+  screen().trackScroll(180);
+  screen().open(screen().rows[0].entry);
+  const detail = screen().selected;
+  assert.equal(detail.initialTradeId, current.tradeId);
+  assert.equal((await detail.client.getTrade(detail.initialTradeId)).trade.side, '相对方');
+  screen().trackScroll(0);
+  screen().close(false);
+  assert.equal(screen().tab, 'trades');
+  assert.equal(screen().scrollTop, 180);
+  screen().switchTab('history');
+  assert.equal(screen().scrollTop, 0);
+  assert.deepEqual(screen().rows.map(row => row.id), [ended.tradeId]);
+  assert.equal(operations.filter(op => op === 'get').length, 1);
+  assert.ok(operations.every(op => ['get', 'mine', 'list'].includes(op)));
+  await screen().load();
+  const previous = ports.query;
+  ports.query = async (module, request) => module === 'trade' ? { status: 'unknown', requestId: request.requestId } : previous(module, request);
+  await screen().load(true);
+  assert.equal(screen().ready, false);
+  assert.deepEqual(screen().rows, []);
+  assert.match(screen().message, /重新加载/);
+});
+
+test('FR00-72 application.mine and trade.list page by verified owner and role, reject swapped cursors and retain history', async t => {
+  const { f, bundle, runtime, notifications, journey, gateway, applicant, seedTrade, trades, post, cloud } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const first = await journey('order-a');
+  const second = await journey('order-b');
+  const third = await journey('order-c');
+  for (const [tradeId, state] of [[first.tradeId, 'cancelled'], [second.tradeId, 'ended']]) {
+    seedTrade(tradeId, { state, version: 2, endedAt: f.read(trades, tradeId).confirmedAt });
+  }
+  const paging = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 1 }, runtime);
+  const query = (operation, payload = {}) => ({ protocolVersion: 1, requestId: 'orders', operation, objectId: 'me', payload });
+  const list = (payload, caller = applicant) => paging.cloud({ module: 'trade', request: query('list', payload) }, caller);
+  const mine = (payload, caller = applicant) => paging.cloud({ module: 'application', request: query('mine', payload) }, caller);
+  const initial = f.calls.length;
+  const page = await list({ side: '相对方' });
+  assert.equal(page.status, 'succeeded');
+  assert.equal(page.value.items.length, 1);
+  const cursor = page.value.nextCursor;
+  assert.ok(cursor);
+  const secondPage = await list({ side: '相对方', cursor });
+  const last = await list({ side: '相对方', cursor: secondPage.value.nextCursor });
+  assert.equal(last.value.nextCursor, undefined);
+  const items = [page, secondPage, last].flatMap(result => result.value.items);
+  assert.deepEqual(new Set(items.map(item => item.tradeId)), new Set([first.tradeId, second.tradeId, third.tradeId]));
+  assert.deepEqual(new Set(items.map(item => item.state)), new Set(['active', 'cancelled', 'ended']));
+  assert.ok(items.every(item => item.side === '相对方'));
+  assert.doesNotMatch(JSON.stringify(items), /accountId|serviceAddress|phone|proof|contact|合成详址/i);
+  assert.equal((await list({ side: '发布方' }, invocation)).value.items[0].side, '发布方');
+  assert.deepEqual((await list({ side: '发布方' })).value.items, []);
+  assert.deepEqual((await list({}, { ...invocation, openId: 'visitor' })).value.items, []);
+  assert.deepEqual((await mine({}, invocation)).value.items, []);
+  assert.equal((await list({ state: 'ended' })).value.items[0].tradeId, second.tradeId);
+  const applicationsPage = await mine();
+  assert.equal(applicationsPage.value.items[0].state, '已选中');
+  assert.ok(applicationsPage.value.nextCursor);
+  assert.equal((await mine({ cursor: applicationsPage.value.nextCursor })).value.items.length, 1);
+  for (const result of [await mine({ cursor }), await list({ side: '相对方', cursor }, invocation),
+    await list({ side: '发布方', cursor }), await list({ side: '相对方', state: 'active', cursor }), await list({ side: '相对方', cursor: cursor + 'x' })]) {
+    assert.equal(result.error.code, 'CURSOR_INVALID');
+  }
+  for (const payload of [{ accountId: 'applicant' }, { kind: '跑腿' }, { side: 'fake' }, { state: 'wrong' }]) {
+    assert.equal((await list(payload)).status, 'rejected');
+  }
+  const reply = await gateway.http('POST', '/api/v1/application/mine', JSON.stringify(query('mine')), applicant);
+  assert.equal(reply.headers['Cache-Control'], 'no-store');
+  assert.equal(JSON.parse(reply.body).value.items.length, 3);
+  assert.equal((await post('trade/list', { ...query('list'), objectId: owner })).status, 'rejected');
+  assert.equal((await cloud('application', { ...query('mine'), operationKey: 'fake' }, applicant)).status, 'rejected');
+  assert.equal(f.calls.slice(initial).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const trade = f.read(trades, third.tradeId);
+  f.seed(trades, third.tradeId, { ...trade, applicationRevisionId: 'other' });
+  assert.equal((await cloud('trade', query('list'), applicant)).status, 'unknown');
+});
+
+test('FR00-72 application.mine distinguishes active, withdrawn, invalidated and losing applications from selected trades', async t => {
+  const { f, post, publish, applicant, profiles, policies, now, contactVersions } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const other = { ...invocation, openId: 'visitor' };
+  f.seed(tables.controls, 'other', { accountId: 'other', revision: 0 });
+  f.qualify('other');
+  f.seed(contactVersions, 'other', { accountId: 'other', contactVersion: 8, active: true, phoneVerification: 'verified' });
+  f.seed(profiles, 'other-profile', { accountId: 'other', kind: 'repair', active: true });
+  f.seed(policies, 'other:policy-1', { ...f.read(policies, 'applicant:policy-1'), accountId: 'other' });
+  const make = async name => {
+    const published = (await post('demand/publish', { ...publish, requestId: name, operationKey: name,
+      payload: { form: publish.payload.form } })).value;
+    const apply = { protocolVersion: 1, requestId: 'apply-' + name, operationKey: 'apply-' + name,
+      operation: 'submit', objectId: published.roundId, expectedVersion: published.roundVersion,
+      payload: { revisionId: published.revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+        policyId: 'policy-1', acknowledged: true, terms: { note: '本人的说明', estimateYuan: '12.30' } } };
+    const own = (await post('application/submit', apply, applicant)).value;
+    return { published, apply, own };
+  };
+  const active = await make('active');
+  const withdrawn = await make('withdrawn');
+  const lost = await make('lost');
+  const read = async (caller = applicant, payload = {}) => (await post('application/mine',
+    { protocolVersion: 1, requestId: 'mine', objectId: 'me', operation: 'mine', payload }, caller)).value.items;
+  assert.equal((await post('application/withdraw', { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw',
+    objectId: withdrawn.own.applicationId, expectedVersion: 1, operation: 'withdraw', payload: { roundId: withdrawn.published.roundId } }, applicant)).status, 'succeeded');
+  const competitor = (await post('application/submit', { ...lost.apply, requestId: 'competitor', operationKey: 'competitor',
+    payload: { ...lost.apply.payload, profileId: 'other-profile', terms: { note: '对方说明' } } }, other)).value;
+  assert.ok(competitor);
+  assert.equal((await post('trade/selectApplicant', { protocolVersion: 1, requestId: 'selected', operationKey: 'selected',
+    objectId: lost.published.roundId, expectedVersion: lost.published.roundVersion, operation: 'selectApplicant',
+    payload: { applicationId: competitor.applicationId, applicationVersion: competitor.version,
+      applicationRevisionId: competitor.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } })).status, 'succeeded');
+  const results = await read();
+  const states = Object.fromEntries(results.map(item => [item.applicationId, item.state]));
+  assert.equal(states[active.own.applicationId], '申请中');
+  assert.equal(states[withdrawn.own.applicationId], '已撤回');
+  assert.equal(states[lost.own.applicationId], '未选中');
+  assert.equal(f.read(applications, lost.own.applicationId).status, 'active');
+  assert.ok(results.every(item => item.note === '本人的说明' && item.estimateFen === 1230));
+  assert.equal((await read(other))[0].state, '已选中');
+  assert.equal((await read(applicant, { state: '未选中' })).length, 1);
+  assert.deepEqual((await post('trade/list', { protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload: {} }, applicant)).value.items, []);
+  f.setClock(now() + 7 * 86400000);
+  assert.equal((await read(applicant, { state: '已失效' }))[0].applicationId, active.own.applicationId);
 });
 
 test('FR00-72 trade.get serves the two parties only, rechecks the selected trade and never writes or discloses contact fields', async t => {
