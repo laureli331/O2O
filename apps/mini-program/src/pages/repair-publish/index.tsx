@@ -6,6 +6,7 @@ import {
   type RepairPublicationClient, type RepairPublicationCatalog,
 } from '@xianglin/shared';
 import './index.css';
+import { useWechatRepair } from '../../use-wechat-repair';
 
 declare const REPAIR_CATALOG: string;
 
@@ -52,6 +53,8 @@ export function RepairPublishScreen({ catalog, client }: {
         <Text className="repair-label">{completed ? '需求已发布' : '发布结果待确认'}</Text>
         {pending && <Button className="repair-primary" loading={busy} disabled={busy}
           onClick={() => void flow.lookup()}>查询发布结果</Button>}
+        {completed && flow.demandId && <Button className="repair-secondary"
+          onClick={() => void Taro.navigateTo({ url: '/pages/repair-detail/index?demandId=' + encodeURIComponent(flow.demandId ?? '') })}>查看需求</Button>}
         {completed && <Button className="repair-primary" onClick={back}>完成</Button>}
       </View> : review ? <>
         <View className="repair-card">
@@ -141,5 +144,6 @@ function DateTimePicker({ label, date, time, onDate, onTime }: {
 const catalog = readRepairPublicationCatalog(REPAIR_CATALOG);
 
 export default function RepairPublishPage() {
-  return <RepairPublishScreen catalog={catalog} />;
+  const { runtime, verifying } = useWechatRepair();
+  return <View hidden={verifying}><RepairPublishScreen key={runtime?.scope} catalog={catalog} client={runtime?.publication} /></View>;
 }

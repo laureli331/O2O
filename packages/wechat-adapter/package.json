@@ -13,6 +13,10 @@
     "./identity-withdrawal": {
       "types": "./src/identity-withdrawal-envelope.ts",
       "import": "./src/identity-withdrawal-envelope.ts"
+    },
+    "./repair": {
+      "types": "./src/repair.ts",
+      "import": "./src/repair.ts"
     }
   },
   "scripts": {

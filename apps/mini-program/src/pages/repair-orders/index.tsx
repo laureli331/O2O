@@ -3,6 +3,7 @@ import Taro, { usePageScroll } from '@tarojs/taro';
 import { useEffect, useState } from 'react';
 import { useRepairOrders, type RepairOrdersPorts } from '@xianglin/shared';
 import { RepairDetailScreen } from '../repair-detail/screen';
+import { useWechatRepair } from '../../use-wechat-repair';
 import './index.css';
 
 const tabs = [
@@ -53,5 +54,6 @@ export function RepairOrdersScreen({ ports }: { readonly ports?: RepairOrdersPor
 }
 
 export default function RepairOrdersPage() {
-  return <RepairOrdersScreen />;
+  const { runtime, verifying } = useWechatRepair();
+  return <View hidden={verifying}><RepairOrdersScreen key={runtime?.scope} ports={runtime?.orders} /></View>;
 }

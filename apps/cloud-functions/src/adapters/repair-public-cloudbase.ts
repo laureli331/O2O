@@ -36,6 +36,7 @@ type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<Selecti
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
     readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
+    readonly readApplicantContext?: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
     readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
@@ -540,6 +541,38 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return { status: 'unknown', requestId: query.requestId } as const;
     }
   }
+  async function readWechatSession(context: unknown) {
+    const actor = accountResolver(context);
+    if (!actor || trial) return null;
+    return runAtomic(async tx => {
+      const accountId = await actor.resolveAccount(tx);
+      return accountId ? { accountId } : null;
+    });
+  }
+  async function readWechatDetail(objectId: string, action: 'detail' | 'candidates', context: unknown) {
+    const actor = accountResolver(context);
+    const catalogLabels = trusted.catalogLabels;
+    if (!actor || trial || !catalogLabels || !trusted.readApplicantContext) return null;
+    const readApplicantContext = trusted.readApplicantContext;
+    return runAtomic(async tx => {
+      const account = await actor.resolveAccount(tx);
+      if (!account) return null;
+      const round = action === 'candidates' ? await common.readRound(tx, objectId) : null;
+      const demandId = action === 'detail' ? objectId : data(round, 'demandId');
+      if (typeof demandId !== 'string' || (action === 'candidates' && data(round, '_id') !== objectId)) return null;
+      const scope = await readApplicantContext(tx, account);
+      if (data(scope, 'accountId') !== account) return null;
+      const profileId = data(scope, 'profileId');
+      const policyId = data(scope, 'policyId');
+      if ((profileId !== undefined && typeof profileId !== 'string') || (policyId !== undefined && typeof policyId !== 'string')) return null;
+      const result = await readRepairDetail(tx, {
+        ...common, resolveAccount: actor.resolveAccount, catalogLabels,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+      }, demandId, action, profileId, policyId);
+      return result && (action === 'detail' || result.roundId === objectId) ? result : null;
+    });
+  }
   async function readLocalDetail(demandId: string, action: 'detail' | 'candidates', context: unknown,
     profileId?: string, policyId?: string) {
     const actor = accountResolver(context);
@@ -554,7 +587,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  return { readLocalDetail, tradeDetail, orders, submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  return { readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

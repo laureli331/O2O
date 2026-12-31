@@ -42,6 +42,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/application/repair-selection-client.ts';
     export * from './packages/shared/src/application/use-repair-detail.ts';
     export * from './packages/shared/src/application/use-repair-orders.ts';
+    export * from './packages/wechat-adapter/src/repair.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -4071,6 +4072,190 @@ for (const lost of [false, true]) test('FR00-72 trade.get page opens the selecte
   await publisher().openTrade();
   assert.equal(publisher().trade.id, trade.id);
   assert.equal(calls.filter(op => op === 'selectApplicant').length, 1);
+});
+
+function wechatFixture(t) {
+  const setup = lifecycleFixture(t);
+  const { f, bundle, notifications, runtime } = setup;
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  let caller = invocation;
+  let wx = {};
+  let sequence = 0;
+  const storage = new Map();
+  const sent = [];
+  const config = { ...runtime, getWXContext: () => wx, readVerifiedInvocation: context => context.verified,
+    publicRepair: { ...runtime.publicRepair, readApplicantContext: async (_tx, accountId) => ({
+      accountId, ...(accountId === 'applicant' ? { profileId: 'profile-1', policyId: 'policy-1' } : {}),
+    }) } };
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, config);
+  const platform = {
+    getAccountInfoSync: () => ({ miniProgram: { appId } }),
+    async getRandomValues({ length }) { return { randomValues: new Uint8Array(length).fill(++sequence).buffer }; },
+    getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
+    getStorageSync: key => structuredClone(storage.get(key)),
+    setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
+    removeStorageSync: key => storage.delete(key),
+    cloud: {
+      init: ({ env }) => assert.equal(env, environmentId),
+      async callFunction({ name, data, config }) {
+        assert.equal(name, 'local-repair');
+        assert.equal(config.env, environmentId);
+        sent.push(data);
+        wx = { APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' };
+        return { result: await gateway.wechat(data, { verified: caller }) };
+      },
+    },
+  };
+  const open = () => loaded.exports.openWechatRepairRuntime(platform, { appId, environmentId, functionName: 'local-repair' });
+  const switchTo = openId => { caller = { ...invocation, openId }; };
+  return { ...setup, open, switchTo, platform, sent, storage, gateway, setContext: value => { wx = value; } };
+}
+
+test('FR00-72 WeChat runtime preserves scoped original keys and recovers publication, application and selection without replay', async t => {
+  const { f, open, switchTo, sent, storage, publish, seedTrade } = wechatFixture(t);
+  const lose = () => f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  const publisher = await open();
+  lose();
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'unknown');
+  const original = publisher.publication.readPending().request;
+  assert.equal(storage.size, 1);
+  switchTo('provider');
+  const applicant = await open();
+  assert.equal(applicant.publication.readPending().status, 'none');
+  assert.equal((await publisher.publication.getResult()).status, 'unknown');
+  assert.equal(storage.size, 1);
+  switchTo('publisher');
+  const restored = await open();
+  assert.deepEqual(restored.publication.readPending().request, original);
+  assert.equal((await restored.publication.submit(publish.payload.form)).status, 'unknown');
+  const published = await restored.publication.getResult();
+  assert.equal(published.status, 'succeeded');
+  assert.equal(storage.size, 0);
+  const { demandId, revisionId, roundId, roundVersion } = published.value;
+  switchTo('provider');
+  const detail = applicant.detail(demandId);
+  const visible = await detail.read('detail');
+  assert.equal(visible.owner, false);
+  assert.equal(visible.profileId, 'profile-1');
+  assert.equal(visible.policyId, 'policy-1');
+  assert.equal(await detail.read('candidates'), null);
+  const fields = { revisionId, timeVersion: 1, priceVersion: 1, profileId: visible.profileId,
+    terms: { note: '上门检查', estimateYuan: '12.30' }, policyId: visible.policyId, acknowledged: true };
+  lose();
+  assert.equal((await applicant.selection.submitApplication(roundId, roundVersion, fields)).status, 'unknown');
+  const pending = applicant.selection.readPending().request;
+  switchTo('publisher');
+  assert.equal((await open()).selection.readPending().status, 'none');
+  assert.equal((await applicant.selection.getResult()).status, 'unknown');
+  switchTo('provider');
+  const provider = await open();
+  assert.deepEqual(provider.selection.readPending().request, pending);
+  const applied = await provider.selection.getResult();
+  assert.equal(applied.status, 'succeeded');
+  assert.equal((await provider.detail(demandId).read('detail')).candidates[0].note, '上门检查');
+  switchTo('publisher');
+  const ownerDetail = restored.detail(demandId);
+  assert.equal((await ownerDetail.read('detail')).owner, true);
+  const roster = await ownerDetail.read('candidates');
+  const row = roster.candidates[0];
+  assert.equal(row.applicationId, applied.value.applicationId);
+  lose();
+  assert.equal((await restored.selection.selectApplicant(roundId, roundVersion, {
+    applicationId: row.applicationId, applicationRevisionId: row.applicationRevisionId, applicationVersion: row.applicationVersion,
+    demandVersion: roster.demandVersion, timeVersion: roster.timeVersion, priceVersion: roster.priceVersion, policyId: row.policyId,
+  })).status, 'unknown');
+  const selected = await (await open()).selection.getResult();
+  assert.equal(selected.status, 'succeeded');
+  assert.equal(storage.size, 0);
+  const tradeId = selected.value.tradeId;
+  seedTrade(tradeId, {});
+  assert.equal((await restored.selection.getTrade(tradeId)).trade.side, '发布方');
+  switchTo('provider');
+  const orders = await provider.orders.query('trade', { protocolVersion: 1, requestId: 'orders', objectId: 'me',
+    operation: 'list', payload: { kind: '维修', side: '相对方' } });
+  assert.equal(orders.value.items[0].tradeId, tradeId);
+  const order = provider.orders.detail(orders.value.items[0]);
+  assert.equal((await order.client.getTrade(order.initialTradeId)).trade.side, '相对方');
+  switchTo('visitor');
+  assert.equal(await provider.selection.getTrade(tradeId), null);
+  assert.equal(await (await open()).selection.getTrade(tradeId), null);
+  assert.deepEqual(sent.filter(event => event.request.operationKey).map(event => event.request.operation), ['publish', 'submit', 'selectApplicant']);
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.ok(sent.every(event => !Object.hasOwn(event, 'openId') && !Object.hasOwn(event, 'source')));
+});
+
+test('FR00-72 WeChat runtime retains a pending command while offline, on failed recovery and across a binding change', async t => {
+  const { f, open, platform, sent, storage, publish } = wechatFixture(t);
+  const session = await open();
+  const send = platform.cloud.callFunction;
+  platform.cloud.callFunction = async options => {
+    const response = await send(options);
+    if (options.data.request.operation === 'publish') throw Error('reply lost');
+    return response;
+  };
+  assert.equal((await session.publication.submit(publish.payload.form)).status, 'unknown');
+  const original = session.publication.readPending().request;
+  const saved = [...storage.values()][0];
+  assert.deepEqual(saved.request, original);
+  platform.cloud.callFunction = async () => { throw Error('offline'); };
+  assert.equal((await session.publication.getResult()).status, 'unknown');
+  assert.deepEqual(session.publication.readPending().request, original);
+  await assert.rejects(open(), /offline/);
+  platform.cloud.callFunction = send;
+  const binding = f.read(tables.bindings, bindingId('publisher'));
+  f.seed(tables.bindings, binding._id, { ...binding, accountId: 'other' });
+  assert.equal((await open()).publication.readPending().status, 'none');
+  assert.equal((await session.publication.getResult()).status, 'unknown');
+  assert.equal(storage.size, 1);
+  f.seed(tables.bindings, binding._id, binding);
+  const restored = await open();
+  const clear = platform.removeStorageSync;
+  platform.removeStorageSync = () => { throw Error('storage unavailable'); };
+  assert.equal((await restored.publication.getResult()).status, 'storage-unavailable');
+  assert.deepEqual(restored.publication.readPending().request, original);
+  platform.removeStorageSync = clear;
+  const recovered = await restored.publication.getResult();
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(recovered.requestId, original.requestId);
+  assert.equal(storage.size, 0);
+  assert.equal(sent.filter(event => event.request.operation === 'publish').length, 1);
+  assert.ok(sent.filter(event => event.request.operation === 'getResult').every(event =>
+    event.request.payload.originalOperationKey === original.operationKey && event.request.requestId !== original.requestId));
+});
+
+test('FR00-72 WeChat runtime rejects stale source, wrong app, cross-account writes and damaged storage before dispatch', async t => {
+  const { f, open, switchTo, platform, publish, storage, sent, gateway, setContext } = wechatFixture(t);
+  const publisher = await open();
+  const session = sent[0];
+  const wx = { APPID: appId, OPENID: 'publisher', ENV: environmentId, SOURCE: 'wx_client' };
+  const denied = { transportError: 'ACCESS_DENIED' };
+  for (const patch of [{ APPID: 'wrong' }, { OPENID: 'visitor' }, { ENV: 'wrong' }, { SOURCE: 'other' }, { SOURCE: undefined }]) {
+    setContext({ ...wx, ...patch });
+    assert.deepEqual(await gateway.wechat(session, { verified: invocation }), denied);
+  }
+  setContext(wx);
+  assert.deepEqual(await gateway.wechat(session, { verified: { ...invocation, source: 'internal-job' } }), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, openId: 'publisher' }, { verified: invocation }), denied);
+  assert.deepEqual(await gateway.wechat(session, {}), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, module: 'job' }, { verified: invocation }), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, request: { ...session.request, payload: { accountId: owner } } }, { verified: invocation }), denied);
+  const initial = f.businessState();
+  switchTo('provider');
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'rejected');
+  assert.deepEqual(f.businessState(), initial);
+  switchTo('publisher');
+  platform.setStorageSync = () => { throw Error('storage quota'); };
+  const count = sent.length;
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'storage-unavailable');
+  assert.equal(sent.length, count);
+  platform.setStorageSync = (key, value) => storage.set(key, { ...value, scope: 'wrong' });
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'storage-unavailable');
+  assert.equal(publisher.publication.readPending().status, 'storage-unavailable');
+  assert.equal(sent.length, count);
+  assert.equal(storage.size, 1);
+  platform.getAccountInfoSync = () => ({ miniProgram: { appId: 'other' } });
+  await assert.rejects(open(), /INVALID_CONFIGURATION/);
+  assert.equal(sent.length, count);
 });
 
 test('FR00-72 application.mine list keeps the tab and scroll on return and opens the current trade only once', async t => {

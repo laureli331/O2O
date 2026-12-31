@@ -5,6 +5,7 @@ import { CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN,
 import { createCloudBaseLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteQuery, createCloudBaseRepairWithdrawalResultQuery } from '../../apps/cloud-functions/src/adapters/request-writes-cloudbase';
 import { createCloudBaseWithdrawalNoticePorts, type WithdrawalNoticeCollections } from '../../apps/cloud-functions/src/adapters/repair-withdrawal-notice-cloudbase';
 import { readVerifiedInvocationIdentity } from '../../apps/cloud-functions/src/entrypoints/verified-invocation-identity';
+import { createWechatRepairEntrypoint } from '../../apps/cloud-functions/src/entrypoints/repair-wechat-local';
 import { resolveAccountIdentity } from '../../packages/shared/src/application/resolve-account-identity';
 import { consumeRepairWithdrawalNotice, queryRepairWithdrawalNotice, readOwnRepairWithdrawalNotice, isWithdrawalEventId, isWithdrawalNoticeId } from '../../packages/shared/src/application/repair-withdrawal-notice';
 import { sha256Utf8Hex } from '../../apps/cloud-functions/src/adapters/sha256-utf8';
@@ -83,6 +84,7 @@ export function bindApiGatewayCandidate(database: Database, options: Parameters<
 
 /** Explicit local composition. The platform host and production registration remain unconfigured. */
 export function bindRepairApiGatewayCandidate(database: Database, notifications: Parameters<typeof bindNotificationRouterCandidate>[1], config: {
+  readonly getWXContext?: () => unknown;
   readonly publicRepair?: RepairPublicTrustedPorts;
   readonly trialLedger?: TrialLedger;
   readonly collections: Parameters<typeof bindWriteCandidate>[1];
@@ -101,7 +103,9 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     || config.repair.withdrawalOutbox !== mapping.outbox
     || selectionCollections.revisions !== mapping.revisions || selectionCollections.rounds !== mapping.rounds
     || selectionCollections.applicationRevisions !== mapping.applicationRevisions) throw new Error('REPAIR_GATEWAY_INVALID_CONFIGURATION');
-  const readVerifiedInvocation = config.readVerifiedInvocation;
+  const verifiedContexts = new WeakSet<object>();
+  const readVerifiedInvocation = (context: unknown) => typeof context === 'object' && context !== null && verifiedContexts.has(context)
+    ? context : config.readVerifiedInvocation(context);
   const accounts = createCloudBaseSp09AccountAccess<SelectionTransaction>(sp09IdentityCollections);
   const findBindings = (tx: SelectionTransaction, identity: { appId: string; openId: string }) => accounts.readBinding(tx, identity, true);
   const write = bindWriteCandidate(database, config.collections, config.time, config.sha256,
@@ -176,7 +180,11 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
     findBindingsForRead: query.findBindingsForRead }), fallback, repair);
-  return { ...gateway, readLocalDetail: publicRepair?.readLocalDetail,
+  const wechat = publicRepair && config.getWXContext && createWechatRepairEntrypoint({
+    cloud: gateway.cloud, readWechatSession: publicRepair.readWechatSession, readWechatDetail: publicRepair.readWechatDetail,
+  }, { expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation: config.readVerifiedInvocation,
+    getWXContext: config.getWXContext, bindContext: context => verifiedContexts.add(context) });
+  return { ...gateway, wechat, readLocalDetail: publicRepair?.readLocalDetail,
     expireTrade: publicRepair?.expireTrade, scanRepairSupplement: publicRepair?.scanRepairSupplement, scanDue: publicRepair?.scanDue, readRepairProof: publicRepair?.readRepairProof,
     uploadRepairProof: publicRepair?.uploadRepairProof, checkRepairProof: publicRepair?.checkRepairProof };
 }

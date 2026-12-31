@@ -19,3 +19,4 @@ export type { RepairDetail, RepairCandidate } from './repair-detail';
 export type { RepairTradeDetail } from './repair-trade-detail';
 export * from './use-repair-detail';
 export * from './use-repair-orders';
+export * from './repair-runtime';

@@ -31,6 +31,7 @@ export function useRepairPublication(useState: UseState, catalog: RepairPublicat
   const [review, setReview] = useState<Review | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [demandId, setDemandId] = useState<string | undefined>(undefined);
   const [message, setMessage] = useState('');
   const [validation, setValidation] = useState<readonly string[]>([]);
   const [receiptState, setReceiptState] = useState(() => client?.readPending().status ?? 'none');
@@ -70,7 +71,10 @@ export function useRepairPublication(useState: UseState, catalog: RepairPublicat
     try {
       const result = await action();
       setReceiptState(client.readPending().status);
-      if (result.status === 'succeeded') setCompleted(true);
+      if (result.status === 'succeeded') {
+        setDemandId(result.value.demandId);
+        setCompleted(true);
+      }
       else if (result.status === 'rejected' || result.status === 'invalid-form') setMessage('暂未发布，请返回核对内容和发布资格。');
       else if (result.status === 'busy') return;
       else if (result.status === 'storage-unavailable') setMessage('暂时无法读取发布凭证。');
@@ -91,7 +95,7 @@ export function useRepairPublication(useState: UseState, catalog: RepairPublicat
   }
 
   return {
-    draft, review, busy, completed, pending, canSubmit: !!client && !unavailable && !busy && !completed && !pending,
+    draft, review, busy, completed, demandId, pending, canSubmit: !!client && !unavailable && !busy && !completed && !pending,
     needsExitConfirmation, validation, message: message || (unavailable ? '暂时无法读取发布凭证。' : ''),
     update, openReview, returnToForm, submit, lookup,
   };
