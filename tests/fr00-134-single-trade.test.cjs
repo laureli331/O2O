@@ -153,6 +153,21 @@ test('FR00-134 exhausted resources and a purchase quote do not grant trial autho
   assert.match(billing, /FR00-117 第 03 项缺证停发/);
 });
 
+test('FR00-134 command admission proposal is traceable from the handoff and support decision', () => {
+  const name = 'fr00-134-command-admission-proposal.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-support-followup.md']) {
+    assert.ok(readDoc(source).includes(`(${name})`), source);
+  }
+  const proposal = readDoc(name);
+  assert.match(proposal, /FR00-117 第 03 项缺证停发/);
+  assert.match(proposal, /A3-03 保持 HOLD/);
+  assert.match(proposal, /FR01 暂不放行/);
+  assert.match(proposal, /第一阶段记录阻止新增执行许可的生效序号。第二阶段.*确认在途已核清/);
+  assert.match(proposal, /同一批次任一时刻至多一份终态未证的执行许可/);
+  assert.match(proposal, /可证尚未发送且看到停流时，零首次发送/);
+  assert.match(proposal, /免费方案先交付全部可复验证据.*才提交单独采购和试跑单/);
+});
+
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {
   const base = projection();
   const limit = model(true);

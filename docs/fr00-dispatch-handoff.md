@@ -8,7 +8,9 @@
 
 **隔离环境费用。** [资源包用尽复核](fr00-134-resource-package-exhaustion.md) 确认可用资源点为 0、按量关闭。目标环境 1 万点资源包报价 ¥10.00，用户可按是否需立即恢复环境决定是否加购。
 
-**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 已否定独立权威预读后只锁业务库的路径。[同序受理书面方案](fr00-134-ordered-acceptance-proposal.md) 的 [隔离环境只读取证](fr00-134-ordered-acceptance-readonly.md) 止于实际接收端绑定缺证。[工单 202612290245 人工回复](fr00-134-support-followup.md) 确认平台缺少同序受理及跨回滚、跨恢复凭据能力。方案 A 按当前 CloudBase 原生能力判定不通过，待决定是否仅提审方案 B 的受理口径，或维持 HOLD。
+**当前事项。** [FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 已否定跨域预读后只锁业务库的路径。[工单 202612290245 人工回复](fr00-134-support-followup.md) 确认当前 CloudBase 原生能力不能满足方案 A 的原受理门槛。已编制 [方案 B 命令受理提审稿](fr00-134-command-admission-proposal.md)，待决定是否接受先发执行许可的旧请求可能在停流后才到 PG，以及是否允许进入免费合成验收。
+
+原门槛及取证停点见 [同序受理书面方案](fr00-134-ordered-acceptance-proposal.md) 和 [隔离环境只读取证](fr00-134-ordered-acceptance-readonly.md)。
 
 - **单笔维修新建入口**。[FR00-134](fr00-134-repair-entry-approval.md) 第 01 项已归档用户转述的客服回复。平台不会在数据库接手前复查停流、权限和预扣。用户已同意仅做本地可行性评估，已完成 [FR00-130](fr00-130-repair-single-trade-receiver-review.md) 方案 B 的静态比较，范围为协议兼容、受理顺序、独立恢复、双机身份与权限、费用及回退。[FR00-129](fr00-129-repair-single-trade-send-acceptance.md) 留档表明现有 SDK 的条件写与事务归属存在缺口。单次 PG RPC 或原生 SQL 仍须证明受理与停流、撤权同序、独立恢复域、双机身份、费用上界及回退。下一步另审，SDK 替换、架构变更和云端操作均须另批。第 02–08 项未启动，试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0。FR00-117 第 03 项缺证停发。
 
