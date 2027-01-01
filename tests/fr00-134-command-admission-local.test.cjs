@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { fork } = require('node:child_process');
+const { once } = require('node:events');
 const { test } = require('node:test');
 const { slots } = require('../tools/fr00-116-repair-limits.cjs');
 const { controlledAnchor } = require('./helpers/fr00-114-anchor.cjs');
@@ -390,6 +392,75 @@ for (const rollback of [true, false]) {
   });
 }
 
+for (const stage of ['issued', 'queued']) {
+  test(`FR00-134 B-1 a second process freezes the old executor at ${stage} across business recovery`, async t => {
+    const child = fork(require.resolve('./helpers/fr00-134-recovery-worker.cjs'), [stage],
+      { execArgv: [], timeout: 10_000, serialization: 'advanced' });
+    t.after(() => { if (child.exitCode === null) child.kill(); });
+    const exit = once(child, 'exit');
+    const [before] = await once(child, 'message');
+    const options = { independentDirectory: before.directory };
+    const recovering = fixture(command, undefined, options);
+    const latest = recovering.independent.read(window);
+    assert.deepEqual(recovering.select('permit'), [before.permit]);
+    assert.equal(recovering.select('admission')[0].sdk, slots.A);
+    recovering.restoreBusiness(before.snapshot);
+    const frozen = recovering.independent.read(window);
+    assert.deepEqual(frozen.receipts.slice(0, -1), latest.receipts);
+    assert.equal(frozen.receipts.at(-1).type, 'recovery-freeze');
+    assert.equal(frozen.receipts.at(-1).sequence, latest.receipts.length + 1);
+
+    const response = once(child, 'message');
+    child.send('resume');
+    const [after] = await response;
+    assert.deepEqual(await exit, [0, null]);
+    assert.equal(after.rejection, 'business recovery frozen');
+    assert.deepEqual(after.counts, before.counts);
+    assert.deepEqual(after.counts, { firstSends: stage === 'queued' ? 1 : 0, pgTakes: 0 });
+    const restarted = fixture(command, undefined, options);
+    assert.throws(() => restarted.admit(secondApplicant, command), /business recovery frozen/);
+    assert.throws(() => restarted.issue(applicant, restarted.select('admission')[0]), /business recovery frozen/);
+    assert.deepEqual(restarted.independent.read(window), frozen);
+  });
+}
+
+test('FR00-134 B-1 recovery after send intent blocks handoff even when the executor missed the notification', () => {
+  const f = fixture();
+  const accepted = f.admit(applicant, command);
+  const snapshot = f.snapshotBusiness();
+  const permit = f.issue(applicant, accepted);
+  const recovering = fixture(command, undefined, { independentDirectory: f.independent.directory });
+  assert.throws(() => f.send(permit, { observeBeforeHandoff() {
+    recovering.restoreBusiness(snapshot);
+    return [];
+  } }), /business recovery frozen/);
+  assert.deepEqual(f.independent.read(window).receipts.map(event => event.type),
+    ['admission', 'permit', 'send-intent', 'recovery-freeze']);
+  assert.deepEqual(f.counts, { firstSends: 0, pgTakes: 0 });
+  assert.throws(() => f.deliver(permit), /business recovery frozen/);
+  assert.throws(() => f.issue(applicant, accepted), /business recovery frozen/);
+  assert.deepEqual(f.select('settled'), []);
+});
+
+test('FR00-134 B-1 a reader redirected to a different journal cannot reopen the batch', () => {
+  const f = fixture();
+  const accepted = f.admit(applicant, command);
+  const snapshot = f.snapshotBusiness();
+  const stale = controlledAnchor();
+  const old = f.independent.read(window);
+  stale.advance(null, old.hash);
+  stale.publish(old.head, old.evidence);
+  stale.acceptSend(() => accepted);
+  f.issue(applicant, accepted);
+  f.restoreBusiness(snapshot);
+  f.bind({ reader: stale, fresh: true, isolatedExecutor: true });
+  assert.throws(() => f.issue(applicant, accepted), /authority unavailable or stale/);
+  assert.deepEqual(stale.read(window).receipts, [accepted]);
+  assert.equal(f.select('permit').length, 1);
+  assert.equal(f.select('recovery-freeze').length, 1);
+  assert.deepEqual(f.counts, { firstSends: 0, pgTakes: 0 });
+});
+
 test('FR00-134 B-1 business restore before permit issuance rejects the old executor and a queued attempt', () => {
   const f = fixture();
   const accepted = f.admit(applicant, command);
@@ -409,7 +480,7 @@ test('FR00-134 B-1 business restore before permit issuance rejects the old execu
   assert.deepEqual(f.select('permit'), [permit]);
   assert.deepEqual(f.select('settled'), []);
   assert.equal(f.select('admission')[0].sdk, slots.A);
-  assert.deepEqual(f.independent.read(window), latest);
+  assert.deepEqual(f.independent.read(window).receipts.slice(0, -1), latest.receipts);
 });
 
 test('FR00-134 B-1 restoring a business snapshot without the committed receipt keeps both hosts frozen', () => {
@@ -434,7 +505,7 @@ test('FR00-134 B-1 restoring a business snapshot without the committed receipt k
   assert.throws(() => f.admit(scheduler, commission), /business recovery frozen/);
   assert.throws(() => f.admit(secondApplicant, command), /business recovery frozen/);
   assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
-  assert.deepEqual(f.independent.read(window), latest);
+  assert.deepEqual(f.independent.read(window).receipts.slice(0, -1), latest.receipts);
 });
 
 test('FR00-134 B-1 recovery rejects a business result without independent settlement', () => {
@@ -475,7 +546,7 @@ test('FR00-134 B-1 restored receipt requires exact binding and current authority
   f.bind({ fresh: true, isolatedExecutor: true });
   assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
   assert.throws(() => f.admit(scheduler, commission), /business recovery frozen/);
-  assert.deepEqual(f.independent.read(window), latest);
+  assert.deepEqual(f.independent.read(window).receipts.slice(0, -1), latest.receipts);
   assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
   assert.equal(f.commits.commission, null);
 });

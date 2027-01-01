@@ -31,13 +31,19 @@ function sameBinding(left, right) {
 // The FR00-128 fixture supplies real same-host file coordination. This additional
 // model uses its ordered journal, a controllable transport and a fake PG transaction.
 // Identity, fencing and terminal proofs here are inputs for counterexamples.
-function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
+function fixture(decision = command, tradeId, { bindScanResult = false, independentDirectory } = {}) {
   const finalScan = { ...commission, feeObject: decision.feeObject };
   const probes = scans.map(scan => ({ ...scan, feeObject: decision.feeObject }));
   const manifest = new Map([decision, ...probes, finalScan].map(request => [request.key, request]));
-  const independent = controlledAnchor();
-  assert.equal(independent.advance(null, 'synthetic-admission'), true);
-  independent.publish(head, evidence);
+  const independent = controlledAnchor(independentDirectory);
+  if (independentDirectory) {
+    const record = independent.read(window);
+    assert.deepEqual(record.head.window, window);
+    assert.equal(record.evidence.tradeId, entry.tradeId);
+  } else {
+    assert.equal(independent.advance(null, 'synthetic-admission'), true);
+    independent.publish(head, evidence);
+  }
   let scanReceiver = bindScanResult ? controlledAnchor() : null;
   scanReceiver?.advance(null, 'synthetic-scan-receiver');
   let authority = independent;
@@ -48,15 +54,27 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   let scanHost = {};
   let business = new Map();
   let commits = { fee: null, commission: null, receipts: [], notices: [] };
-  let recoveryFrozen = false;
   const counts = { firstSends: 0, pgTakes: 0 };
   const verifyCapacity = capacityGuard(entry.tradeId);
 
+  function hasCurrentAuthority() {
+    return current && isolated && authority?.directory === independent.directory;
+  }
+
+  function requireCurrent() {
+    if (!hasCurrentAuthority()) throw new Error('authority unavailable or stale');
+  }
+
+  const frozen = events => events.some(event => event.type === 'recovery-freeze');
+  function requireWritable(events) {
+    if (frozen(events)) throw new Error('business recovery frozen');
+  }
+
   function append(decide) {
-    if (recoveryFrozen) throw new Error('business recovery frozen');
-    if (!authority || !current || !isolated) throw new Error('authority unavailable or stale');
+    requireCurrent();
     return authority.acceptSend(record => {
       const events = record.receipts ?? [];
+      requireWritable(events);
       return { ...decide(record, events), sequence: events.length + 1 };
     });
   }
@@ -73,7 +91,7 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   }
 
   function lookupScan(identity, original) {
-    if (!scanReceiver || !authority || !current || !isolated || identity.role !== 'R' ||
+    if (!scanReceiver || !hasCurrentAuthority() || identity.role !== 'R' ||
         identity.approved !== true) throw new Error('scan result unavailable');
     const events = authority.read(window).receipts ?? [];
     const grant = events.find(event => event.type === 'scan-start' && isDeepStrictEqual(event, original));
@@ -182,9 +200,10 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
         ...(scanReceiver && { ...executor, host: admission.host, environmentId: window.environmentId, batchId: window.batchId }) };
     });
     const verify = (at = now) => {
-      if (!authority || !current || !isolated) throw new Error('authority unavailable or stale');
+      requireCurrent();
       const record = authority.read(window);
       const events = record.receipts ?? [];
+      requireWritable(events);
       requireOpen(events, identity.subject);
       requireOpen(events, decision.subject);
       requireCapacity(record, events, at);
@@ -257,12 +276,15 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
     // A send intent is local evidence and the transfer is a separate action.
     // This hook models the executor observing stop between the two actions.
     requireOpen(observeBeforeHandoff(), permit.request.subject);
+    requireCurrent();
+    requireWritable(authority.read(window).receipts ?? []);
     counts.firstSends++;
     queue.set(permit.sequence, permit);
   }
 
   function deliver(permit, { rollback = false, loseResponse = false, now = 1 } = {}) {
-    if (recoveryFrozen) throw new Error('business recovery frozen');
+    requireCurrent();
+    requireWritable(authority.read(window).receipts ?? []);
     if (queue.get(permit.sequence) !== permit) throw new Error('original attempt already delivered or absent');
     queue.delete(permit.sequence);
     if (now < window.from || now >= window.through) throw new Error('PG execution window expired');
@@ -302,7 +324,7 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   }
 
   function readResult(identity, request, attempt) {
-    if (!authority || !current || !isolated || identity.role !== 'R' || identity.approved !== true ||
+    if (!hasCurrentAuthority() || identity.role !== 'R' || identity.approved !== true ||
         identity.subject !== request.subject) throw new Error('result read unavailable');
     const events = authority.read(window).receipts ?? [];
     const terminal = events.find(event => event.type === 'settled' && event.attempt === attempt);
@@ -323,7 +345,10 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
     restoreBusiness(snapshot) {
       // The independent journal and transport survive a business-only restore.
       // Rebinding a reader must never reopen the original execution window.
-      recoveryFrozen = true;
+      requireCurrent();
+      if (!frozen(authority.read(window).receipts ?? [])) {
+        append(() => ({ type: 'recovery-freeze' }));
+      }
       current = false;
       issuedToExecutor = new WeakSet();
       scanHost = {};
