@@ -65,7 +65,7 @@
 | --- | --- |
 | 微信直调与实际身份 | 用本次调用的可信平台证据关联请求 ID、目标环境、AppID 和账号角色。保留 A、B1、B2、B3 的实际顺序。OPA 可以收紧适用入口，`SOURCE`、`OPENID` 与 `APPID` 可能随复用实例残留，不能单独证明本次直调。 |
 | PG 实际最小权限 | 确认执行主体、凭证类型及权限生效层。B1/B2 只能在固定交易清单内读取，无写权限，不能以管理员身份运行。若评估 SQL 角色，须独立核对有效授权、继承权限、行级限制和连接路径。SQL 权限证据不能代替 PGDoc SDK 权限证据，切换路径须另批。 |
-| 只读事务终止 | 本地夹具在每次 SDK 请求前重验许可，包含 `database.abortTransaction`。读事务打开后若失权或过期，回滚也可能被拦截。现场审批前须证明平台终止机制与可查询终态，或另审仅终止本次已打开事务的受限路径，预留调用和费用。终态未知即冻结，零重试、零清理、B3 不得计佣。 |
+| 只读事务终止 | 本地夹具在每次 SDK 请求前重验许可，包含 `database.abortTransaction`。读事务打开后若失权或过期，回滚也可能被拦截。用户转述的腾讯云答复排除了依赖平台固定时长及事后按 ID 查终态的路径。现有跨 SDK 请求只读事务缺证停发。终态未知即冻结，零重试、零清理、B3 不得计佣。 |
 | 独立终态与原键查回 | 以原主体、原键和同一载荷查回 A 的受理及提交终态。审计记录应关联调度、许可消费、原请求及可取得的数据库请求标识。回滚或恢复演练后仍须能核对记录，单靠同一业务事务里的凭证无法满足这个条件。 |
 | 原现场重叠 | B1 须在 A 受理提交前进入业务判定，B2 须在 A 决定提交前进入业务判定，两次均延后且零写。独立确认 A 已提交后，B3 才可按原交易 ID 计一笔主佣金。以请求记录和同一交易的持久化状态共同核对。 |
 
@@ -80,6 +80,13 @@
 沿用硬停 288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试。新增复核若走 SDK，也须计入 SDK 上限。算例仅用于准备审批，实际权限、可查终态和账单上界均待取证。
 
 平台依据：[PG 授权模型](https://docs.cloudbase.net/database/postgresql/authorization-model) · [PGDoc 使用方式](https://docs.cloudbase.net/database/postgresql/pg-doc-usage) · [云函数实例复用](https://docs.cloudbase.net/cloud-function/instance)。
+
+### 腾讯云答复后的判定
+
+- 用户转述的答复说明，撤权不会自动结束已开启的事务，实际闲置终止时限由连接生效的 `idle_in_transaction_session_timeout` 决定。PostgreSQL 默认值 0 表示禁用；`statement_timeout` 限制单条语句。目标环境的实例 ID、PGDoc 实际后台会话参数和撤权报错仍未核实。直连会话的 `SHOW` 仅说明该会话的值，角色级改动也只影响之后新建的会话。 [PostgreSQL 参数](https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-IDLE-IN-TRANSACTION-SESSION-TIMEOUT) · [CloudBase 超时设置](https://docs.cloudbase.net/database/postgresql/data-modeling/timeouts)
+- 据答复，CloudBase 未提供按 PGDoc 事务 ID 或请求 ID 查历史提交或回滚结果的接口。`pg_stat_activity` 只反映当前连接，连接消失和慢 SQL 记录均不能证明终态。应用在 `finally` 尝试回滚只能作为收尾措施，必须区分回滚获确认、回滚未发出和结果未知。 [CloudBase 连接监控](https://docs.cloudbase.net/database/postgresql/connection-management#监控连接)
+- 业务事务内的收据可用于证明相应写入曾提交，随回滚消失，也受业务库恢复点影响。独立流水只记录它取得的证据，丢响应、未发现收据或回滚未确认时均不能据此标记已回滚。B1/B2 的受限执行主体保持零业务写权限，A 的提交证明与 B1/B2 的完成证明分别取证。
+- 建议下一项先本地评估由服务器在单次请求内完成固定交易只读判定的候选，避免应用持有跨请求事务。对照原清单与业务规则，验证同一一致性快照内的读取、B1/B2 在原重叠点实际判定并延后且零写、拒绝越权与跨交易读取、丢响应时冻结，以及 A 独立终态确认后 B3 唯一计佣。PG RPC 只作为候选，须另审真实权限、数据映射、实际接手、原生来源、费用和回退；本轮未采用新入口。
 
 ## 需要独立证据的项目
 

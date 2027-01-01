@@ -197,7 +197,11 @@ test('FR00-134 B-1 synthetic evidence stays within the approved local scope', ()
 test('FR00-134 read-only scan readiness preserves termination and billing gates', () => {
   const readiness = readDoc('fr00-134-command-admission-local-validation.md')
     .split('## 只读扫描许可现场准备')[1].split('## 需要独立证据的项目')[0];
-  assert.match(readiness, /回滚也可能被拦截.*终态未知即冻结，零重试、零清理、B3 不得计佣/);
+  assert.match(readiness, /回滚也可能被拦截.*现有跨 SDK 请求只读事务缺证停发.*终态未知即冻结，零重试、零清理、B3 不得计佣/);
+  assert.match(readiness, /直连会话的 `SHOW` 仅说明该会话的值/);
+  assert.match(readiness, /未提供按 PGDoc 事务 ID 或请求 ID 查历史提交或回滚结果的接口/);
+  assert.match(readiness, /丢响应、未发现收据或回滚未确认时均不能据此标记已回滚/);
+  assert.match(readiness, /B1\/B2 在原重叠点实际判定并延后且零写.*丢响应时冻结.*本轮未采用新入口/);
   assert.match(readiness, /原主体、原键和同一载荷/);
   assert.match(readiness, /两次均延后且零写/);
   assert.match(readiness, /288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试/);
