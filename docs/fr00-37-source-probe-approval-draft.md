@@ -2,6 +2,10 @@
 
 ## 最新结论与本地验证
 
+**用户已确认保留小程序原生直调要求。** 维修写入与原键查回均须在业务读写前验证本次请求来自 `wx2414399d423dfb65` 的原生 `wx.cloud.callFunction`，并核对目标环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`、账号绑定和业务权限。仅凭有效用户票据不得放行。按用户身份授权的评估止于本地，原现场重叠验收保留。B-1、A3-03 继续 HOLD，FR01 暂不放行。
+
+重新提审须先证明平台能强制隔离其他入口，或提供可核验的逐请求来源证明。隔离验收须覆盖 A「对角线」和 B「🍞」各自的权限、同实例 A→管理端→B、A/B 并发及越权原键查回。其他入口即使持有相同有效票据也须在业务读写前拒绝。单次抽测和操作约定无法证明入口隔离。
+
 用户转述腾讯云工单 `202701015086` 确认，混合调用时平台不保证清除或覆盖 `TCB_SOURCE`。发布版 `wx-server-sdk@5.0.1-beta.1` 的 `getWXContext().SOURCE` 读取该进程环境变量。缺失或异常时拒绝，也挡不住旧值与旧微信身份一同残留。下方保留历史审批草案供追溯，原 SOURCE-ONLY 范围停止推进，样本通过不能用作放行证据。将诊断函数独立部署可以分开职责，管理端能否进入维修函数仍取决于调用权限及维修入口的逐请求验证。 [SDK 发布包](https://registry.npmjs.org/wx-server-sdk/-/wx-server-sdk-5.0.1-beta.1.tgz) · [实例复用](https://docs.cloudbase.net/cloud-function/instance) · [PG 权限模型](https://docs.cloudbase.net/database/postgresql/authorization-model)
 
 | 项目 | 已核对 | 缺证与停止条件 |

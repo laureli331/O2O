@@ -28,3 +28,15 @@ test('FR00-37 keeps outbound user authorization separate from verified mini-prog
   assert.match(draft, /正式采用、依赖选型与云端验收单独批准/);
   assert.match(draft, /B-1 和 A3-03 HOLD、FR01 不放行/);
 });
+
+test('FR00-37 keeps the confirmed origin requirement across the release plan and handoff', () => {
+  for (const file of ['fr00-37-source-probe-approval-draft.md', 'fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
+    const doc = readFileSync(join(__dirname, '../docs', file), 'utf8');
+    const decision = doc.split('\n').find(line => line.includes('用户已确认保留小程序原生直调要求'));
+    assert.ok(decision, file);
+    assert.match(decision, /写入与原键查回/, file);
+    assert.match(decision, /仅凭有效用户票据不得放行/, file);
+    assert.match(decision, /原现场重叠验收保留/, file);
+    assert.match(decision, /B-1、A3-03 继续 HOLD，FR01 暂不放行/, file);
+  }
+});
