@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const { capacityGuard } = require('../../tools/fr00-117-repair-capacity.cjs');
 const { slots } = require('../../tools/fr00-116-repair-limits.cjs');
 const { controlledAnchor } = require('./fr00-114-anchor.cjs');
@@ -30,18 +31,21 @@ function sameBinding(left, right) {
 // The FR00-128 fixture supplies real same-host file coordination. This additional
 // model uses its ordered journal, a controllable transport and a fake PG transaction.
 // Identity, fencing and terminal proofs here are inputs for counterexamples.
-function fixture(decision = command, tradeId) {
+function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   const finalScan = { ...commission, feeObject: decision.feeObject };
   const probes = scans.map(scan => ({ ...scan, feeObject: decision.feeObject }));
   const manifest = new Map([decision, ...probes, finalScan].map(request => [request.key, request]));
   const independent = controlledAnchor();
   assert.equal(independent.advance(null, 'synthetic-admission'), true);
   independent.publish(head, evidence);
+  let scanReceiver = bindScanResult ? controlledAnchor() : null;
+  scanReceiver?.advance(null, 'synthetic-scan-receiver');
   let authority = independent;
   let current = true;
   let isolated = true;
   const queue = new Map();
   let issuedToExecutor = new WeakSet();
+  let scanHost = {};
   const business = new Map();
   const commits = { fee: null, commission: null, receipts: [], notices: [] };
   const counts = { firstSends: 0, pgTakes: 0 };
@@ -58,6 +62,27 @@ function fixture(decision = command, tradeId) {
   const select = type => (independent.read(window).receipts ?? []).filter(event => event.type === type);
   const pending = events => events.find(event => event.type === 'permit' &&
     !events.some(other => other.type === 'settled' && other.attempt === event.sequence));
+  const pendingScan = events => events.some(event => event.type === 'scan-start' &&
+    !events.some(end => end.type === 'scan-deferred' && end.attempt === event.sequence));
+
+  function scanProof(grant) {
+    return (scanReceiver?.read(window).receipts ?? []).find(record =>
+      record.type === 'scan-result' && isDeepStrictEqual(record.grant, grant));
+  }
+
+  function lookupScan(identity, original) {
+    if (!scanReceiver || !authority || !current || !isolated || identity.role !== 'R' ||
+        identity.approved !== true) throw new Error('scan result unavailable');
+    const events = authority.read(window).receipts ?? [];
+    const grant = events.find(event => event.type === 'scan-start' && isDeepStrictEqual(event, original));
+    if (!grant || grant.request.subject !== identity.subject ||
+        events.some(event => event.type === 'revoke' && event.subject === identity.subject)) {
+      throw new Error('scan result unavailable');
+    }
+    const proof = scanProof(grant);
+    if (!proof) throw new Error('scan result unavailable');
+    return proof;
+  }
 
   function requireOpen(events, subject) {
     if (events.some(event => event.type === 'stop' ||
@@ -90,8 +115,7 @@ function fixture(decision = command, tradeId) {
         requireCapacity(record, events, now);
         const first = events.find(event => event.type === 'admission');
         if (first && first.host !== identity.host) throw new Error('batch already reserved');
-        if (pending(events) || events.some(event => event.type === 'scan-start' &&
-          !events.some(end => end.type === 'scan-deferred' && end.attempt === event.sequence))) {
+        if (pending(events) || pendingScan(events)) {
           throw new Error('terminal outcome pending');
         }
         return { type: 'admission', request, host: identity.host, sdk: first ? 0 : slots.A };
@@ -151,8 +175,9 @@ function fixture(decision = command, tradeId) {
       if (index !== started.length || events.filter(event => event.type === 'scan-deferred').length !== index) {
         throw new Error('wrong scan order');
       }
-      return { type: 'scan-start', admission: admission.sequence, request: admission.request,
-        tradeId, decisionAttempt: active.sequence, limit: slots[admission.request.requestId] };
+      return { type: 'scan-start', admission: admission.sequence, request: structuredClone(admission.request),
+        tradeId, decisionAttempt: active.sequence, limit: slots[admission.request.requestId],
+        ...(scanReceiver && { ...executor, host: admission.host, environmentId: window.environmentId, batchId: window.batchId }) };
     });
     const verify = (at = now) => {
       if (!authority || !current || !isolated) throw new Error('authority unavailable or stale');
@@ -167,13 +192,38 @@ function fixture(decision = command, tradeId) {
       }
       assert.deepEqual(events.find(event => event.sequence === start.sequence), start);
     };
-    const result = await invoke(start, verify);
-    if (result.status !== 'deferred') throw new Error('scan outcome unconfirmed');
+    const handlingHost = scanHost;
+    let accepting = true;
+    const receive = scanReceiver && (async (caller, evaluate, at = now) => {
+      if (!accepting || handlingHost !== scanHost || caller.principal !== start.principal || caller.generation !== start.generation) {
+        throw new Error('unauthorized scan executor');
+      }
+      verify(at);
+      scanReceiver.acceptSend(record => {
+        if (record.receipts?.some(event => event.grant.sequence === start.sequence)) {
+          throw new Error('scan already received');
+        }
+        return { type: 'scan-received', grant: start };
+      });
+      const evaluation = await evaluate();
+      if (evaluation.status !== 'deferred') throw new Error('scan outcome unconfirmed');
+      return scanReceiver.acceptSend(() => ({ type: 'scan-result', grant: start, status: 'deferred' }));
+    });
+    let result;
+    try {
+      result = await invoke(structuredClone(start), verify, receive);
+    } finally {
+      accepting = false;
+    }
+    if (!result || result.status !== 'deferred' ||
+        (scanReceiver && (handlingHost !== scanHost || !isDeepStrictEqual(result, scanProof(start))))) {
+      throw new Error('scan outcome unconfirmed');
+    }
     append((_, events) => {
       requireOpen(events, identity.subject);
       requireOpen(events, decision.subject);
       if (pending(events)?.sequence !== start.decisionAttempt) throw new Error('outside decision window');
-      return { type: 'scan-deferred', attempt: start.sequence };
+      return { type: 'scan-deferred', attempt: start.sequence, ...(scanReceiver && { proof: result }) };
     });
     return result;
   }
@@ -243,7 +293,7 @@ function fixture(decision = command, tradeId) {
   function sealStopped() {
     return append((_, events) => {
       const stopped = events.find(event => event.type === 'stop');
-      if (!stopped || pending(events)) throw new Error('in-flight not reconciled');
+      if (!stopped || pending(events) || pendingScan(events)) throw new Error('in-flight not reconciled');
       return { type: 'stop-cleared', stop: stopped.sequence };
     });
   }
@@ -257,7 +307,7 @@ function fixture(decision = command, tradeId) {
     return terminal.receipt;
   }
 
-  return { independent, counts, commits, select, admit, issue, scan, stop, revoke, send, deliver, settle, sealStopped, readResult,
+  return { independent, counts, commits, select, admit, issue, scan, stop, revoke, send, deliver, settle, sealStopped, readResult, lookupScan,
     publishCosts: evidence => append(() => ({ type: 'costs', evidence })),
     inspectTerminal: permit => business.get(permit.sequence)?.receipt,
     bind({ reader = independent, fresh, isolatedExecutor }) {
@@ -265,6 +315,8 @@ function fixture(decision = command, tradeId) {
       current = fresh;
       isolated = isolatedExecutor;
       issuedToExecutor = new WeakSet();
+      scanHost = {};
+      if (scanReceiver) scanReceiver = controlledAnchor(scanReceiver.directory);
     },
   };
 }

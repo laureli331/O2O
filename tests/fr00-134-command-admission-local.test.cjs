@@ -56,6 +56,105 @@ test('FR00-134 a read grant cannot be used after revocation or an expired window
   assert.throws(() => f.admit(scheduler, commission), /control already effective/);
 });
 
+function boundScans() {
+  const f = fixture(command, 'trade', { bindScanResult: true });
+  const accepted = f.admit(applicant, command);
+  const [b1, b2] = scans.map(scan => f.admit(scheduler, scan));
+  const permit = f.issue(applicant, accepted);
+  f.send(permit);
+  return { f, b1, b2, permit };
+}
+
+test('FR00-134 bound scan confirms exactly one receiver result', async () => {
+  const { f, b1 } = boundScans();
+  const result = await f.scan(scheduler, b1, 'trade', async (grant, _verify, receive) => {
+    const denied = () => assert.fail('unauthorized evaluation');
+    await assert.rejects(receive({ ...executor, principal: 'other' }, denied), /unauthorized scan executor/);
+    await assert.rejects(receive({ ...executor, generation: 0 }, denied), /unauthorized scan executor/);
+    const proof = await receive(executor, async () => ({ status: 'deferred' }));
+    assert.deepEqual(proof.grant, grant);
+    await assert.rejects(receive(executor, denied), /scan already received/);
+    return proof;
+  });
+  assert.deepEqual(f.select('scan-deferred')[0].proof, result);
+});
+
+test('FR00-134 bound scan rejects a status without receiver evidence', async () => {
+  const { f, b1 } = boundScans();
+  let unusedReceive;
+  await assert.rejects(f.scan(scheduler, b1, 'trade', async (_grant, _verify, receive) => {
+    unusedReceive = receive;
+    return { status: 'deferred' };
+  }), /unconfirmed/);
+  await assert.rejects(unusedReceive(executor, assert.fail), /unauthorized scan executor/);
+  assert.deepEqual(f.select('scan-deferred'), []);
+});
+
+const wrongScanBindings = {
+  permit: grant => ({ ...grant, sequence: grant.sequence + 1 }),
+  decision: grant => ({ ...grant, decisionAttempt: grant.decisionAttempt + 1 }),
+  trade: grant => ({ ...grant, tradeId: 'other' }),
+  key: grant => ({ ...grant, request: { ...grant.request, key: 'other' } }),
+  request: grant => ({ ...grant, request: { ...grant.request, requestId: 'other' } }),
+  digest: grant => ({ ...grant, request: { ...grant.request, digest: 'other' } }),
+  actor: grant => ({ ...grant, request: { ...grant.request, subject: 'other' } }),
+  executor: grant => ({ ...grant, principal: 'other' }),
+  generation: grant => ({ ...grant, generation: grant.generation + 1 }),
+  host: grant => ({ ...grant, host: 'other' }),
+  batch: grant => ({ ...grant, batchId: 'other' }),
+  environment: grant => ({ ...grant, environmentId: 'other' }),
+};
+
+test('FR00-134 bound scan rejects each mismatched receiver result', async () => {
+  for (const [field, change] of Object.entries(wrongScanBindings)) {
+    const { f, b1 } = boundScans();
+    await assert.rejects(f.scan(scheduler, b1, 'trade', async (_grant, _verify, receive) => {
+      const proof = await receive(executor, async () => ({ status: 'deferred' }));
+      return { ...proof, grant: change(proof.grant) };
+    }), /unconfirmed/, field);
+    assert.deepEqual(f.select('scan-deferred'), [], field);
+  }
+});
+
+test('FR00-134 restart recovers only the exact stored scan result and keeps the freeze', async () => {
+  const { f, b1, b2, permit } = boundScans();
+  const originalReader = { role: 'R', approved: true, subject: scheduler.subject };
+  await assert.rejects(f.scan(scheduler, b1, 'trade', async (_grant, _verify, receive) => {
+    const proof = await receive(executor, async () => ({ status: 'deferred' }));
+    f.bind({ reader: controlledAnchor(f.independent.directory), fresh: true, isolatedExecutor: true });
+    await assert.rejects(receive(executor, assert.fail), /unauthorized scan executor/);
+    return proof;
+  }), /unconfirmed/);
+  const [original] = f.select('scan-start');
+  assert.throws(() => f.lookupScan({ ...originalReader, subject: applicant.subject }, original), /unavailable/);
+  assert.throws(() => f.lookupScan({ ...originalReader, approved: false }, original), /unavailable/);
+  for (const change of Object.values(wrongScanBindings)) {
+    assert.throws(() => f.lookupScan(originalReader, change(original)), /unavailable/);
+  }
+  const journal = f.independent.read(window);
+  assert.deepEqual(f.lookupScan(originalReader, original), { type: 'scan-result', grant: original, status: 'deferred' });
+  assert.deepEqual(f.independent.read(window), journal);
+  await assert.rejects(f.scan(scheduler, b1, 'trade', assert.fail), /already consumed/);
+  await assert.rejects(f.scan(scheduler, b2, 'trade', assert.fail), /wrong scan order/);
+  f.settle(f.deliver(permit, { rollback: true }));
+  assert.throws(() => f.admit(scheduler, commission), /terminal outcome pending/);
+  f.stop();
+  assert.throws(() => f.sealStopped(), /in-flight not reconciled/);
+  f.revoke(scheduler.subject);
+  assert.throws(() => f.lookupScan(originalReader, original), /unavailable/);
+});
+
+test('FR00-134 received scan with no stored result stays unknown across restart', async () => {
+  const { f, b1 } = boundScans();
+  await assert.rejects(f.scan(scheduler, b1, 'trade', (_grant, _verify, receive) =>
+    receive(executor, async () => { throw new Error('receiver interrupted'); })), /receiver interrupted/);
+  f.bind({ reader: controlledAnchor(f.independent.directory), fresh: true, isolatedExecutor: true });
+  const [original] = f.select('scan-start');
+  assert.throws(() => f.lookupScan({ role: 'R', approved: true, subject: scheduler.subject }, original), /unavailable/);
+  await assert.rejects(f.scan(scheduler, b1, 'trade', assert.fail), /already consumed/);
+  assert.deepEqual(f.select('scan-deferred'), []);
+});
+
 for (const control of ['stop', 'revoke-scheduler', 'revoke-applicant', 'unknown']) {
   test('FR00-134 read grants freeze on ' + control, async () => {
     const f = fixture(command, 'trade');
