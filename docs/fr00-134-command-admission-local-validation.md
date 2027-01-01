@@ -164,6 +164,16 @@
 
 FR00-117 第 03 项缺证停发。独立终态、真实接手、跨库恢复及原现场重叠仍待验证。B-1、A3-03 继续 HOLD，FR01 暂不放行。
 
+### 标准独享 PG 只读核价
+
+2027-01-01 北京时间约 20 时，隔离环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 的 `postgres-72kxqvre` 仍为运行中的微型实例。个人版的「调整规格/空间」提示当前版本不支持，最低可选套餐为标准版，33 万点/月，标价 ¥199/月。升配预览差价 ¥76.37（¥89.87 减 ¥13.50），仅覆盖剩余 0.451613 个月，到期仍为 2027-01-15 23:59:59。自动续费与超限按量关闭。未下单、未调整实例。 [配置与升配预览](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/db/postgres/setting) · [套餐规则](https://cloud.tencent.com/document/product/876/136006)
+
+上海 1 核 2 GiB 运行每小时消耗 342 点，另加分配容量每 GB 每小时 0.5 点。按文档示例 20 GB 测算，每小时 352 点，30 天 253,440 点，31 天 261,888 点。完整 30 天账期内其他服务可用 76,560 点。按 1,000 点折 ¥1，30 天数据库用量折 ¥253.44，套餐内抵扣。实际起配容量、实例调整报价及剩余账期可用额度待核。 [计费表](https://cloud.tencent.com/document/product/876/127357) · [实例计量](https://docs.cloudbase.net/database/postgresql/database-management#计费模式)
+
+套餐余量 0，通用资源包 `pkg-qdxtnhdg` 有效至 2028-01-01 23:59:59，剩余 8,943.72 点。套餐先抵扣，资源包可抵数据库用量，不能支付升配差价。按上述示例仅供数据库约 25.4 小时。当前周期用量约 5.46 万点，含 PG 约 5.45 万点，页面列示按量 3,585.59 点，实际扣款和待结用量待核。 [概览](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/overview) · [资源包](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/package-usage/resource)
+
+暂缓原地升级。先核实独立账号的连接方式、权限隔离和跨库恢复证据，再按实际容量、持续运行及清退时间重算预算。原现场重叠验收保留，B-1、A3-03 继续 HOLD，FR01 暂不放行。
+
 ## 需要独立证据的项目
 
 - 两个真实宿主只能提交命令，指定执行者只持有受限入口的权限。需核实调用身份、实际接手、零隐式重试、旧主隔离和恢复后的可信读取路径。

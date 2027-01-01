@@ -247,6 +247,21 @@ test('FR00-134 support reply preserves the authorization and upgrade evidence ga
   assert.match(evidence, /B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 separates the upgrade quote from recurring PG usage and keeps the trial blocked', () => {
+  const pricing = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 标准独享 PG 只读核价')[1].split('## 需要独立证据的项目')[0];
+  assert.match(pricing, /标准版，33 万点\/月，标价 ¥199\/月.*¥76\.37.*到期仍为 2027-01-15.*未下单、未调整实例/);
+  const pointsPerHour = 342 + 20 * 0.5;
+  assert.ok(pricing.includes(`每小时 ${pointsPerHour} 点`));
+  for (const days of [30, 31]) {
+    const points = (pointsPerHour * 24 * days).toLocaleString('en-US');
+    assert.ok(pricing.includes(`${days} 天 ${points} 点`));
+  }
+  assert.match(pricing, /实际起配容量、实例调整报价及剩余账期可用额度待核/);
+  assert.match(pricing, /剩余 8,943\.72 点.*不能支付升配差价.*约 25\.4 小时/);
+  assert.match(pricing, /暂缓原地升级.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
