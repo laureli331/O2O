@@ -232,6 +232,10 @@ test('FR00-134 support reply preserves the authorization and upgrade evidence ga
   const evidence = readDoc('fr00-134-command-admission-local-validation.md')
     .split('### 微型 PG 权限补问与官方文档对照')[1].split('## 需要独立证据的项目')[0];
   assert.match(evidence, /工单 202701015086.*标注 AI 生成/);
+  const escalation = evidence.split('### 人工核实进度')[1];
+  assert.match(escalation, /19:33:32.*202701015086.*已升级人工服务.*处理中/);
+  assert.match(escalation, /缺少有效 .*EXECUTE.*PUBLIC 和继承授权.*执行函数体前被拒绝.*错误码/);
+  assert.match(escalation, /最低套餐、实例规格和连接方式.*待人工答复.*缺证停发/);
   assert.match(evidence, /不强制校验 `GRANT EXECUTE`.*身份具备 `EXECUTE`.*两者冲突.*待腾讯云人工核实/);
   assert.match(evidence, /运行期间持续计量.*无法调回微型.*规格调整和费用另审/);
   assert.match(evidence, /仅授权身份可执行指定 RPC、限定本笔交易、禁止直接读表和写表/);
