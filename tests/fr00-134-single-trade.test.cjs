@@ -262,6 +262,17 @@ test('FR00-134 separates the upgrade quote from recurring PG usage and keeps the
   assert.match(pricing, /暂缓原地升级.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 requires separate proof of restricted login and recovery outside the business database', () => {
+  const review = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 标准 PG 连接、权限与恢复评估')[1].split('## 需要独立证据的项目')[0];
+  assert.match(review, /专用登录角色直连.*校验 CA 和目标地址.*待现场核实/);
+  assert.match(review, /SECURITY DEFINER.*search_path.*PUBLIC.*直读写业务表.*撤权后调用均须拒绝/);
+  assert.match(review, /原实例回档会新建数据库.*无法回退独立账本或改指旧副本/);
+  assert.match(review, /已用许可.*旧执行者不得再发.*终态已结.*原键及完整绑定只读查回/);
+  assert.match(review, /冻结，零重发、零退额、零自动清退/);
+  assert.match(review, /暂缓升级.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
