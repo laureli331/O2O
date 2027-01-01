@@ -273,6 +273,17 @@ test('FR00-134 requires separate proof of restricted login and recovery outside 
   assert.match(review, /暂缓升级.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 storage candidates preserve the separate recovery and single-winner requirements', () => {
+  const review = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 独立存储只读选型')[1].split('## 需要独立证据的项目')[0];
+  assert.match(review, /通用 COS 桶 0 个.*新增现金 ¥0.*未开通、下单、调整权限或试跑/);
+  assert.match(review, /个人版单月 ¥29\.90.*微型缺少独立数据库账号及直连/);
+  assert.match(review, /标准版单月 ¥199.*253,440 点.*76,560 点.*不能改写、回档或重定向账本/);
+  assert.match(review, /版本控制开启时禁止同名覆盖的请求头无效.*仅作审计留档候选/);
+  assert.match(review, /同一事务.*竞争只允许一个成功.*ExecutePGSql.*最终接手/);
+  assert.match(review, /暂缓采购.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
