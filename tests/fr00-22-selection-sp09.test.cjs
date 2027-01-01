@@ -4112,7 +4112,7 @@ function wechatFixture(t) {
 }
 
 test('FR00-72 WeChat runtime preserves scoped original keys and recovers publication, application and selection without replay', async t => {
-  const { f, open, switchTo, sent, storage, publish, seedTrade } = wechatFixture(t);
+  const { f, open, switchTo, sent, storage, publish, seedTrade, gateway, setContext } = wechatFixture(t);
   const lose = () => f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
   const publisher = await open();
   lose();
@@ -4181,6 +4181,27 @@ test('FR00-72 WeChat runtime preserves scoped original keys and recovers publica
   assert.equal(await (await open()).selection.getTrade(tradeId), null);
   assert.deepEqual(sent.filter(event => event.request.operationKey).map(event => event.request.operation), ['publish', 'submit', 'selectApplicant']);
   assert.equal(f.all('sp08_selection_trades').length, 1);
+  const providerIdentity = { ...invocation, openId: 'provider' };
+  const denied = { transportError: 'ACCESS_DENIED' };
+  const before = f.businessState();
+  const offset = f.calls.length;
+  for (const operation of ['publish', 'submit', 'selectApplicant']) {
+    const write = sent.find(event => event.request.operation === operation);
+    const lookup = sent.find(event => event.request.operation === 'getResult'
+      && event.request.payload.originalOperation === operation);
+    assert.ok(write && lookup, operation);
+    const caller = operation === 'submit' ? providerIdentity : invocation;
+    const other = caller === invocation ? providerIdentity : invocation;
+    setContext({ APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' });
+    const { source, ...identityOnly } = caller;
+    for (const event of [write, lookup]) {
+      for (const verified of [undefined, identityOnly, { ...caller, source: 'internal-job' }, other]) {
+        assert.deepEqual(await gateway.wechat(event, { verified }), denied, event.request.operation);
+      }
+    }
+  }
+  assert.equal(f.calls.length, offset);
+  assert.deepEqual(f.businessState(), before);
   assert.ok(sent.every(event => !Object.hasOwn(event, 'openId') && !Object.hasOwn(event, 'source')));
 });
 
