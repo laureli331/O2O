@@ -390,6 +390,96 @@ for (const rollback of [true, false]) {
   });
 }
 
+test('FR00-134 B-1 business restore before permit issuance rejects the old executor and a queued attempt', () => {
+  const f = fixture();
+  const accepted = f.admit(applicant, command);
+  const snapshot = f.snapshotBusiness();
+  const permit = f.issue(applicant, accepted);
+  f.send(permit);
+  const latest = f.independent.read(window);
+  f.restoreBusiness(snapshot);
+  f.bind({ reader: controlledAnchor(f.independent.directory), fresh: true, isolatedExecutor: true });
+
+  assert.throws(() => f.send(permit, { caller: executor }), /no live permit handoff/);
+  assert.throws(() => f.deliver(permit), /business recovery frozen/);
+  assert.throws(() => f.issue(applicant, accepted), /business recovery frozen/);
+  assert.throws(() => f.admit(secondApplicant, command), /business recovery frozen/);
+  assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 0 });
+  assert.deepEqual(f.select('permit'), [permit]);
+  assert.deepEqual(f.select('settled'), []);
+  assert.equal(f.select('admission')[0].sdk, slots.A);
+  assert.deepEqual(f.independent.read(window), latest);
+});
+
+test('FR00-134 B-1 restoring a business snapshot without the committed receipt keeps both hosts frozen', () => {
+  const f = fixture();
+  const accepted = f.admit(applicant, command);
+  const snapshot = f.snapshotBusiness();
+  const permit = f.issue(applicant, accepted);
+  f.send(permit);
+  f.deliver(permit, { loseResponse: true });
+  const receipt = f.inspectTerminal(permit);
+  f.settle(receipt);
+  const latest = f.independent.read(window);
+  assert.deepEqual(f.readResult(reader, command, permit.sequence), receipt);
+  f.restoreBusiness(snapshot);
+  f.bind({ reader: controlledAnchor(f.independent.directory), fresh: true, isolatedExecutor: true });
+
+  assert.deepEqual(f.commits, { fee: null, commission: null, receipts: [], notices: [] });
+  assert.equal(f.inspectTerminal(permit), undefined);
+  assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
+  assert.throws(() => f.send(permit), /no live permit handoff/);
+  assert.throws(() => f.issue(applicant, accepted), /business recovery frozen/);
+  assert.throws(() => f.admit(scheduler, commission), /business recovery frozen/);
+  assert.throws(() => f.admit(secondApplicant, command), /business recovery frozen/);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
+  assert.deepEqual(f.independent.read(window), latest);
+});
+
+test('FR00-134 B-1 recovery rejects a business result without independent settlement', () => {
+  const f = fixture();
+  const permit = f.issue(applicant, f.admit(applicant, command));
+  f.send(permit);
+  f.deliver(permit, { loseResponse: true });
+  const snapshot = f.snapshotBusiness();
+  const receipt = f.inspectTerminal(permit);
+  f.restoreBusiness(snapshot);
+  f.bind({ fresh: true, isolatedExecutor: true });
+  assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
+  assert.throws(() => f.settle(receipt), /business recovery frozen/);
+  assert.deepEqual(f.select('settled'), []);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
+});
+
+test('FR00-134 B-1 restored receipt requires exact binding and current authority for read-only recovery', () => {
+  const f = fixture();
+  const permit = f.issue(applicant, f.admit(applicant, command));
+  f.send(permit);
+  f.deliver(permit, { loseResponse: true });
+  const receipt = f.inspectTerminal(permit);
+  const snapshot = f.snapshotBusiness();
+  f.settle(receipt);
+  const latest = f.independent.read(window);
+  f.restoreBusiness(snapshot);
+  assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
+  f.bind({ reader: controlledAnchor(f.independent.directory), fresh: true, isolatedExecutor: true });
+  for (const field of ['subject', 'feeObject', 'operation', 'key', 'requestId', 'digest']) {
+    assert.throws(() => f.readResult(reader, { ...command, [field]: 'other' }, permit.sequence), /result read unavailable/);
+  }
+  assert.throws(() => f.readResult({ ...reader, subject: 'other' }, command, permit.sequence), /result read unavailable/);
+  assert.throws(() => f.readResult(reader, command, permit.sequence + 1), /result read unavailable/);
+  assert.deepEqual(f.readResult(reader, { ...command }, permit.sequence), receipt);
+  snapshot.commits.receipts[0] = { ...receipt, digest: 'conflicting-payload' };
+  f.restoreBusiness(snapshot);
+  f.bind({ fresh: true, isolatedExecutor: true });
+  assert.throws(() => f.readResult(reader, command, permit.sequence), /result read unavailable/);
+  assert.throws(() => f.admit(scheduler, commission), /business recovery frozen/);
+  assert.deepEqual(f.independent.read(window), latest);
+  assert.deepEqual(f.counts, { firstSends: 1, pgTakes: 1 });
+  assert.equal(f.commits.commission, null);
+});
+
 test('FR00-134 B-1 role, executor generation, evidence freshness and PG execution window fail closed', () => {
   const f = fixture();
   assert.throws(() => f.admit({ ...applicant, role: 'R' }, command), /unauthorized command/);

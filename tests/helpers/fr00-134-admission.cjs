@@ -46,12 +46,14 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   const queue = new Map();
   let issuedToExecutor = new WeakSet();
   let scanHost = {};
-  const business = new Map();
-  const commits = { fee: null, commission: null, receipts: [], notices: [] };
+  let business = new Map();
+  let commits = { fee: null, commission: null, receipts: [], notices: [] };
+  let recoveryFrozen = false;
   const counts = { firstSends: 0, pgTakes: 0 };
   const verifyCapacity = capacityGuard(entry.tradeId);
 
   function append(decide) {
+    if (recoveryFrozen) throw new Error('business recovery frozen');
     if (!authority || !current || !isolated) throw new Error('authority unavailable or stale');
     return authority.acceptSend(record => {
       const events = record.receipts ?? [];
@@ -260,6 +262,7 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   }
 
   function deliver(permit, { rollback = false, loseResponse = false, now = 1 } = {}) {
+    if (recoveryFrozen) throw new Error('business recovery frozen');
     if (queue.get(permit.sequence) !== permit) throw new Error('original attempt already delivered or absent');
     queue.delete(permit.sequence);
     if (now < window.from || now >= window.through) throw new Error('PG execution window expired');
@@ -299,15 +302,33 @@ function fixture(decision = command, tradeId, { bindScanResult = false } = {}) {
   }
 
   function readResult(identity, request, attempt) {
-    const terminal = select('settled').find(event => event.attempt === attempt);
-    const actual = business.get(attempt);
     if (!authority || !current || !isolated || identity.role !== 'R' || identity.approved !== true ||
-        identity.subject !== request.subject || !terminal || !actual.loseResponse ||
-        !sameBinding(terminal.receipt, request)) throw new Error('result read unavailable');
+        identity.subject !== request.subject) throw new Error('result read unavailable');
+    const events = authority.read(window).receipts ?? [];
+    const terminal = events.find(event => event.type === 'settled' && event.attempt === attempt);
+    const actual = business.get(attempt);
+    if (events.some(event => event.type === 'revoke' && event.subject === identity.subject) ||
+        !terminal || !actual?.loseResponse || !isDeepStrictEqual(terminal.receipt, actual.receipt) ||
+        !sameBinding(terminal.receipt, request) || terminal.receipt.digest !== request.digest) {
+      throw new Error('result read unavailable');
+    }
+    const receipts = commits.receipts.filter(receipt => receipt.attempt === attempt || receipt.key === request.key);
+    const expected = terminal.receipt.outcome === 'committed' ? [terminal.receipt] : [];
+    if (!isDeepStrictEqual(receipts, expected)) throw new Error('result read unavailable');
     return terminal.receipt;
   }
 
-  return { independent, counts, commits, select, admit, issue, scan, stop, revoke, send, deliver, settle, sealStopped, readResult, lookupScan,
+  return { independent, counts, get commits() { return commits; }, select, admit, issue, scan, stop, revoke, send, deliver, settle, sealStopped, readResult, lookupScan,
+    snapshotBusiness: () => structuredClone({ business, commits }),
+    restoreBusiness(snapshot) {
+      // The independent journal and transport survive a business-only restore.
+      // Rebinding a reader must never reopen the original execution window.
+      recoveryFrozen = true;
+      current = false;
+      issuedToExecutor = new WeakSet();
+      scanHost = {};
+      ({ business, commits } = structuredClone(snapshot));
+    },
     publishCosts: evidence => append(() => ({ type: 'costs', evidence })),
     inspectTerminal: permit => business.get(permit.sequence)?.receipt,
     bind({ reader = independent, fresh, isolatedExecutor }) {
