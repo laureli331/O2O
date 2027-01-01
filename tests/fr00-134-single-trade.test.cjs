@@ -295,6 +295,16 @@ test('FR00-134 distinguishes CloudBase environment authorization from standalone
   assert.match(review, /ExecutePGSql.*连接配置改写.*COS 备份替换.*暂缓采购及试跑.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 shared PG backup limits keep the two environment decisions separate', () => {
+  const reply = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 个人版微型 PG 备份与恢复结论')[1].split('## 需要独立证据的项目')[0];
+  assert.match(reply, /个人版共享 PG 不支持手动备份、回档恢复.*标准版或以上并切换独享实例.*备份列表能否单独查询未明确答复/);
+  assert.match(reply, /原环境升级与独立账本采购分开审批.*2027-01-15 到期.*历史报价算例/);
+  assert.ok(reply.includes(`套餐合计 ¥${(76.37 + 199).toFixed(2)}`));
+  assert.ok(reply.includes(`¥${199 * 2}/月`));
+  assert.match(reply, /暂缓采购、升级和试跑.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
