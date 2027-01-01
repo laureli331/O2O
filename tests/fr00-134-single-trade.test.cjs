@@ -236,6 +236,11 @@ test('FR00-134 support reply preserves the authorization and upgrade evidence ga
   assert.match(escalation, /19:33:32.*202701015086.*已升级人工服务.*处理中/);
   assert.match(escalation, /缺少有效 .*EXECUTE.*PUBLIC 和继承授权.*执行函数体前被拒绝.*错误码/);
   assert.match(escalation, /最低套餐、实例规格和连接方式.*待人工答复.*缺证停发/);
+  const reply = escalation.split('### 人工答复与权限判定')[1];
+  assert.match(reply, /网关不预检.*数据库在执行函数体前检查有效权限.*HTTP 403.*DATABASE_42501.*目标环境尚未实测/);
+  assert.match(reply, /默认向 `PUBLIC` 授予 `EXECUTE`.*角色继承/);
+  assert.match(reply, /独立服务端账号这一项仍无法满足.*微型方案按现行门槛停发.*标准独享 1 核 2 GiB/);
+  assert.match(reply, /原现场重叠仍待验证.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
   assert.match(evidence, /不强制校验 `GRANT EXECUTE`.*身份具备 `EXECUTE`.*两者冲突.*待腾讯云人工核实/);
   assert.match(evidence, /运行期间持续计量.*无法调回微型.*规格调整和费用另审/);
   assert.match(evidence, /仅授权身份可执行指定 RPC、限定本笔交易、禁止直接读表和写表/);
