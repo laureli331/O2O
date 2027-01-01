@@ -4244,6 +4244,75 @@ test('FR00-72 WeChat runtime retains a pending command while offline, on failed 
     event.request.payload.originalOperationKey === original.operationKey && event.request.requestId !== original.requestId));
 });
 
+test('FR00-72 WeChat runtime recovers update, policy acknowledgement and withdrawal after account switching', async t => {
+  const { f, open, switchTo, sent, storage, publish } = wechatFixture(t);
+  const publisher = await open();
+  const published = await publisher.publication.submit(publish.payload.form);
+  assert.equal(published.status, 'succeeded');
+  const { demandId, roundId, roundVersion, revisionId } = published.value;
+  switchTo('provider');
+  const provider = await open();
+  const terms = { revisionId, timeVersion: 1, priceVersion: 1, terms: { note: '首次申请' } };
+  const applied = await provider.selection.submitApplication(roundId, roundVersion, { ...terms, profileId: 'profile-1' });
+  assert.equal(applied.status, 'succeeded');
+  const { applicationId, rankAt } = applied.value;
+  const recover = async (operation, submit) => {
+    const offset = sent.length;
+    f.onCommit(session => {
+      if (!session.writes.size) return false;
+      f.onCommit(undefined);
+      return true;
+    });
+    const result = await submit();
+    assert.equal(result.status, 'unknown', operation);
+    const pending = provider.selection.readPending();
+    assert.equal(pending.status, 'pending');
+    assert.equal(pending.request.operation, operation);
+    assert.equal(storage.size, 1);
+    const before = f.businessState();
+    const start = f.calls.length;
+    switchTo('publisher');
+    assert.equal((await open()).selection.readPending().status, 'none');
+    assert.equal((await provider.selection.getResult()).status, 'unknown');
+    assert.deepEqual(provider.selection.readPending(), pending);
+    switchTo('provider');
+    const reopened = (await open()).selection;
+    assert.deepEqual(reopened.readPending(), pending);
+    assert.deepEqual(await submit(), result);
+    const recovered = await reopened.getResult();
+    assert.equal(recovered.status, 'succeeded', operation);
+    assert.equal(recovered.requestId, pending.request.requestId);
+    assert.equal(storage.size, 0);
+    assert.deepEqual(f.businessState(), before);
+    assert.equal(f.calls.slice(start).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+    const events = sent.slice(offset);
+    assert.deepEqual(events.filter(event => event.request.operationKey).map(event => event.request), [pending.request]);
+    const queries = events.filter(event => event.request.operation === 'getResult');
+    assert.equal(queries.length, 2);
+    for (const { request } of queries) {
+      assert.equal(request.objectId, applicationId);
+      assert.deepEqual(request.payload, { module: 'application', originalOperation: operation,
+        originalOperationKey: pending.request.operationKey });
+    }
+    return recovered.value;
+  };
+  f.setClock(rankAt + 500);
+  const edited = await recover('update', () => provider.selection.updateApplication(applicationId, 1,
+    { ...terms, terms: { note: '修改后的说明' } }));
+  assert.equal(edited.version, 2);
+  assert.equal(edited.rankAt, rankAt);
+  const confirmed = await recover('ackPolicy', () => provider.selection.ackPolicy(
+    applicationId, edited.version, edited.applicationRevisionId, 'policy-1'));
+  assert.equal(confirmed.version, 3);
+  const current = (await provider.detail(demandId).read('detail')).candidates[0];
+  assert.equal(current.note, '修改后的说明');
+  assert.equal(current.policyId, 'policy-1');
+  assert.equal(current.rankAt, rankAt);
+  const withdrawn = await recover('withdraw', () => provider.selection.withdraw(applicationId, confirmed.version, roundId));
+  assert.deepEqual(withdrawn, { state: 'withdrawn', version: 4 });
+  assert.deepEqual((await provider.detail(demandId).read('detail')).candidates, []);
+});
+
 test('FR00-72 WeChat runtime rejects stale source, wrong app, cross-account writes and damaged storage before dispatch', async t => {
   const { f, open, switchTo, platform, publish, storage, sent, gateway, setContext } = wechatFixture(t);
   const publisher = await open();

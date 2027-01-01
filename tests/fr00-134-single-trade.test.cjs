@@ -193,6 +193,9 @@ test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial
     assert.ok(readDoc(source).includes(`(${name})`), source);
   }
   const proposal = readDoc(name);
+  assert.match(proposal, /用户确认保留原现场重叠验收。B1\/B2 必须实际进入业务路径并延后、零写/);
+  assert.match(proposal, /B-1 继续 HOLD，FR00-117 第 03 项缺证停发/);
+  assert.ok(proposal.includes('(fr00-134-command-admission-local-validation.md)'));
   assert.match(proposal, /FR00-117 第 03 项缺证停发/);
   assert.match(proposal, /试跑云操作批准 0 次/);
   assert.match(proposal, /撤权沿用原门槛。用户授权或数据库权限撤销先于实际 PG 接手时，旧请求须零受理/);
