@@ -284,6 +284,17 @@ test('FR00-134 storage candidates preserve the separate recovery and single-winn
   assert.match(review, /暂缓采购.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 distinguishes CloudBase environment authorization from standalone PG instance actions', () => {
+  const review = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 原环境恢复权限核对')[1].split('## 需要独立证据的项目')[0];
+  assert.match(review, /主账号能管理同账号下所有资源.*分属不同腾讯云账号/);
+  assert.match(review, /未保存策略、创建账号、授权或发起备份恢复/);
+  assert.match(review, /tcb:RestorePGInstance.*特定资源类型为 `env`.*不能按实例 ID.*个人版数据回档权益/);
+  assert.match(review, /CreateDumpPGTask.*不能直接视为手动备份/);
+  assert.match(review, /DescribeRestoreTask.*操作级.*不能按环境收窄.*postgres:CreateBaseBackup.*属另一产品.*暂不生成授权白名单/);
+  assert.match(review, /ExecutePGSql.*连接配置改写.*COS 备份替换.*暂缓采购及试跑.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);

@@ -227,6 +227,16 @@ FR00-117 第 03 项缺证停发。独立终态、真实接手、跨库恢复及�
 
 建议先核实独立环境的管理权限边界，暂缓采购。未确认独立性、费用及接收端前继续停发。原现场重叠验收保留，B-1、A3-03 继续 HOLD，FR01 暂不放行。
 
+### 原环境恢复权限核对
+
+基线 `bccc4135`。用户转述工程师答复，建议用专门的运维子账号，仅授权原实例备份、查询和恢复，排除新环境写权限、SQL 执行、服务配置修改及 COS 备份文件替换。主账号能管理同账号下所有资源。若也要隔离主账号，两套环境须分属不同腾讯云账号，并检查跨账号委派和凭证。 [工单 202701015086](https://console.cloud.tencent.com/workorder/detail?ticketId=202701015086) · [用户类型](https://cloud.tencent.com/document/product/598/13665)
+
+只读核对 CAM 策略生成器和服务授权表，未保存策略、创建账号、授权或发起备份恢复。CloudBase 的 `tcb:RestorePGInstance` 是资源级，特定资源类型为 `env`，绑定原环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a`，不能按实例 ID `postgres-72kxqvre` 单独限定。原环境为个人版微型 PG，官方套餐表未列个人版数据回档权益。授权目录存在不代表该环境可用。 [CAM 预览](https://console.cloud.tencent.com/cam/policy/createV3) · [CloudBase 授权表](https://cloud.tencent.com/document/product/598/98174) · [套餐对比](https://cloud.tencent.com/document/product/876/127357)
+
+CloudBase 的 `ModifyPGInstanceBackupPlan` 修改计划，`CreateDumpPGTask` 创建导出任务，均不能直接视为手动备份。 `DescribeRestoreTables`、`DescribeRestoreTask`、`DescribeRestoreTime` 为操作级，不能按环境收窄，也未证实适用于 PG 备份查询。独立云数据库的 `postgres:CreateBaseBackup`、`postgres:DescribeBaseBackups` 和 `postgres:RestoreDBInstanceObjects` 属另一产品，查询为操作级。当前缺原环境手动备份和备份列表对应的 CloudBase 操作及资源粒度，暂不生成授权白名单。 [独立 PostgreSQL 接口](https://cloud.tencent.com/document/product/409/16761)
+
+后续须核对有效授权及继承，排除 `ExecutePGSql`、其他任意 SQL 入口、密钥和角色委派、部署与连接配置改写、COS 备份替换及独立环境回档。若运维人员有权改写读取账本的服务，仍可改指旧库。恢复隔离和接收端控制缺证，暂缓采购及试跑。原现场重叠验收保留，B-1、A3-03 继续 HOLD，FR01 暂不放行。 [PG 授权模型](https://docs.cloudbase.net/database/postgresql/authorization-model)
+
 ## 需要独立证据的项目
 
 - 两个真实宿主只能提交命令，指定执行者只持有受限入口的权限。需核实调用身份、实际接手、零隐式重试、旧主隔离和恢复后的可信读取路径。
