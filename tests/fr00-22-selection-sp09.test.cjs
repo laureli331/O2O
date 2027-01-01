@@ -23,6 +23,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/application/request-write-service.ts';
     export { standaloneProofs, proofGrants, matchesUploadedProofs } from './packages/shared/src/application/repair-linked-proposal.ts';
     export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
+    export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
     export * from './apps/cloud-functions/src/adapters/cloudbase-add-result.ts';
@@ -6008,6 +6009,7 @@ const batchCases = [
   ['FR00-110', ['single trade SDK guard', 'committed admission SDK guard', 'unknown SDK guard']],
   ['FR00-111', ['triple SDK guard', 'triple unknown SDK guard', 'triple missing receipt SDK guard']],
   ['FR00-134', ['triple B-1 overlap SDK guard', 'trial native read-only overlap SDK guard',
+    'triple single-request scan SDK guard', 'triple single-request scan lost reply SDK guard',
     'trial native late scan B1 SDK guard', 'trial native late scan B2 SDK guard']],
   ['FR00-112', ['trial SDK guard', 'trial unknown SDK guard', 'trial missing SDK guard', 'trial expired SDK guard',
     'trial mismatched SDK guard', 'trial unauthorized SDK guard', 'trial revoked SDK guard', 'existing trade SDK guard']],
@@ -6034,7 +6036,8 @@ for (const [card, modes] of batchCases) for (const mode of modes) test(card + ' 
   const { verifyCandidateBatch } = require('./helpers/fr00-97-batch-scan.cjs');
   await verifyCandidateBatch({ ...linkedProposalFixture(t, proofScope, true), invocation, owner, tables, grants, outbox,
     environmentId, proofScope, latch, demands, readDocument: readCloudBaseTransactionDocument,
-    createIdempotencyDocumentId: loaded.exports.createIdempotencyDocumentId }, mode);
+    createIdempotencyDocumentId: loaded.exports.createIdempotencyDocumentId,
+    createRepairFeeService: loaded.exports.createRepairFeeService }, mode);
 });
 
 for (const mode of ['sequence', 'race', 'linked']) test('FR00-93 candidate gateway creates new fee stages: ' + mode, async t => {

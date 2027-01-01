@@ -14,6 +14,44 @@ const actions = {
   getDocument: 'read', insertDocument: 'write', modifyDocument: 'write',
 };
 
+async function scanFromSnapshot(ctx, mapping, data, manifest, at, firstRead) {
+  const { tradeId, publisherId, applicantId } = manifest;
+  const fixedRows = [
+    [ctx.trades, tradeId], [ctx.settlements, tradeId],
+    [ctx.tables.qualifications, publisherId], [ctx.tables.qualifications, applicantId],
+    [ctx.fees, data.base.feeVersionId], [ctx.fees, data.next.feeVersionId],
+    [ctx.stages, data.base.stageId], [mapping.commissions, tradeId],
+    [mapping.objections, tradeId], ['synthetic_fr97_trade_order', tradeId],
+  ];
+  const rows = new Map(fixedRows.map(([name, id]) =>
+    [JSON.stringify([name, id]), structuredClone(ctx.f.read(name, id) ?? null)]));
+  const reads = [];
+  const read = name => async (scope, id) => {
+    assert.equal(scope, rows);
+    const key = JSON.stringify([name, id]);
+    assert.ok(rows.has(key), 'read outside fixed trade snapshot');
+    const row = structuredClone(rows.get(key));
+    if (reads.length === 0) await firstRead(row);
+    reads.push(name);
+    return row;
+  };
+  const denyWrite = () => assert.fail('read-only scan attempted a business write');
+  const service = ctx.createRepairFeeService({
+    trial: { ...manifest, readQualification: read(ctx.tables.qualifications) },
+    runAtomic: work => work(rows),
+    readTrade: read(ctx.trades), readSettlement: read(ctx.settlements),
+    readFee: read(ctx.fees), readStage: read(ctx.stages), nowMilliseconds: () => at,
+    readAccountControl: denyWrite, updateAccountControlIfCurrent: denyWrite,
+    applyDecision: denyWrite, createReceipt: denyWrite, notify: denyWrite,
+    supplement: {
+      readCommission: read(mapping.commissions), readFeeObjections: read(mapping.objections),
+      ordering: { coverage: read('synthetic_fr97_trade_order'), record: denyWrite },
+      updateTrade: denyWrite, insertCommission: denyWrite, updateSettlement: denyWrite,
+    },
+  });
+  return { result: await service.scan(tradeId), reads };
+}
+
 async function prepareProjection(ctx, s, data, missingReceipt) {
   const { f, tables, collections, trades, termsCollection, stages, fees, decisionFacts, proposalFacts, settlements } = ctx;
   const { tradeId, base, next } = data;
@@ -94,7 +132,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const { tradeId } = data;
   const request = data.decide('confirm', data.next.feeVersionId);
   const trial = mode.startsWith('trial');
-  const manifest = trial ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
+  const singleRequestScan = mode.startsWith('triple single-request scan');
+  const manifest = trial || singleRequestScan ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
   let directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
   let anchor = trial ? controlledAnchor() : syntheticAnchor();
@@ -176,7 +215,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     }
     assert.throws(() => ledger.anchor.read(), /ENTRY/);
   }
-  let recovery = s.bindSupplement(manifest, trial ? ledger : undefined);
+  let recovery = s.bindSupplement(trial ? manifest : undefined, trial ? ledger : undefined);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
   if (trial) other = s.bindSupplement(manifest, ledger);
   const scope = new AsyncLocalStorage();
@@ -286,17 +325,19 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const b = (id, expected) => write(id, 'scheduler', 'job.formCommission', id,
     () => other.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: id }), expected);
   const checkOverlap = mode === 'triple B-1 overlap SDK guard';
+  const lostScanReply = singleRequestScan && mode.includes('lost reply');
   const readOnlyOverlap = mode === 'trial native read-only overlap SDK guard';
+  const scansDuringDecision = readOnlyOverlap || singleRequestScan;
   const blocked = [];
   let overlapAuthority;
-  if (checkOverlap || readOnlyOverlap) {
+  if (checkOverlap || scansDuringDecision) {
     const { fixture, applicant: actor, scheduler, scans, commission } = require('./fr00-134-admission.cjs');
     const decision = { ...a.original, requestId: a.id, feeObject: request.objectId, digest: JSON.stringify(request) };
-    const model = fixture(decision, readOnlyOverlap ? tradeId : undefined);
+    const model = fixture(decision, scansDuringDecision ? tradeId : undefined);
     const accepted = model.admit(actor, decision);
     const probes = scans.map(scan => model.admit(scheduler, { ...scan, feeObject: request.objectId }));
     const permit = model.issue(actor, accepted);
-    overlapAuthority = { model, probes, scheduler, permit, finalScan: { ...commission, feeObject: request.objectId } };
+    overlapAuthority = { model, probes, scheduler, actor, permit, finalScan: { ...commission, feeObject: request.objectId } };
   }
   if (readOnlyOverlap) {
     const { model, scheduler, finalScan } = overlapAuthority;
@@ -336,6 +377,49 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
     };
   }
+  const singleRequestScans = [];
+  if (singleRequestScan) {
+    const { model, scheduler, actor, probes, finalScan } = overlapAuthority;
+    overlapAuthority.scan = async probe => {
+      const index = probes.indexOf(probe);
+      await assert.rejects(model.scan(actor, probe, tradeId, assert.fail), /unauthorized scan/);
+      await assert.rejects(model.scan(scheduler, probe, tradeId + '-other', assert.fail), /unauthorized scan/);
+      const scan = () => model.scan(scheduler, probe, tradeId, async (grant, verify) => {
+        verify(ledger.clock());
+        assert.equal(grant.tradeId, tradeId);
+        assert.equal(grant.request.requestId, 'B' + (index + 1));
+        const before = f.businessState();
+        const sdkCalls = f.calls.length;
+        let afterFirstRead = false;
+        const snapshotContext = { ...ctx, f: { read: (name, id) => {
+          assert.equal(afterFirstRead, false, 'business scan reread a live row after snapshot capture');
+          return f.read(name, id);
+        } } };
+        const { result, reads } = await scanFromSnapshot(snapshotContext, s.mapping, data, manifest, expiresAt + 1, trade => {
+          assert.equal(trade._id, tradeId);
+          assert.equal(Boolean(trade.supplementDecisionAdmissionId), index === 1);
+          afterFirstRead = true;
+        });
+        assert.equal(result.status, 'deferred');
+        assert.deepEqual(reads, index === 0
+          ? [ctx.trades, ctx.tables.qualifications, ctx.tables.qualifications, ctx.settlements,
+            ctx.fees, ctx.stages, s.mapping.commissions, s.mapping.objections, ctx.fees, 'synthetic_fr97_trade_order']
+          : [ctx.trades, ctx.tables.qualifications, ctx.tables.qualifications, ctx.settlements]);
+        assert.equal(f.calls.length, sdkCalls);
+        assert.deepEqual(f.businessState(), before);
+        singleRequestScans.push(grant.request.requestId);
+        return lostScanReply && index === 1 ? { status: 'unknown' } : result;
+      });
+      if (!lostScanReply || index === 0) return scan();
+      await assert.rejects(scan(), /scan outcome unconfirmed/);
+      await assert.rejects(scan(), /scan already consumed/);
+      return { status: 'unknown' };
+    };
+    overlapAuthority.checkReads = () => {
+      assert.deepEqual(singleRequestScans, ['B1', 'B2']);
+      assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
+    };
+  }
   const barriers = (revoked || lateScan ? [] : triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
     index, entered: ctx.latch(), resume: ctx.latch(),
   }));
@@ -352,7 +436,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     }
   });
   const scans = barriers.map(({ index, entered, resume }) => {
-    const scan = b('B' + index, 'deferred');
+    const scan = b('B' + index, lostScanReply && index === 2 ? 'unknown' : 'deferred');
     const invoke = scan.invoke;
     scan.invoke = async () => {
       await entered.waiting;
@@ -386,9 +470,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           blocked.push(scan.id);
           return { status: 'blocked-before-business' };
         }
-        const result = readOnlyOverlap ? await overlapAuthority.scan(overlapAuthority.probes[index - 1], invoke) : await invoke();
-        if (readOnlyOverlap) {
-          assert.equal(result.status, 'deferred');
+        const result = scansDuringDecision ? await overlapAuthority.scan(overlapAuthority.probes[index - 1], invoke) : await invoke();
+        if (scansDuringDecision) {
           assert.deepEqual(overlapAuthority.model.select('permit'), [overlapAuthority.permit]);
         }
         assert.equal(f.read(fees, data.next.feeVersionId).state, 'pending');
@@ -972,12 +1055,28 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
     return;
   }
-  assert.deepEqual(await run([a, ...scans]), [unknown ? 'unknown' : 'known', ...scans.map(() => 'known')]);
+  assert.deepEqual(await run([a, ...scans]),
+    [unknown ? 'unknown' : 'known', ...scans.map(scan => scan.expected === 'unknown' ? 'unknown' : 'known')]);
   assert.equal(f.all(s.mapping.commissions).length, 0);
   assert.equal(f.read(fees, data.next.feeVersionId).state, revoked ? 'pending' : 'effective');
   assert.equal(f.read(ctx.settlements, tradeId).serviceFen, revoked ? 1010 : 2010);
   const admission = f.all(s.mapping.admissions).find(row => row.requestId === request.requestId);
   assert.equal(admission.state, revoked ? 'received' : 'processed');
+  if (lostScanReply) {
+    const { model, scheduler, permit, finalScan } = overlapAuthority;
+    overlapAuthority.checkReads();
+    assert.equal(model.select('scan-deferred').length, 1);
+    assert.throws(() => model.settle(model.deliver(permit)), /overlap scans incomplete/);
+    assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
+    const ledgerState = singleTrade.readLedger(directory, anchor);
+    assert.equal(ledgerState.frozen, true);
+    assert.deepEqual(ledgerState.unknownIds, ['B2']);
+    const calls = f.calls.length;
+    await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
+    assert.equal(f.calls.length, calls);
+    assert.equal(f.all(s.mapping.commissions).length, 0);
+    return;
+  }
   if (revoked) assert.equal(f.read(ctx.trades, tradeId).supplementDecisionAdmissionId, admission._id);
   if (unknown) {
     if (!gated) await assert.rejects(run([b('B3', 'succeeded')]), /unknown outcome/);
@@ -998,7 +1097,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   } else {
     if (native) other = s.bindSupplement(manifest, ledger);
     const final = b('B3', 'succeeded');
-    if (readOnlyOverlap) {
+    if (scansDuringDecision) {
       const { model, scheduler, permit, finalScan } = overlapAuthority;
       overlapAuthority.checkReads();
       // Independent confirmation is a separate synthetic input. The gateway reply alone cannot release B3.
@@ -1151,7 +1250,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const expectedCounts = trial
     ? [107, 12, 6, unknown ? 0 : 23, unknown ? 7 : 0]
     : [105, triple || !committed ? 10 : 0, committed ? 4 : 0, unknown ? 0 : 21, unknown ? 7 : 0];
-  assert.deepEqual([count(a.id), count('B1'), count('B2'), count('B3'), count('R')], expectedCounts);
+  assert.deepEqual([count(a.id), count('B1'), count('B2'), count('B3'), count('R')],
+    singleRequestScan ? [105, 0, 0, 21, 0] : expectedCounts);
   assert.equal(trace.some(([id, , action]) => id === 'R' && /insert|modify/.test(action)), false);
   assert.equal(trace.some(([id, , action]) => ['B1', 'B2'].includes(id) && /insert|modify/.test(action)), false);
   assert.equal(trace.filter(([, name, action]) => name === s.mapping.commissions && action === 'database.insertDocument').length,
