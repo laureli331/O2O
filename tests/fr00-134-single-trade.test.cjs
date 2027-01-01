@@ -228,6 +228,16 @@ test('FR00-134 console evidence does not clear runtime or billing gates', () => 
   assert.match(evidence, /B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 support reply preserves the authorization and upgrade evidence gaps', () => {
+  const evidence = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 微型 PG 权限补问与官方文档对照')[1].split('## 需要独立证据的项目')[0];
+  assert.match(evidence, /工单 202701015086.*标注 AI 生成/);
+  assert.match(evidence, /不强制校验 `GRANT EXECUTE`.*身份具备 `EXECUTE`.*两者冲突.*待腾讯云人工核实/);
+  assert.match(evidence, /运行期间持续计量.*无法调回微型.*规格调整和费用另审/);
+  assert.match(evidence, /仅授权身份可执行指定 RPC、限定本笔交易、禁止直接读表和写表/);
+  assert.match(evidence, /B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
