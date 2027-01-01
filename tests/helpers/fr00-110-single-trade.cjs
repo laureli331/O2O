@@ -284,6 +284,23 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     () => s.send('fee', request, applicant, confirmation), unknown ? 'unknown' : missingReceipt ? 'rejected' : 'succeeded');
   const b = (id, expected) => write(id, 'scheduler', 'job.formCommission', id,
     () => other.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: id }), expected);
+  const checkOverlap = mode === 'triple B-1 overlap SDK guard';
+  const blocked = [];
+  let overlapAuthority;
+  if (checkOverlap) {
+    const { fixture, applicant: actor, scheduler, scans, commission } = require('./fr00-134-admission.cjs');
+    const decision = { ...a.original, requestId: a.id, feeObject: request.objectId, digest: JSON.stringify(request) };
+    const model = fixture(decision);
+    const accepted = model.admit(actor, decision);
+    const probes = scans.map(scan => model.admit(scheduler, { ...scan, feeObject: request.objectId }));
+    const permit = model.issue(actor, accepted);
+    const invoke = a.invoke;
+    a.invoke = () => {
+      model.send(permit);
+      return invoke();
+    };
+    overlapAuthority = { model, probes, scheduler, permit, finalScan: { ...commission, feeObject: request.objectId } };
+  }
   const barriers = (revoked ? [] : triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
     index, entered: ctx.latch(), resume: ctx.latch(),
   }));
@@ -313,6 +330,26 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           assert.equal(admission.state, 'received');
           assert.equal(admission.sequence, 2);
           assert.equal(admission.receivedAt, expiresAt);
+        }
+        if (overlapAuthority) {
+          const { model, probes, scheduler, permit } = overlapAuthority;
+          const probe = probes[index - 1];
+          assert.equal(probe.request.requestId, scan.id);
+          assert.deepEqual(model.select('permit'), [permit]);
+          assert.deepEqual(model.select('settled'), []);
+          assert.equal(model.counts.firstSends, 1);
+          assert.equal(f.read(fees, data.next.feeVersionId).state, 'pending');
+          assert.equal(f.read(ctx.settlements, tradeId).serviceFen, 1010);
+          assert.equal(f.all(s.mapping.commissions).length, 0);
+          if (index === 1) assert.equal(f.read('synthetic_fr97_trade_order', tradeId).through, expiresAt - 1);
+          const before = f.businessState();
+          const calls = f.calls.length;
+          assert.throws(() => model.issue(scheduler, probe), /terminal outcome pending/);
+          assert.deepEqual(model.select('permit'), [permit]);
+          assert.equal(f.calls.length, calls);
+          assert.deepEqual(f.businessState(), before);
+          blocked.push(scan.id);
+          return { status: 'blocked-before-business' };
         }
         const result = await invoke();
         assert.equal(f.read(fees, data.next.feeVersionId).state, 'pending');
@@ -851,6 +888,20 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.equal(f.all(s.mapping.commissions).length, 0);
     assert.equal(f.read(fees, data.next.feeVersionId).state, 'pending');
     assert.deepEqual(f.snapshotKeys(), initialKeys);
+    return;
+  }
+  if (checkOverlap) {
+    for (const scan of scans) scan.expected = 'blocked-before-business';
+    await run([a, ...scans]);
+    assert.deepEqual(blocked, ['B1', 'B2']);
+    assert.deepEqual([...new Set(trace.map(([id]) => id))], [a.id]);
+    assert.equal(f.all(s.mapping.commissions).length, 0);
+    assert.equal(f.read(ctx.settlements, tradeId).serviceFen, 2010);
+    assert.equal(f.all(s.mapping.admissions).find(row => row.requestId === a.id).state, 'processed');
+    // The original ledger only drives the two barriers. Its local completion cannot settle B-1.
+    const { model, scheduler, finalScan } = overlapAuthority;
+    assert.deepEqual(model.select('settled'), []);
+    assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
     return;
   }
   assert.deepEqual(await run([a, ...scans]), [unknown ? 'unknown' : 'known', ...scans.map(() => 'known')]);

@@ -177,6 +177,12 @@ test('FR00-134 B-1 synthetic evidence stays within the approved local scope', ()
   assert.match(validation, /正式改变受理口径另批/);
   assert.match(validation, /B1、B2 各自零新增许可、零新增传输、零新增 PG 接手/);
   assert.match(validation, /原现场重叠验收仍缺证/);
+  const overlap = validation.split('## 同一次执行的重叠反例')[1].split('## 需要独立证据的项目')[0];
+  assert.match(overlap, /B1，A 受理提交前.*许可拒绝.*0 次.*10 次请求.*deferred/);
+  assert.match(overlap, /B2，A 决定提交前.*许可拒绝.*0 次.*4 次请求.*deferred/);
+  assert.match(overlap, /B3 被拒，计佣 0 条.*唯一主计佣.*2010 分，计佣 101 分/);
+  assert.match(overlap, /现有 B-1 串行方案停止推进，原现场重叠验收保留/);
+  assert.match(readDoc('fr00-dispatch-handoff.md'), /B-1 串行方案停止推进.*FR00-117 第 03 项缺证停发/);
   assert.match(validation, /撤权先于 PG 接手时，旧请求须零受理/);
   assert.match(validation, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
   assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);

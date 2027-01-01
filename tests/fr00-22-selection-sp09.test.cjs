@@ -6007,6 +6007,7 @@ const batchCases = [
   ['FR00-109', ['host separation']],
   ['FR00-110', ['single trade SDK guard', 'committed admission SDK guard', 'unknown SDK guard']],
   ['FR00-111', ['triple SDK guard', 'triple unknown SDK guard', 'triple missing receipt SDK guard']],
+  ['FR00-134', ['triple B-1 overlap SDK guard']],
   ['FR00-112', ['trial SDK guard', 'trial unknown SDK guard', 'trial missing SDK guard', 'trial expired SDK guard',
     'trial mismatched SDK guard', 'trial unauthorized SDK guard', 'trial revoked SDK guard', 'existing trade SDK guard']],
   ['FR00-113', ['trial host SDK guard', 'trial contention SDK guard', 'trial restart SDK guard',
