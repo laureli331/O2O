@@ -15,3 +15,12 @@ test('FR00-37 separates account association, environment login and real route ev
   assert.match(draft, /只清本轮指定临时函数/);
   assert.match(draft, /2026-12-31/);
 });
+
+test('FR00-37 keeps outbound user authorization separate from verified mini-program invocation', () => {
+  const draft = readFileSync(join(__dirname, '../docs/fr00-37-source-probe-approval-draft.md'), 'utf8');
+  assert.match(draft, /5\.0\.1-beta\.2 → 4\.2\.2 → ~3\.11\.3/);
+  assert.match(draft, /缺票据不回退管理员凭证/);
+  assert.match(draft, /提取并转发只解决出站用户授权，不能据此生成「平台认证的本次小程序直调」事实/);
+  assert.match(draft, /仅把 beta\.2 列为本地选型候选/);
+  assert.match(draft, /原现场重叠验收保留/);
+});

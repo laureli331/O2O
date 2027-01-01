@@ -12,6 +12,12 @@
 
 下一步优先核实原生 `wx.cloud.callFunction` 在目标 PG 底座上的票据入口、AppID 绑定及调用来源语义。文档中的 `cloud.createNewInstance({ user: { event, context } })` 用于建立当前用户身份的云资源客户端。发布版入口把配置传给 Provider 初始化，单凭这一层源码无法确认票据如何校验，也无法证明管理端载荷不能替代用户上下文。若只证明用户登录，仍不能沿用当前「只接受小程序来源」的入口契约。候选 SDK 版本、锁文件、实际依赖兼容性及许可证需在选型决定后核对，本次没有引入依赖或实现验签器。B-1、A3-03 继续 HOLD，FR01 不放行。 [小程序登录](https://docs.cloudbase.net/authentication-v3/method/miniprogram-login) · [凭证与 JWT](https://docs.cloudbase.net/authentication-v3/credential) · [合成入口测试](../tests/fr00-26-request-writes.test.cjs)
 
+### SDK 票据路径补查
+
+- 读取 npm 发布包的 Node CommonJS 实现。`wx-server-sdk 5.0.1-beta.1` 依赖 Node SDK `4.2.0`，后者转发至 JS SDK `~3.10.2`；该区间已发布的 `3.10.2–3.10.4` 没找到后续版本的显式用户票据授权分支。`5.0.1-beta.2 → 4.2.2 → ~3.11.3`，已发布的 `3.11.3` 和 `3.11.4` 都有该分支。传入 `user` 后，该分支提取用户票据并为出站请求设置 Bearer 授权，缺票据时拒绝。官方文档也说明缺票据不回退管理员凭证。该结论只覆盖所查版本和分支，目标 PG 的运行时行为未验。 [beta.1](https://registry.npmjs.org/wx-server-sdk/5.0.1-beta.1) · [beta.2](https://registry.npmjs.org/wx-server-sdk/5.0.1-beta.2) · [JS SDK 3.11.4](https://registry.npmjs.org/@cloudbase/js-sdk/3.11.4) · [官方用户身份调用说明](https://docs.cloudbase.net/ai/model/wx-server-sdk-access#以用户身份调用大模型)
+- SDK 会从本次调用参数的多个位置提取票据，其中包括事件数据。提取并转发只解决出站用户授权，不能据此生成「平台认证的本次小程序直调」事实。CloudBase 提供 `GET /auth/v1/user/me` 作为持有效用户票据时读取当前用户及绑定身份源的候选。待确认该方法能否在目标环境通过受支持的用户实例发起，以及是否有权威字段同时证明 AppID 与本次调用来源。用户绑定了某身份源也不等同于本次由该小程序发起。 [当前用户接口](https://docs.cloudbase.net/http-api/auth/user-me)
+- 仅把 beta.2 列为本地选型候选。依赖锁、环境配置和验收门槛沿用现状。后续获批的验证优先选择能返回已验证主体的非业务写入接口。真机 A、B、管理端拒绝、同实例复用和越权查回仍待验证，原现场重叠验收保留。
+
 ## 当前只读观察
 
 - FR00-35 已记录目标 PG 环境登录方式页显示小程序 AppID 已启用；这只证明登录身份源登记，不证明原生 callFunction 路由。
