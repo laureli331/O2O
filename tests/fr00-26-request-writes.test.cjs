@@ -25,14 +25,19 @@ const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntry
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
+  let transactions = 0;
   const handler = createLocalRequestWriteEntrypoint({ expectedWechatAppId: 'wx1234567890abcdef', expectedEnvironmentId: 'env-a',
-    readVerifiedInvocation: () => facts, expectedAccountWriteControlCollection: 'controls',
+    readVerifiedInvocation: typeof facts === 'function' ? facts : () => facts, expectedAccountWriteControlCollection: 'controls',
     readVerifiedWechatIdentity: async () => ({ appId: 'wx1234567890abcdef', openId: 'openid' }),
-    runAtomic: async (work) => work({}), findWechatAccountBindingsForWrite: async (_tx, identity) => [{ ...identity, accountId: 'account-a' }],
-    readAccountQualificationForWrite: async () => qualification, readAccountControl: async () => ({ accountId: 'account-a', revision: 0 }),
+    runAtomic: async (work) => { transactions += 1; return work({}); },
+    findWechatAccountBindingsForWrite: async (_tx, identity) => [{
+      ...identity, accountId: identity.openId === 'openid-b' ? 'account-b' : 'account-a',
+    }],
+    readAccountQualificationForWrite: async (_tx, accountId) => ({ ...qualification, accountId }),
+    readAccountControl: async (_tx, accountId) => ({ accountId, revision: 0 }),
     updateAccountControlIfCurrent: async () => 1,
     persist: async (_tx, accountId, command) => { seen.push([accountId, command.kind]); return 'ok'; } });
-  return { handler, seen };
+  return { handler, seen, transactionCount: () => transactions };
 }
 const verified = { source: 'wechat-mini-program', appId: 'wx1234567890abcdef', environmentId: 'env-a', openId: 'openid' };
 const commands = [
@@ -54,6 +59,42 @@ test('rejects unverified invocation before persistence', async () => {
   const f = harness({ ...verified, environmentId: 'wrong' });
   assert.deepEqual(await f.handler(commands[0], {}), { status: 'rejected', code: 'unverified-invocation' });
   assert.equal(f.seen.length, 0);
+});
+test('repair invocation uses current synthetic host facts and never falls back to stale WeChat context', async () => {
+  // These handles model a trusted adapter result. They do not parse or validate CloudBase tickets.
+  const accountA = {};
+  const accountB = {};
+  const wrongApp = {};
+  const wrongEnvironment = {};
+  const simulatedHost = new Map([
+    [accountA, verified],
+    [accountB, { ...verified, openId: 'openid-b' }],
+    [wrongApp, { ...verified, appId: 'wx0000000000000000' }],
+    [wrongEnvironment, { ...verified, environmentId: 'env-b' }],
+  ]);
+  const { handler, seen, transactionCount } = harness((context) => simulatedHost.get(context.handle));
+  const command = commands[0];
+  const request = (handle) => ({ handle, staleWechatContext: verified });
+  assert.equal((await handler(command, request(accountA))).status, 'succeeded');
+  for (const context of [
+    request(undefined),
+    { ...request(undefined), adminCredential: 'synthetic-admin' },
+    { ...request(undefined), authenticatedUserId: 'synthetic-user-without-verified-source' },
+    request({}),
+    request(wrongApp),
+    request(wrongEnvironment),
+  ]) {
+    assert.deepEqual(await handler(command, context), { status: 'rejected', code: 'unverified-invocation' });
+    assert.equal(transactionCount(), 1);
+  }
+  assert.equal((await handler(command, request(accountB))).status, 'succeeded');
+  const concurrent = await Promise.all([
+    handler(command, request(accountA)), handler(command, request(accountB)),
+  ]);
+  assert.deepEqual(concurrent.map(({ status }) => status), ['succeeded', 'succeeded']);
+  assert.equal(transactionCount(), 4);
+  assert.deepEqual(seen.slice(0, 2).map(([accountId]) => accountId), ['account-a', 'account-b']);
+  assert.deepEqual(seen.slice(2).map(([accountId]) => accountId).sort(), ['account-a', 'account-b']);
 });
 test('shared identity snapshot rejects malformed, missing and hostile verifier facts', () => {
   assert.deepEqual(readVerifiedInvocationIdentity(verified, verified.appId, verified.environmentId), { appId: verified.appId, openId: verified.openId });

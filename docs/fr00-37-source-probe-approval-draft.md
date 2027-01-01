@@ -1,5 +1,17 @@
 # FR00-37 SOURCE-ONLY 来源探针审批草案（证据未齐，不请求部署批准）
 
+## 最新结论与本地验证
+
+用户转述腾讯云工单 `202701015086` 确认，混合调用时平台不保证清除或覆盖 `TCB_SOURCE`。发布版 `wx-server-sdk@5.0.1-beta.1` 的 `getWXContext().SOURCE` 读取该进程环境变量。缺失或异常时拒绝，也挡不住旧值与旧微信身份一同残留。下方保留历史审批草案供追溯，原 SOURCE-ONLY 范围停止推进，样本通过不能用作放行证据。将诊断函数独立部署可以分开职责，管理端能否进入维修函数仍取决于调用权限及维修入口的逐请求验证。 [SDK 发布包](https://registry.npmjs.org/wx-server-sdk/-/wx-server-sdk-5.0.1-beta.1.tgz) · [实例复用](https://docs.cloudbase.net/cloud-function/instance) · [PG 权限模型](https://docs.cloudbase.net/database/postgresql/authorization-model)
+
+| 项目 | 已核对 | 缺证与停止条件 |
+| --- | --- | --- |
+| 票据复用 | CloudBase 文档说明微信云开发模式自动登录。v3 Access Token 可通过环境固定的签发方和公钥验证，`aud` 对应环境，`sub` 对应 CloudBase 用户。项目复用现有 request-local 入口和 shared 的 AppID/OpenID 账号绑定。 | PG 目标运行时尚未证实存在能受支持地提取并验证的本次请求票据及可信小程序来源。文档通用 claims 没有 AppID。匿名 Access Token 也可能有真实 `sub`。仅通过 token 验签、存在用户 ID、请求体中的 AppID 或进程环境变量均不能生成现有 `wechat-mini-program` 来源事实。 |
+| 账号与权限 | 本地以注入的合成宿主事实运行既有维修入口。A、B 分别进入自己的账号路径。无事实、名单外、错 AppID、错环境、仅带管理凭证或缺来源的登录结果均在事务前拒绝，残留的 A 上下文不参与判定。 | 合成测试只证明入口消费宿主事实的行为。两个真机账号需要从可信绑定建立 CloudBase 主体与已验证微信身份的对应，并按原业务角色执行业务授权。 |
+| 来源与原键 | 保留原现场重叠验收。 | 有可信候选后，按同一实例的 A→管理端→B、A/B 并发、越权原键查回逐项验收。仅使用批准的目标、调用预算和清理范围。登录可能产生 `auth.users` 副作用，须另行批准。 |
+
+下一步优先核实原生 `wx.cloud.callFunction` 在目标 PG 底座上的票据入口、AppID 绑定及调用来源语义。文档中的 `cloud.createNewInstance({ user: { event, context } })` 用于建立当前用户身份的云资源客户端。发布版入口把配置传给 Provider 初始化，单凭这一层源码无法确认票据如何校验，也无法证明管理端载荷不能替代用户上下文。若只证明用户登录，仍不能沿用当前「只接受小程序来源」的入口契约。候选 SDK 版本、锁文件、实际依赖兼容性及许可证需在选型决定后核对，本次没有引入依赖或实现验签器。B-1、A3-03 继续 HOLD，FR01 不放行。 [小程序登录](https://docs.cloudbase.net/authentication-v3/method/miniprogram-login) · [凭证与 JWT](https://docs.cloudbase.net/authentication-v3/credential) · [合成入口测试](../tests/fr00-26-request-writes.test.cjs)
+
 ## 当前只读观察
 
 - FR00-35 已记录目标 PG 环境登录方式页显示小程序 AppID 已启用；这只证明登录身份源登记，不证明原生 callFunction 路由。
