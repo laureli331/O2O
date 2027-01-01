@@ -214,6 +214,20 @@ test('FR00-134 read-only scan readiness preserves termination and billing gates'
   }
 });
 
+test('FR00-134 console evidence does not clear runtime or billing gates', () => {
+  const evidence = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 隔离环境只读取证')[1].split('## 需要独立证据的项目')[0];
+  assert.match(evidence, /登录登记已核对，原生调用实际路由及逐请求身份仍缺证/);
+  assert.match(evidence, /未取得 B1\/B2 执行身份的实际连接.*专用 RPC 绑定/);
+  const points = [...evidence.matchAll(/规格 ([\d,]+) 点，已用 ([\d,]+) 点，概览明确剩余 ([\d,]+) 点/g)];
+  assert.equal(points.length, 1);
+  const [total, used, remaining] = points[0].slice(1).map(value => Number(value.replaceAll(',', '')));
+  assert.equal(total - used, remaining);
+  assert.match(evidence, /页面数值未核对到账单扣款，后台用量和待结仍缺独立快照/);
+  assert.match(evidence, /未部署、未执行 SQL、未调用云函数、未改动云资源和计费设置/);
+  assert.match(evidence, /B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);

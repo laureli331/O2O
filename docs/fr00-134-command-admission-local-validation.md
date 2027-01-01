@@ -125,6 +125,19 @@
 
 每次本地单次调度在原预留内扣一槽。真实接收、证明读取、停流与撤权生效点、跨业务库恢复及费用仍须单独取证。跨进程用例复核另起进程读取本地文件，未模拟 CloudBase 故障切换。现有跨 SDK 请求只读事务缺证停发，原现场重叠验收保留，B-1、A3-03 继续 HOLD，FR01 暂不放行。 [集成回归](../tests/helpers/fr00-110-single-trade.cjs) · [跨进程查回](../tests/helpers/fr00-134-scan-recovery-worker.cjs)
 
+### 隔离环境只读取证
+
+2027-01-01 北京时间约 19:12，基线 `e2cfdb16`。只读取证范围为隔离环境 `o2o-f09-pg-test-d2fdhy2c3aaa4c3a` 的控制台配置和微信开发者工具环境列表。
+
+| 核对项 | 可见配置与证据边界 |
+| --- | --- |
+| 小程序来源 | 目标 PG 环境的登录方式显示「湘邻湘友 已启用」，AppID 为 `wx2414399d423dfb65`。同 AppID 的开发者工具列表只显示 `cloud1-d2gjahlq39bf141c7`，官方说明开发者工具的云开发控制台暂不支持展示 PG 环境。登录登记已核对，原生调用实际路由及逐请求身份仍缺证。 [登录方式](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/identity/login-manage) · [PG 小程序说明](https://docs.cloudbase.net/quick-start/pg-in-miniprogram) |
+| 现有入口和鉴权 | HTTP 自定义域名和路由列表均为空。云函数列表共 8 个现有 SP09/E03 函数，未见维修试跑入口。当前 OPA 表格提示语法不能全部解析，语法视图显示已有对 `sp09IdentityReceiptJob` 路径及其子路径的自定义拒绝规则，未见本候选的专用保护。环境页面标示 QPS 500，此数值是环境限额。 [HTTP 网关](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/http-access) · [云函数列表](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/scf) · [OPA 控制台](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/qps-limit?resourceType=OPAPolicy) |
+| PG 接收及权限 | 角色页显示系统角色，包括内置只读角色，用户角色为空且「新建角色」禁用。PGDoc 相关 Schema 由平台管理，`pgdoc_data` 函数页为空，`public` 函数列表按 `repair` 搜索无匹配。未取得 B1/B2 执行身份的实际连接、固定交易行的 SELECT 边界、有效授权或专用 RPC 绑定。 [角色](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/db/postgres/roles) · [函数](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/db/postgres/functions) |
+| 套餐和资源包 | 个人版有效至 2027-01-15 23:59:59，自动续费与超限按量均关闭，套餐资源点剩余 0。新包 `pkg-qdxtnhdg` 使用中，规格 10,000 点，已用 1,056 点，概览明确剩余 8,944 点，正在抵扣。套餐页「按量计费」显示 3,585.59 点，页面数值未核对到账单扣款，后台用量和待结仍缺独立快照。 [环境概览](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/overview) · [资源包管理](https://tcb.cloud.tencent.com/dev?envId=o2o-f09-pg-test-d2fdhy2c3aaa4c3a#/env/package-usage/resource) · [套餐规则](https://cloud.tencent.com/document/product/876/136006) |
+
+当前显示余额高于上一版 193 点硬上限，尚无必要为本轮只读取证新增采购。真实接收、独立终态与可抵扣费用上界仍缺证，控制台未显示运行异常仅属于管理面状态。本轮未部署、未执行 SQL、未调用云函数、未改动云资源和计费设置，未提交工单。原现场重叠验收保留，B-1、A3-03 继续 HOLD，FR01 暂不放行。
+
 ## 需要独立证据的项目
 
 - 两个真实宿主只能提交命令，指定执行者只持有受限入口的权限。需核实调用身份、实际接手、零隐式重试、旧主隔离和恢复后的可信读取路径。
