@@ -9,6 +9,8 @@ interface RepairHandlers {
   readonly write: Handler; readonly writeQuery: Handler; readonly select: Handler; readonly selectionQuery: Handler;
   readonly withdrawalResult: Handler;
   readonly publicRepair?: { readonly submit: Handler; readonly query: Handler; readonly contact: Handler;
+    readonly tradeDetail: Handler;
+    readonly orders: Handler;
     readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler;
     readonly objection?: Handler; readonly objectionQuery?: Handler;
     readonly file: Handler };
@@ -19,7 +21,12 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/file/complete': { module: 'file', operation: 'complete' },
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
+  '/api/v1/application/mine': { module: 'application', operation: 'mine' },
+  '/api/v1/trade/list': { module: 'trade', operation: 'list' },
+  '/api/v1/application/update': { module: 'application', operation: 'update' },
+  '/api/v1/application/ackPolicy': { module: 'application', operation: 'ackPolicy' },
   '/api/v1/trade/selectApplicant': { module: 'trade', operation: 'selectApplicant' },
+  '/api/v1/trade/get': { module: 'trade', operation: 'get' },
   '/api/v1/trade/getContact': { module: 'trade', operation: 'getContact' },
   '/api/v1/trade/decideChange': { module: 'trade', operation: 'decideChange' },
   '/api/v1/account/bindPhone': { module: 'account', operation: 'bindPhone' },
@@ -33,8 +40,9 @@ const localRoutes: Readonly<Record<string, string>> = Object.freeze({
 /** Local candidate routes expose the existing internal commands, never the internal notification consumer. */
 export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
+    if (path === '/api/v1/application/mine' || path === '/api/v1/trade/list') return true;
     if (publicRoutes[path]?.module === 'file') return true;
-    if (path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/account/bindPhone'
+    if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/account/bindPhone'
       || (path.startsWith('/api/v1/job/') && internalRepairJob(path.slice('/api/v1/job/'.length)))) return true;
     if (handlers.publicRepair?.objection && path === '/api/v1/trade/raiseObjection') return true;
     if (handlers.publicRepair?.fee && feeOperation(path)) return true;
@@ -58,7 +66,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
         || (!!handlers.publicRepair?.objectionQuery && module === 'operation' && objectionQuery(request))
         || (!!handlers.publicRepair?.fee && feeRoute(module, request)) || (!!handlers.publicRepair?.feeQuery && module === 'operation' && feeQuery(request))
         || (module === 'job' && record(request) && internalRepairJob(own(request, 'operation')))
-        || (module === 'trade' && record(request) && own(request, 'operation') === 'getContact')
+        || ordersRoute(module, request)
+        || (module === 'trade' && record(request) && ['get', 'getContact'].some(op => own(request, 'operation') === op))
         || (module === 'operation' && withdrawalQuery(request))
         || (!!handlers.publicRepair && (publicCloud(module, request) || (module === 'operation' && publicQuery(request))));
     } catch { return false; }
@@ -116,6 +125,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
         }
         if (publicRoute?.module === 'demand' && otherForm(input)) return undefined;
         const handler = publicRoute?.module === 'file' || fileResult ? handlers.publicRepair.file
+          : publicRoute && ordersRoute(publicRoute.module, input) ? handlers.publicRepair.orders
+          : publicRoute?.operation === 'get' ? handlers.publicRepair.tradeDetail
           : publicRoute?.operation === 'getContact' ? handlers.publicRepair.contact
           : publicRoute && lifecycleRoute(publicRoute.module, input) ? handlers.publicRepair.lifecycle
           : !publicRoute && lifecycleQuery(input) ? handlers.publicRepair.lifecycleQuery
@@ -123,7 +134,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
         const result = await handler(input, context);
         if (result === undefined) return undefined;
         const response = result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
-        return publicRoute?.module === 'file' || fileResult ? { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } } : response;
+        return publicRoute?.module === 'file' || fileResult || publicRoute?.operation === 'get' || ordersRoute(publicRoute?.module, input)
+          ? { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } } : response;
       }
       const mode = path === '/api/v1/application/withdraw' ? 'withdraw' : path === '/api/v1/operation/getResult' ? 'withdrawResult' : localRoutes[path];
       const result = mode ? await dispatch(mode, input, context) : null;
@@ -149,12 +161,17 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
           const handler = module === 'operation' ? handlers.publicRepair.lifecycleQuery : handlers.publicRepair.lifecycle;
           return await handler(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         }
-        if (module === 'trade' && record(request) && own(request, 'operation') === 'getContact' && !handlers.publicRepair) {
+        if (ordersRoute(module, request)) {
+          if (!handlers.publicRepair) return { transportError: 'ACCESS_DENIED' };
+          return await handlers.publicRepair.orders(request, context);
+        }
+        if (module === 'trade' && record(request) && ['get', 'getContact'].some(op => own(request, 'operation') === op) && !handlers.publicRepair) {
           return { transportError: 'ACCESS_DENIED' };
         }
         if (handlers.publicRepair && (publicCloud(module, request) || (module === 'operation' && publicQuery(request)))) {
           if (module === 'demand' && record(request) && otherForm(request)) return undefined;
           const handler = module === 'operation' ? handlers.publicRepair.query
+            : module === 'trade' && record(request) && own(request, 'operation') === 'get' ? handlers.publicRepair.tradeDetail
             : module === 'trade' && record(request) && own(request, 'operation') === 'getContact' ? handlers.publicRepair.contact : handlers.publicRepair.submit;
           const result = await handler(request, context);
           return result === null ? { transportError: 'INVALID_REQUEST_ENVELOPE' } : result;
@@ -169,6 +186,10 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
     },
   };
 }
+function ordersRoute(module: unknown, request: unknown) {
+  return record(request) && ((module === 'application' && own(request, 'operation') === 'mine')
+    || (module === 'trade' && own(request, 'operation') === 'list'));
+}
 function fileQuery(input: unknown) {
   const query = parseOperationResultQuery(input);
   return query?.payload.module === 'file' && ['prepare', 'complete'].includes(query.payload.originalOperation);
@@ -181,7 +202,8 @@ function publicCloud(module: unknown, request: unknown) {
   if (!record(request)) return false;
   const operation = own(request, 'operation');
   return (module === 'demand' && operation === 'publish')
-    || (module === 'application' && operation === 'submit') || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact'));
+    || (module === 'application' && (operation === 'submit' || operation === 'update' || operation === 'ackPolicy'))
+    || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact' || operation === 'get'));
 }
 function lifecycleRoute(module: unknown, request: unknown) {
   return record(request) && ((module === 'trade' && own(request, 'operation') === 'decideChange')
@@ -228,7 +250,7 @@ function otherForm(request: Record<string, unknown>) {
 function publicQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
   return !!q && ((q.payload.module === 'demand' && q.payload.originalOperation === 'publish')
-    || (q.payload.module === 'application' && q.payload.originalOperation === 'submit')
+    || (q.payload.module === 'application' && ['submit', 'update', 'ackPolicy'].includes(q.payload.originalOperation))
     || (q.payload.module === 'trade' && q.payload.originalOperation === 'selectApplicant'));
 }
 function id(value: unknown): value is string { return typeof value === 'string' && !!value && value.trim() === value; }

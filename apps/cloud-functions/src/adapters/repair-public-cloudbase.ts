@@ -2,10 +2,12 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
 import { createRepairProofAccess, type RepairProofFiles } from '../../../../packages/shared/src/application/repair-proof-access';
-import { createRepairPublicGateway, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
+import { createRepairPublicGateway, policyMatches, rejectRepairPublic, type RepairPublicGatewayPorts } from '../../../../packages/shared/src/application/repair-public-gateway';
 import { parseRepairPublicCommand, parseRepairContactQuery, parseRepairFeeRequest } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { resolveAccountIdentity } from '../../../../packages/shared/src/application/resolve-account-identity';
+import { readRepairDetail } from '../../../../packages/shared/src/application/repair-detail';
+import { updateRepairApplication } from '../../../../packages/shared/src/application/repair-application-update';
 import { runNewQualifiedRequestCommand } from '../../../../packages/shared/src/application/run-new-qualified-request-command';
 import { persistNewRequestCommand } from '../../../../packages/shared/src/application/request-write-service';
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
@@ -25,10 +27,17 @@ import { captureRepairFirstFeeAtEnd, createRepairFeeObjection, supplementId, sup
 import { createRepairSupplementScan, discoverRepairScanItem, inspectRepairScanItem, parseRepairScanInput,
   validRepairScanCheckpoint, type RepairScanSource } from '../../../../packages/shared/src/application/repair-supplement-scan';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { parseRepairOrdersQuery, parseRepairTradeQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
+import { readRepairTradeDetail } from '../../../../packages/shared/src/application/repair-trade-detail';
+import { readRepairOrders } from '../../../../packages/shared/src/application/repair-orders';
+import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
+    readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
+    readonly readApplicantContext?: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
+    readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
     readonly fee?: RepairFeePorts<SelectionTransaction> & { readonly proposal?: LinkedProposalPorts<SelectionTransaction> };
@@ -51,6 +60,7 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     };
   };
 export interface RepairPublicConfiguration {
+  readonly orders: { readonly pageSize: number; readonly scanLimit: number; readonly cursorKey: string };
   readonly collections: WriteArguments[1]; readonly time: WriteArguments[2]; readonly sha256: WriteArguments[3];
   readonly repair: NonNullable<WriteArguments[4]>; readonly trusted: RepairPublicTrustedPorts;
   readonly expectedWechatAppId: string; readonly expectedEnvironmentId: string;
@@ -142,6 +152,15 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     readRevision: (tx, id) => read(tx, repair.collections.revisions, id),
     readApplication: (tx, id) => read(tx, c.applications, id),
     readApplicationRevision: (tx, id) => read(tx, applicationRevisions, id),
+    updateApplication(tx, account, command) {
+      if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
+      return updateRepairApplication(tx, account, command, {
+        ...common, ...accounts.writeControl, applications: storage.repairApplications, policyMatches,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        createPrivate: storage.createApplicationPrivate,
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+      });
+    },
     readTrade: (tx, id) => read(tx, 'sp08_selection_trades', id),
     catalog: trusted.catalog, profile: trusted.profile, policy: trusted.policy, readTerms: trusted.readTerms,
     readContactVersion: trusted.readContactVersion, readVerifiedContact: trusted.readVerifiedContact,
@@ -491,7 +510,84 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return { status: 'unknown', requestId } as const;
     }
   }
-  return { submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  const cursorCodec = createAccountCursor(config.orders.cursorKey);
+  async function orders(input: unknown, context: unknown) {
+    const query = parseRepairOrdersQuery(input);
+    if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
+    const actor = accountResolver(context);
+    if (!actor || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'ACCESS_DENIED');
+    try {
+      return await readRepairOrders({
+        ...common, ...cursorCodec, resolveAccount: actor.resolveAccount,
+        pageSize: config.orders.pageSize, scanLimit: config.orders.scanLimit,
+        readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+        listIds: (tx, owner, account, offset, limit) => readAccountRowIds(tx,
+          owner === 'application' ? c.applications : 'sp08_selection_trades',
+          owner === 'publisher' ? 'publisherAccountId' : 'applicantAccountId', account, offset, limit),
+      }, query);
+    } catch {
+      return { status: 'unknown', requestId: query.requestId } as const;
+    }
+  }
+  async function tradeDetail(input: unknown, context: unknown) {
+    const query = parseRepairTradeQuery(input);
+    if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
+    const actor = accountResolver(context);
+    if (!actor || !lifecycle || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
+    try {
+      return await readRepairTradeDetail({ ...common, resolveAccount: actor.resolveAccount, readLifecycle: lifecycle.readLifecycle,
+        readChange: lifecycle.readChange, readProtection: trusted.readProtection, fee }, query);
+    } catch {
+      return { status: 'unknown', requestId: query.requestId } as const;
+    }
+  }
+  async function readWechatSession(context: unknown) {
+    const actor = accountResolver(context);
+    if (!actor || trial) return null;
+    return runAtomic(async tx => {
+      const accountId = await actor.resolveAccount(tx);
+      return accountId ? { accountId } : null;
+    });
+  }
+  async function readWechatDetail(objectId: string, action: 'detail' | 'candidates', context: unknown) {
+    const actor = accountResolver(context);
+    const catalogLabels = trusted.catalogLabels;
+    if (!actor || trial || !catalogLabels || !trusted.readApplicantContext) return null;
+    const readApplicantContext = trusted.readApplicantContext;
+    return runAtomic(async tx => {
+      const account = await actor.resolveAccount(tx);
+      if (!account) return null;
+      const round = action === 'candidates' ? await common.readRound(tx, objectId) : null;
+      const demandId = action === 'detail' ? objectId : data(round, 'demandId');
+      if (typeof demandId !== 'string' || (action === 'candidates' && data(round, '_id') !== objectId)) return null;
+      const scope = await readApplicantContext(tx, account);
+      if (data(scope, 'accountId') !== account) return null;
+      const profileId = data(scope, 'profileId');
+      const policyId = data(scope, 'policyId');
+      if ((profileId !== undefined && typeof profileId !== 'string') || (policyId !== undefined && typeof policyId !== 'string')) return null;
+      const result = await readRepairDetail(tx, {
+        ...common, resolveAccount: actor.resolveAccount, catalogLabels,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+      }, demandId, action, profileId, policyId);
+      return result && (action === 'detail' || result.roundId === objectId) ? result : null;
+    });
+  }
+  async function readLocalDetail(demandId: string, action: 'detail' | 'candidates', context: unknown,
+    profileId?: string, policyId?: string) {
+    const actor = accountResolver(context);
+    const catalogLabels = trusted.catalogLabels;
+    if (!actor || !catalogLabels || (action !== 'detail' && action !== 'candidates')) return null;
+    try {
+      return await runAtomic(tx => readRepairDetail(tx, {
+        ...common, resolveAccount: actor.resolveAccount,
+        readQualification: (view, id) => accounts.readQualification(view, id, true),
+        readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+        catalogLabels,
+      }, demandId, action, profileId, policyId));
+    } catch { return null; }
+  }
+  return { readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

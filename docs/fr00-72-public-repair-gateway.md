@@ -2,11 +2,15 @@
 
 ## 范围与信任
 
-本地候选网关接入 `demand/publish`、`application/submit`、`trade/selectApplicant` 及 `operation/getResult`，保留现有内部命令、撤回和通知。发布使用 `objectId=me`；申请与选人以轮次为对象，分别核对轮次、需求、生效版本、时间与价格版本。选人另核申请版本、快照、申请人资料、有效标准及本人知悉证据。缺标准可申请，选人必须具备有效标准和知悉记录。计佣确认由服务端记录主体和时间，交易条款由注入的事务端口独立写入并读回核对。
+本地候选网关接入 `demand/publish`、`application/submit`、`application/update`、`application/ackPolicy`、`trade/selectApplicant` 及 `operation/getResult`，保留现有内部命令、撤回和通知。发布使用 `objectId=me`；首次申请与选人以轮次为对象，分别核对轮次、需求、生效版本、时间与价格版本。修改与补确认以申请 ID 为对象。选人另核申请版本、快照、申请人资料、有效标准及本人知悉证据。缺标准可申请，选人必须具备有效标准和知悉记录。计佣确认由服务端记录主体和时间，交易条款由注入的事务端口独立写入并读回核对。
+
+[维修补确认](fr00-repair-publication-local.md#计佣告知补确认与选定)在原版本链追加记录。PRD 的 `ackPolicyId`、`acknowledgedBy`、`acknowledgedAt` 在本地分别对应 `acknowledgedPolicyId`、`policyAcknowledgedBy`、`policyAcknowledgedAt`。选人核对当前 `policyRevision`，旧记录缺修订号时须由本人重新确认。
 
 目录、内容和图片审核、资料归属与状态、政策来源和条款写读均需显式可信端口。审核与主体及内容、图片的精确绑定由注入的审核解析器负责；本地合成解析器不证明平台审核或逐请求身份。主入口默认拒绝，环境与 AppID 固定，缺端口或错配拒绝。私密地址、草稿及闲置扩展未接入公开入口，提交此类字段拒绝。非维修已知路径交回原处理器。
 
 ## 事务与恢复
+
+[维修交易详情](fr00-repair-publication-local.md#v07-b-维修服务详情)通过 HTTP `POST /api/v1/trade/get` 和云事件 `trade.get` 查询。只接受交易 ID 与空载荷，HTTP 禁止缓存。复用交易双方及选中申请关联校验，单独核对现行条款和完整状态，不读取私密授权值，不写回执。单笔试跑入口仍限原批准范围。
 
 业务写入与公开回执共用事务，条款失败或回执失败整笔回滚。公开回执仅存原请求号、摘要、对象与非敏感结果投影。查询按可信主体、原对象、操作和原键读取，并复核业务关联；查询号与原请求号分离。相同键异载荷拒绝，历史结果在状态变化后仍按原版本读取。查回不重跑写命令。条款端口及新增关联仅为本地候选，正式物理映射、唯一索引、ID 长度、权限与运行时事务仍需分别验证。
 

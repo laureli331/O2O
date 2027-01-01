@@ -38,6 +38,11 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/commission-policy.ts';
     export * from './packages/shared/src/contracts/repair-public-command.ts';
     export * from './packages/shared/src/contracts/operation-result-query.ts';
+    export * from './packages/shared/src/application/repair-publication-client.ts';
+    export * from './packages/shared/src/application/repair-selection-client.ts';
+    export * from './packages/shared/src/application/use-repair-detail.ts';
+    export * from './packages/shared/src/application/use-repair-orders.ts';
+    export * from './packages/wechat-adapter/src/repair.ts';
   ` },
   bundle: true, platform: 'node', format: 'cjs', write: false,
 });
@@ -174,14 +179,17 @@ function fixture(context, demandKind, settings = {}) {
     const existing = session.writes.get(rowKey) ?? session.snapshot.get(rowKey);
     if (action === 'database.getDocument') {
       const filter = params.query && EJSON.parse(params.query);
-      if (name === notices && filter && typeof filter.recipientId === 'string') {
+      const field = name === notices ? 'recipientId' : name === applications ? 'applicantAccountId'
+        : name === 'sp08_selection_trades' ? (filter?.publisherAccountId ? 'publisherAccountId' : 'applicantAccountId') : null;
+      if (field && filter && typeof filter[field] === 'string') {
         assert.equal(typeof transactionId, 'string');
         assert.deepEqual(EJSON.parse(params.order), { _id: -1 });
         const combined = new Map([...session.snapshot, ...session.writes]);
-        const rows = [...combined].filter(([key, row]) => key.startsWith(name + '/') && row.recipientId === filter.recipientId)
+        const rows = [...combined].filter(([key, row]) => key.startsWith(name + '/') && row[field] === filter[field])
           .map(([, row]) => row).sort((a, b) => a._id < b._id ? 1 : a._id > b._id ? -1 : 0)
           .slice(params.offset ?? 0, (params.offset ?? 0) + params.limit);
         const projection = params.projection && EJSON.parse(params.projection);
+        assert.deepEqual(projection, { _id: 1, [field]: 1 });
         return { data: { list: rows.map(row => JSON.stringify(projection
           ? Object.fromEntries(Object.entries(row).filter(([field]) => projection[field] === 1)) : row)) }, requestId };
       }
@@ -2732,6 +2740,11 @@ function publicRepairFixture(t) {
     configurationVersion: '2026-12-11', revision: 1, approvedBy: 'synthetic-operator', basis: '服务费',
     effectiveAt: Date.parse('2026-12-01T00:00:00Z'), expiresAt: null, rateBps: 500, capFen: null });
   const trusted = {
+    async catalogLabels(tx, communityId, categoryId) {
+      const community = await readCloudBaseTransactionDocument(tx, catalog, communityId);
+      const category = await readCloudBaseTransactionDocument(tx, catalog, categoryId);
+      return community && category ? { community: community.name, category: category.name } : null;
+    },
     async catalog(tx, account, form) {
       if (account !== owner) return null;
       const community = await readCloudBaseTransactionDocument(tx, catalog, form.communityId);
@@ -2789,6 +2802,550 @@ function publicRepairFixture(t) {
     bundle, notifications, config, contactVersions, contacts, objections };
 }
 
+for (const firstCommit of ['update', 'select']) test('FR00-72 application update and selection overlap: ' + firstCommit + ' commits first', async t => {
+  const { f, post, publish, lookup } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  const { revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const terms = { revisionId, timeVersion: 1, priceVersion: 1, terms: { note: '初次申请', estimateYuan: '30' } };
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { ...terms, profileId: 'profile-1', policyId: 'policy-1', acknowledged: true },
+  }, provider)).body.value;
+  const edit = { protocolVersion: 1, requestId: 'edit', operationKey: 'edit', objectId: first.applicationId,
+    expectedVersion: first.version, operation: 'update', payload: { ...terms, terms: { note: '新说明' } } };
+  const select = { protocolVersion: 1, requestId: 'select', operationKey: 'select', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'selectApplicant', payload: { applicationId: first.applicationId, applicationVersion: first.version,
+      applicationRevisionId: first.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  const actions = {
+    update: () => post('/api/v1/application/update', edit, provider),
+    select: () => post('/api/v1/trade/selectApplicant', select),
+  };
+  const second = firstCommit === 'update' ? 'select' : 'update';
+  const paused = latch();
+  const resume = latch();
+  f.pauseBeforeFacts(async () => { f.pauseBeforeFacts(undefined); paused.release(); await resume.waiting; });
+  const delayed = actions[second]();
+  await Promise.race([paused.waiting, delayed.then(() => assert.fail('expected overlapping qualification read'))]);
+  try { assert.equal((await actions[firstCommit]()).body.status, 'succeeded'); }
+  finally { resume.release(); }
+  assert.equal((await delayed).body.status, 'unknown');
+  const main = f.read(applications, first.applicationId);
+  const selected = firstCommit === 'select';
+  assert.equal(main.status, selected ? 'selected' : 'active');
+  assert.equal(main.version, selected ? 1 : 2);
+  assert.equal(f.all('sp08_selection_trades').length, selected ? 1 : 0);
+  assert.equal(f.read(repair.collections.applicationRevisions, fixtureApplicationRevisionId(first.applicationId, 2)) !== undefined, !selected);
+  assert.equal((await lookup(first.applicationId, 'application', 'update', 'edit', provider)).status, selected ? 'unknown' : 'succeeded');
+  assert.equal((await lookup(roundId, 'trade', 'selectApplicant', 'select')).status, selected ? 'succeeded' : 'unknown');
+});
+
+test('FR00-72 update preserves rank, guards ownership and versions, rolls back every write and recovers the original', async t => {
+  const { f, post, publish, lookup, gateway } = publicRepairFixture(t);
+  const { collections } = f.gatewayConfig;
+  const provider = { ...invocation, openId: 'provider' };
+  const { demandId, revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const terms = { revisionId, timeVersion: 1, priceVersion: 1, terms: { note: '初次申请', estimateYuan: '30' } };
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { ...terms, profileId: 'profile-1', policyId: 'policy-1', acknowledged: true },
+  }, provider)).body.value;
+  const original = f.read(repair.collections.applicationRevisions, first.applicationRevisionId);
+  const request = { protocolVersion: 1, requestId: 'edit', operationKey: 'edit', objectId: first.applicationId,
+    expectedVersion: first.version, operation: 'update', payload: { ...terms, terms: { note: '改为下午' } } };
+  const edit = (input = request, caller = provider) => post('/api/v1/application/update', input, caller);
+  f.setClock(first.rankAt + 500);
+  const snapshot = () => [f.businessState(), f.all(collections.applicationPrivate), f.all(collections.idempotency), f.all(tables.controls)];
+  const before = snapshot();
+  assert.equal((await edit(request, invocation)).body.error.code, 'ACCESS_DENIED');
+  assert.equal((await edit({ ...request, expectedVersion: 2 })).body.error.code, 'APPLICATION_LOCKED');
+  for (const payload of [{ revisionId: 'other' }, { timeVersion: 2 }, { priceVersion: 2 }]) {
+    assert.equal((await edit({ ...request, payload: { ...request.payload, ...payload } })).body.error.code, 'APPLICATION_STALE');
+  }
+  for (const payload of [{ policyId: 'fake' }, { profileId: 'other' }, { terms: { estimateYuan: '1.001' } }]) {
+    assert.equal((await edit({ ...request, payload: { ...request.payload, ...payload } })).body.status, 'rejected');
+  }
+  assert.deepEqual(snapshot(), before);
+  for (const name of [repair.collections.applicationRevisions, collections.applicationPrivate, collections.idempotency]) {
+    f.failInsert(name);
+    assert.equal((await edit()).body.status, 'unknown');
+    assert.deepEqual(snapshot(), before);
+  }
+  f.failInsert(undefined);
+  f.failUpdate(applications, 0);
+  assert.equal((await edit()).body.status, 'unknown');
+  assert.deepEqual(snapshot(), before);
+  f.failUpdate(undefined);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await edit()).body.status, 'unknown');
+  const offset = f.calls.length;
+  const reply = await lookup(first.applicationId, 'application', 'update', 'edit', provider);
+  const result = reply.value.original;
+  assert.deepEqual(result, { status: 'succeeded', requestId: 'edit', value: {
+    version: 2, applicationRevisionId: fixtureApplicationRevisionId(first.applicationId, 2), rankAt: first.rankAt,
+  } });
+  assert.equal((await lookup(first.applicationId, 'application', 'update', 'edit')).status, 'unknown');
+  assert.equal((await lookup(roundId, 'application', 'update', 'edit', provider)).status, 'unknown');
+  assert.deepEqual((await edit({ ...request, requestId: 'repeat' })).body, result);
+  assert.equal((await edit({ ...request, payload: terms })).body.error.code, 'OPERATION_KEY_CONFLICT');
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const revision = f.read(repair.collections.applicationRevisions, result.value.applicationRevisionId);
+  assert.equal(revision.createdAt, first.rankAt + 500);
+  assert.equal(revision.policyAcknowledgedAt, original.policyAcknowledgedAt);
+  assert.deepEqual(f.read(repair.collections.applicationRevisions, first.applicationRevisionId), original);
+  assert.equal(f.read(collections.applicationPrivate, first.applicationRevisionId).estimatedServiceFeeFen, 3000);
+  assert.equal(f.read(collections.applicationPrivate, revision._id).estimatedServiceFeeFen, null);
+  assert.equal((await gateway.readLocalDetail(demandId, 'candidates', invocation)).candidates[0].note, '改为下午');
+  const oldSelect = { protocolVersion: 1, requestId: 'stale', operationKey: 'stale', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'selectApplicant', payload: { applicationId: first.applicationId, applicationVersion: first.version,
+      applicationRevisionId: first.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
+  assert.equal((await post('/api/v1/trade/selectApplicant', oldSelect)).body.error.code, 'APPLICATION_STALE');
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  const withdraw = { ...request, operation: 'withdraw', requestId: 'withdraw', operationKey: 'withdraw',
+    expectedVersion: 2, payload: { roundId } };
+  assert.equal((await post('/api/v1/application/withdraw', withdraw, provider)).body.status, 'succeeded');
+  assert.equal((await edit({ ...request, expectedVersion: 3, operationKey: 'after-withdraw' })).body.error.code, 'APPLICATION_LOCKED');
+  assert.deepEqual(await lookup(first.applicationId, 'application', 'update', 'edit', provider), reply);
+});
+
+test('FR00-72 only the applicant can acknowledge a restored policy, preserving terms and recovering the original receipt', async t => {
+  const { f, post, publish, lookup, gateway, policies, termsCollection } = publicRepairFixture(t);
+  const { collections } = f.gatewayConfig;
+  const provider = { ...invocation, openId: 'provider' };
+  const { demandId, revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+      terms: { note: '原说明', estimateYuan: '12.30' } },
+  }, provider)).body.value;
+  const { applicationId, applicationRevisionId } = first;
+  const request = { protocolVersion: 1, requestId: 'ack', operationKey: 'ack', objectId: applicationId,
+    expectedVersion: 1, operation: 'ackPolicy', payload: { applicationRevisionId, policyId: 'policy-1', confirmed: true } };
+  const ack = (input = request, caller = provider) => post('/api/v1/application/ackPolicy', input, caller);
+  const candidates = async () => (await gateway.readLocalDetail(demandId, 'candidates', invocation)).candidates[0];
+  const select = (row, key) => post('/api/v1/trade/selectApplicant', {
+    protocolVersion: 1, requestId: key, operationKey: key, objectId: roundId, expectedVersion: roundVersion,
+    operation: 'selectApplicant', payload: { applicationId, applicationVersion: row.applicationVersion,
+      applicationRevisionId: row.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' },
+  });
+  const original = await candidates();
+  assert.equal(original.policyId, undefined);
+  const policy = f.read(policies, 'applicant:policy-1');
+  f.setClock(first.rankAt + 500);
+  f.seed(policies, 'applicant:policy-1', { ...policy, active: false });
+  assert.equal((await ack()).body.error.code, 'POLICY_CHANGED');
+  f.seed(policies, 'applicant:policy-1', policy);
+  const snapshot = () => [f.businessState(), f.all(collections.applicationPrivate), f.all(collections.idempotency), f.all(tables.controls)];
+  const before = snapshot();
+  assert.equal((await ack(request, invocation)).body.error.code, 'ACCESS_DENIED');
+  assert.equal((await ack({ ...request, expectedVersion: 2 })).body.error.code, 'APPLICATION_LOCKED');
+  for (const payload of [{ confirmed: false }, { accountId: 'applicant' }, { terms: {} }, { applicationRevisionId: 'stale' }]) {
+    assert.equal((await ack({ ...request, payload: { ...request.payload, ...payload } })).body.status, 'rejected');
+  }
+  assert.deepEqual(snapshot(), before);
+  for (const name of [repair.collections.applicationRevisions, collections.applicationPrivate, collections.idempotency]) {
+    f.failInsert(name);
+    assert.equal((await ack()).body.status, 'unknown');
+    assert.deepEqual(snapshot(), before);
+  }
+  f.failInsert(undefined);
+  f.failUpdate(applications, 0);
+  assert.equal((await ack()).body.status, 'unknown');
+  assert.deepEqual(snapshot(), before);
+  f.failUpdate(undefined);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await ack()).body.status, 'unknown');
+  const offset = f.calls.length;
+  const recover = () => lookup(applicationId, 'application', 'ackPolicy', 'ack', provider);
+  const reply = await recover();
+  const result = reply.value.original;
+  assert.deepEqual(result, { status: 'succeeded', requestId: 'ack', value: {
+    version: 2, policyId: 'policy-1', acknowledgedAt: first.rankAt + 500,
+  } });
+  assert.equal((await lookup(applicationId, 'application', 'ackPolicy', 'ack')).status, 'unknown');
+  assert.equal((await lookup(roundId, 'application', 'ackPolicy', 'ack', provider)).status, 'unknown');
+  assert.deepEqual((await ack({ ...request, requestId: 'repeat' })).body, result);
+  assert.equal((await ack({ ...request, payload: { ...request.payload, policyId: 'other' } })).body.error.code, 'OPERATION_KEY_CONFLICT');
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const fresh = await candidates();
+  assert.equal(fresh.applicationVersion, 2);
+  assert.equal(fresh.policyId, 'policy-1');
+  assert.equal(fresh.rankAt, original.rankAt);
+  assert.equal(fresh.note, '原说明');
+  assert.equal(fresh.estimate, '12.30');
+  assert.equal(fresh.edited, false);
+  const revision = f.read(repair.collections.applicationRevisions, fresh.applicationRevisionId);
+  assert.equal(revision.previousRevisionId, applicationRevisionId);
+  assert.equal(revision.policyRevision, policy.revision);
+  assert.equal(revision.policyAcknowledgedBy, 'applicant');
+  assert.equal(f.read(repair.collections.applicationRevisions, applicationRevisionId).acknowledgedPolicyId, undefined);
+  assert.equal(f.read(collections.applicationPrivate, applicationRevisionId).estimatedServiceFeeFen, 1230);
+  const again = { ...request, requestId: 'again', operationKey: 'again', expectedVersion: 2,
+    payload: { ...request.payload, applicationRevisionId: fresh.applicationRevisionId } };
+  assert.equal((await ack(again)).body.error.code, 'APPLICATION_LOCKED');
+  assert.equal((await select(original, 'old')).body.error.code, 'APPLICATION_STALE');
+  f.seed(policies, 'applicant:policy-1', { ...policy, revision: 2 });
+  assert.equal((await candidates()).policyId, undefined);
+  assert.equal((await select(fresh, 'changed')).body.error.code, 'POLICY_UNCONFIRMED');
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  f.setClock(first.rankAt + 1000);
+  assert.equal((await ack(again)).body.status, 'succeeded');
+  const current = await candidates();
+  assert.equal(current.rankAt, first.rankAt);
+  assert.equal((await select(current, 'selected')).body.status, 'succeeded');
+  assert.equal(f.all(termsCollection)[0].policyAcknowledgedAt, first.rankAt + 1000);
+  assert.deepEqual(await recover(), reply);
+});
+
+for (const winner of ['ackPolicy', 'withdraw']) test('FR00-72 concurrent acknowledgement and withdrawal: ' + winner + ' commits first', async t => {
+  const { f, post, publish, lookup } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  const { revisionId, roundId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  const first = (await post('/api/v1/application/submit', {
+    protocolVersion: 1, requestId: 'first', operationKey: 'first', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1', terms: {} },
+  }, provider)).body.value;
+  const send = (operation, version = 1) => post('/api/v1/application/' + operation, {
+    protocolVersion: 1, requestId: operation, operationKey: operation, objectId: first.applicationId, expectedVersion: version,
+    operation, payload: operation === 'withdraw' ? { roundId }
+      : { applicationRevisionId: first.applicationRevisionId, policyId: 'policy-1', confirmed: true },
+  }, provider);
+  const loser = winner === 'ackPolicy' ? 'withdraw' : 'ackPolicy';
+  const paused = latch();
+  const resume = latch();
+  f.onCommit(async session => {
+    if (!session.writes.size) return false;
+    f.onCommit(undefined);
+    paused.release();
+    await resume.waiting;
+    return false;
+  });
+  const delayed = send(loser);
+  await Promise.race([paused.waiting, delayed.then(() => assert.fail('expected overlapping writes'))]);
+  try { assert.equal((await send(winner)).body.status, 'succeeded'); }
+  finally { resume.release(); }
+  assert.equal((await delayed).body.status, 'unknown');
+  const main = f.read(applications, first.applicationId);
+  assert.equal(main.version, 2);
+  assert.equal(main.status, winner === 'withdraw' ? 'withdrawn' : 'active');
+  assert.equal(f.read(repair.collections.applicationRevisions, main.activeRevisionId).action, winner);
+  assert.equal((await lookup(first.applicationId, 'application', loser, loser, provider)).status, 'unknown');
+  if (winner === 'ackPolicy') assert.equal((await send('withdraw', 2)).body.status, 'succeeded');
+  assert.equal((await lookup(first.applicationId, 'application', winner, winner, provider)).status, 'succeeded');
+});
+
+test('FR00-72 page flow requires consent, preserves the original command and restores the candidate choice', async t => {
+  const { f, gateway, post, publish, policies } = publicRepairFixture(t);
+  const { demandId } = (await post('/api/v1/demand/publish', publish)).body.value;
+  const provider = { ...invocation, openId: 'provider' };
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  let sequence = 0;
+  const calls = [];
+  function screen(caller) {
+    let saved = null;
+    const send = module => request => {
+      calls.push(module);
+      return gateway.cloud({ module, request }, caller);
+    };
+    const ports = {
+      read: action => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1'),
+      client: loaded.exports.createRepairSelectionClient({
+        createRequestId: () => 'screen-' + ++sequence,
+        storage: { read: () => saved, save: value => { saved = value; }, clear: () => { saved = null; } },
+        transport: { application: send('application'), selectApplicant: send('trade'), getResult: send('operation') },
+      }),
+    };
+    const states = [];
+    return () => {
+      let index = 0;
+      return loaded.exports.useRepairDetail(initial => {
+        const key = index++;
+        if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+        return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+      }, ports);
+    };
+  }
+  const policy = f.read(policies, 'applicant:policy-1');
+  f.seed(policies, 'applicant:policy-1', { ...policy, active: false });
+  const applicant = screen(provider);
+  await applicant().load('detail');
+  applicant().openApplication();
+  applicant().setNote('上门检查');
+  assert.equal(applicant().back(), 'confirm-exit');
+  assert.equal(applicant().note, '上门检查');
+  await applicant().submit();
+  assert.deepEqual(calls, []);
+  applicant().setAccepted(true);
+  applicant().setEstimate('12.333');
+  await applicant().submit();
+  assert.deepEqual(calls, []);
+  applicant().setEstimate('');
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await applicant().submit();
+  assert.equal(applicant().pending, true);
+  await applicant().submit();
+  assert.equal(applicant().completed, '申请已提交');
+  f.seed(policies, 'applicant:policy-1', policy);
+  const confirmation = screen(provider);
+  await confirmation().load('detail');
+  assert.equal(confirmation().canAcknowledge, true);
+  confirmation().openAcknowledgement();
+  assert.equal(confirmation().heading, '确认计佣告知');
+  assert.equal(confirmation().back(), 'back');
+  assert.deepEqual(calls, ['application', 'operation']);
+  confirmation().openAcknowledgement();
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await confirmation().submit();
+  assert.equal(confirmation().pending, true);
+  await confirmation().submit();
+  assert.equal(confirmation().completed, '已确认佣金标准');
+  const editor = screen(provider);
+  await editor().load('detail');
+  assert.equal(editor().canAcknowledge, false);
+  const original = editor().own;
+  editor().openApplication();
+  assert.equal(editor().heading, '修改申请');
+  assert.equal(editor().note, '上门检查');
+  assert.equal(editor().dirty, false);
+  assert.equal(editor().canSave, false);
+  editor().setEstimate('20.50');
+  assert.equal(editor().canSave, true);
+  editor().setEstimate('');
+  assert.equal(editor().dirty, false);
+  editor().setNote('更换水龙头');
+  assert.equal(editor().back(), 'confirm-exit');
+  f.setClock(original.rankAt + 1000);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await editor().submit();
+  assert.equal(editor().pending, true);
+  await editor().submit();
+  assert.equal(editor().completed, '申请已修改');
+  const publisher = screen(invocation);
+  await publisher().load('detail');
+  await publisher().load('candidates');
+  const row = publisher().roster.candidates[0];
+  assert.equal(row.applicationId, original.applicationId);
+  assert.equal(row.applicationVersion, 3);
+  assert.equal(row.rankAt, original.rankAt);
+  assert.equal(row.note, '更换水龙头');
+  assert.equal(row.edited, true);
+  publisher().choose(row);
+  publisher().trackScroll(175);
+  publisher().confirm();
+  assert.equal(publisher().step, 'confirm');
+  assert.equal(publisher().back(), 'back');
+  assert.equal(publisher().choice.applicationId, row.applicationId);
+  assert.equal(publisher().scrollTop, 175);
+  assert.deepEqual(calls, ['application', 'operation', 'application', 'operation', 'application', 'operation']);
+  publisher().confirm();
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  await publisher().submit();
+  assert.equal(publisher().pending, true);
+  await publisher().submit();
+  assert.equal(publisher().completed, '已选定接单员');
+  assert.deepEqual(calls, ['application', 'operation', 'application', 'operation', 'application', 'operation', 'trade', 'operation']);
+});
+
+test('FR00-72 detail and selection client scope candidates and recover both writes without resending', async t => {
+  const { f, gateway, post, publish, profiles, policies, termsCollection } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  const visitor = { ...invocation, openId: 'visitor' };
+  const { demandId } = (await post('/api/v1/demand/publish', publish)).body.value;
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  f.seed(profiles, 'profile-1', { accountId: 'applicant', kind: 'repair', displayName: '小林', active: true });
+  const read = (caller, action = 'detail') => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1');
+  assert.equal(await read(visitor, 'candidates'), null);
+  assert.equal(await read({ ...provider, environmentId: 'wrong' }), null);
+  const detail = await read(provider);
+  assert.equal(detail.profileId, 'profile-1');
+  assert.equal(detail.policyId, 'policy-1');
+  assert.equal(detail.owner, false);
+  assert.equal(detail.candidates.length, 0);
+  assert.equal(detail.start, '2026-12-21 16:00');
+  const slots = new Map();
+  let seq = 0;
+  const writes = [];
+  const queries = [];
+  function connect(caller) {
+    const key = caller.openId;
+    const send = module => request => {
+      writes.push(request);
+      return gateway.cloud({ module, request }, caller);
+    };
+    return loaded.exports.createRepairSelectionClient({
+      createRequestId: () => 'selection-client-' + ++seq,
+      storage: { read: () => slots.get(key) ?? null, save: request => slots.set(key, request), clear: () => slots.delete(key) },
+      transport: { application: send('application'), selectApplicant: send('trade'), getResult: request => {
+        queries.push(request);
+        return gateway.cloud({ module: 'operation', request }, caller);
+      } },
+    });
+  }
+  const apply = { revisionId: detail.revisionId, timeVersion: detail.timeVersion, priceVersion: detail.priceVersion,
+    profileId: detail.profileId, terms: { note: '仅本人和发布者可见', estimateYuan: '12.30' }, policyId: detail.policyId, acknowledged: true };
+  const client = connect(provider);
+  f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'unknown');
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'unknown');
+  assert.equal(writes.length, 1);
+  assert.equal(connect(visitor).readPending().status, 'none');
+  const original = slots.get('provider');
+  assert.deepEqual(original.payload, apply);
+  const offset = f.calls.length;
+  const applied = await connect(provider).getResult();
+  assert.equal(applied.status, 'succeeded');
+  assert.equal(applied.requestId, original.requestId);
+  assert.equal(queries[0].payload.originalOperationKey, original.operationKey);
+  assert.equal(queries[0].payload.module, 'application');
+  assert.equal((await read(provider)).candidates[0].note, apply.terms.note);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const own = (await read(provider)).candidates[0];
+  assert.equal((await client.withdraw(own.applicationId, own.applicationVersion, detail.roundId)).status, 'succeeded');
+  assert.equal((await read(provider)).candidates.length, 0);
+  assert.equal((await client.submitApplication(detail.roundId, detail.roundVersion, apply)).status, 'succeeded');
+  const readOffset = f.calls.length;
+  assert.equal((await read(visitor)).candidates.length, 0);
+  assert.equal(await read(provider, 'candidates'), null);
+  assert.equal((await read(invocation)).candidates.length, 0);
+  const roster = await read(invocation, 'candidates');
+  assert.equal(roster.candidates.length, 1);
+  assert.equal(f.calls.slice(readOffset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const candidate = roster.candidates[0];
+  assert.equal(candidate.estimate, '12.30');
+  assert.equal(candidate.policyId, 'policy-1');
+  const policy = f.read(policies, 'applicant:policy-1');
+  f.seed(policies, 'applicant:policy-1', { ...policy, active: false });
+  assert.equal((await read(invocation, 'candidates')).candidates[0].policyId, undefined);
+  f.seed(policies, 'applicant:policy-1', policy);
+  assert.doesNotMatch(JSON.stringify(roster), /applicantAccountId|phone|wechatHandle|privateData/);
+  const select = { demandVersion: roster.demandVersion, applicationId: candidate.applicationId,
+    applicationVersion: candidate.applicationVersion, applicationRevisionId: candidate.applicationRevisionId,
+    timeVersion: roster.timeVersion, priceVersion: roster.priceVersion, policyId: candidate.policyId };
+  const publisher = connect(invocation);
+  assert.equal((await publisher.selectApplicant(roster.roundId, roster.roundVersion, { ...select, applicationVersion: 1 })).status, 'rejected');
+  const before = f.businessState();
+  f.failInsert(name => name === termsCollection);
+  assert.equal((await publisher.selectApplicant(roster.roundId, roster.roundVersion, select)).status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  assert.equal((await publisher.getResult()).status, 'unknown');
+  assert.equal(publisher.readPending().status, 'pending');
+  f.failInsert(undefined);
+  assert.equal(publisher.readPending().status, 'pending');
+  assert.equal(writes.length, 5);
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  assert.equal(f.all(termsCollection).length, 0);
+  assert.equal(queries[1].payload.module, 'trade');
+  assert.equal(queries[1].payload.originalOperation, 'selectApplicant');
+  assert.equal(queries[1].payload.originalOperationKey, writes[4].operationKey);
+});
+
+test('FR00-72 competing selection clients recover only the committed trade by original key', async t => {
+  const { f, gateway, post, publish, profiles, policies, termsCollection } = publicRepairFixture(t);
+  const { demandId, roundId, revisionId, roundVersion } = (await post('/api/v1/demand/publish', publish)).body.value;
+  const providers = ['provider', 'visitor'];
+  for (const [index, accountId] of ['applicant', 'other'].entries()) {
+    const profileId = 'profile-' + (index + 1);
+    f.qualify(accountId);
+    f.seed(tables.controls, accountId, { accountId, revision: 0 });
+    f.seed(profiles, profileId, { accountId, kind: 'repair', active: true, displayName: '小' + index });
+    f.seed(policies, accountId + ':policy-1', { ...f.read(policies, 'applicant:policy-1'), accountId });
+    f.seed('synthetic_contact_versions', accountId, { accountId, contactVersion: 8, active: true, phoneVerification: 'verified' });
+    const result = await post('/api/v1/application/submit', { protocolVersion: 1, operation: 'submit',
+      requestId: 'apply-' + index, operationKey: 'apply-' + index, objectId: roundId, expectedVersion: roundVersion,
+      payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId, terms: { note: '申请' + index },
+        acknowledged: true, policyId: 'policy-1' } }, { ...invocation, openId: providers[index] });
+    assert.equal(result.body.status, 'succeeded');
+  }
+  const roster = await gateway.readLocalDetail(demandId, 'candidates', invocation);
+  assert.equal(roster.candidates.length, 2);
+  for (const [index, openId] of providers.entries()) {
+    const own = await gateway.readLocalDetail(demandId, 'detail', { ...invocation, openId });
+    assert.deepEqual(own.candidates.map(row => row.note), ['申请' + index]);
+  }
+  let sequence = 0;
+  const clients = roster.candidates.map(() => {
+    let pending = null;
+    return loaded.exports.createRepairSelectionClient({
+      createRequestId: () => 'compete-' + ++sequence,
+      storage: { read: () => pending, save: request => { pending = request; }, clear: () => { pending = null; } },
+      transport: { selectApplicant: request => gateway.cloud({ module: 'trade', request }, invocation),
+        getResult: request => gateway.cloud({ module: 'operation', request }, invocation) },
+    });
+  });
+  const select = index => {
+    const { applicationId, applicationVersion, applicationRevisionId, policyId } = roster.candidates[index];
+    return clients[index].selectApplicant(roundId, roundVersion, { applicationId, applicationVersion, applicationRevisionId,
+      policyId, demandVersion: roster.demandVersion, timeVersion: roster.timeVersion, priceVersion: roster.priceVersion });
+  };
+  const pause = latch();
+  const resume = latch();
+  f.onCommit(async session => {
+    if (!session.writes.size) return false;
+    f.onCommit(undefined);
+    pause.release();
+    await resume.waiting;
+    return false;
+  });
+  const first = select(0);
+  await Promise.race([pause.waiting, first.then(() => assert.fail('expected first selection to pause before commit'))]);
+  try {
+    f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+    assert.equal((await select(1)).status, 'unknown');
+  } finally { resume.release(); }
+  assert.equal((await first).status, 'unknown');
+  const offset = f.calls.length;
+  assert.equal((await clients[0].getResult()).status, 'unknown');
+  const winner = await clients[1].getResult();
+  assert.equal(winner.status, 'succeeded');
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal(f.all('sp08_selection_receipts').length, 1);
+  assert.equal(f.all(termsCollection).length, 1);
+  assert.equal(f.all('sp08_selection_trades')[0]._id, winner.value.tradeId);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+});
+
+test('FR00-72 repair publication client recovers a lost reply through the bundled gateway', async (t) => {
+  const { f, gateway, publish } = publicRepairFixture(t);
+  const { createRepairPublicationClient, reviewRepairPublicationDraft } = loaded.exports;
+  const { form } = publish.payload;
+  const reviewed = reviewRepairPublicationDraft({
+    title: form.title, description: form.description, landmark: '', communityId: form.communityId,
+    categoryId: form.categoryId, startDate: '2026-12-21', startTime: '16:00', endDate: '2026-12-22', endTime: '12:00',
+  }, {
+    communities: [{ id: form.communityId, label: '合成社区' }],
+    categories: [{ id: form.categoryId, label: '合成分类' }],
+  });
+  assert.equal(reviewed.ok, true);
+  let stored = null;
+  let sequence = 0;
+  let writes = 0;
+  const client = createRepairPublicationClient({
+    createRequestId: () => 'repair-screen-' + ++sequence,
+    storage: { read: () => stored, save: request => { stored = request; }, clear: () => { stored = null; } },
+    transport: {
+      publish(request) {
+        writes++;
+        return gateway.cloud({ module: 'demand', request }, invocation);
+      },
+      getResult(request) { return gateway.cloud({ module: 'operation', request }, invocation); },
+    },
+  });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await client.submit(reviewed.value.form)).status, 'unknown');
+  assert.equal(stored.operationKey, 'repair-screen-1');
+  const offset = f.calls.length;
+  const recovered = await client.getResult();
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(recovered.requestId, 'repair-screen-1');
+  assert.equal(recovered.value.state, 'open');
+  assert.equal(writes, 1);
+  assert.equal(stored, null);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+});
+
 test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recover by original key', async (t) => {
   const { f, termsCollection, profiles, policies, collections, gateway, post, lookup, observed, measure, publish } = publicRepairFixture(t);
   const before = f.businessState();
@@ -2824,8 +3381,13 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, revisionId: 'wrong' } }, applicant)).body.status, 'rejected');
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, priceVersion: 2 } }, applicant)).body.status, 'rejected');
   assert.equal((await post('/api/v1/application/submit', { ...apply, payload: { ...apply.payload, profileId: 'wrong' } }, applicant)).body.status, 'rejected');
+  const originalPolicy = f.read(policies, 'applicant:policy-1');
+  f.seed(policies, 'applicant:policy-1', { ...originalPolicy, active: false });
+  const applicantView = () => gateway.readLocalDetail(result.demandId, 'detail', applicant, 'profile-1', 'policy-1');
+  assert.equal((await applicantView()).policyId, undefined);
   f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
   assert.equal((await measure('submit', () => post('/api/v1/application/submit', apply, applicant))).body.status, 'unknown');
+  f.seed(policies, 'applicant:policy-1', originalPolicy);
   const applyOffset = f.calls.length;
   const applied = await measure('submitQuery', () => lookup(result.roundId, 'application', 'submit', 'apply-key', applicant));
   assert.equal(applied.value.original.requestId, 'apply-72');
@@ -2838,7 +3400,11 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
       applicationId: a.applicationId, applicationVersion: a.version, applicationRevisionId: a.applicationRevisionId,
       timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } };
   const snapshot = f.businessState();
-  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.status, 'rejected'); // no acknowledgement
+  const restored = await applicantView();
+  assert.equal(restored.policyId, 'policy-1');
+  assert.equal(restored.candidates[0].policyId, undefined);
+  assert.equal((await gateway.readLocalDetail(result.demandId, 'candidates', invocation)).candidates[0].policyId, undefined);
+  assert.equal((await post('/api/v1/trade/selectApplicant', select)).body.error.code, 'APPLICATION_STALE');
   assert.deepEqual(f.businessState(), snapshot);
   const withdrawal = { protocolVersion: 1, requestId: 'withdraw-72', operationKey: 'withdraw-key', objectId: a.applicationId,
     operation: 'withdraw', expectedVersion: a.version, payload: { roundId: result.roundId } };
@@ -3352,7 +3918,9 @@ function lifecycleFixture(t) {
       return (await tx.collection(contacts).doc(accountId).update({ contactVersion: contactVersion + 1, phone, phoneVerifiedAt })).updated;
     },
   };
-  const runtime = { ...config, publicRepair: { ...config.publicRepair, lifecycle } };
+  const protections = 'synthetic_protections';
+  const runtime = { ...config, publicRepair: { ...config.publicRepair, lifecycle,
+    readProtection: (tx, id) => readCloudBaseTransactionDocument(tx, protections, id) } };
   const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, runtime);
   const post = async (path, request, caller = invocation) => {
     const reply = await gateway.http('POST', '/api/v1/' + path, JSON.stringify(request), caller);
@@ -3373,7 +3941,7 @@ function lifecycleFixture(t) {
     f.seed(trades, id, trade);
     f.seed(facts, id, { complete: true, tradeId: id, termsId: trade.termsId, tradeVersion: trade.version, protected: false,
       effectiveDeadline: trade.dueAt, feeState: 'none', openObjectionId: trade.openObjectionId, feeObjectionId: trade.feeObjectionId,
-      pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId });
+      pendingChangeId: null, pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId });
   };
   f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
   for (const accountId of [owner, 'applicant']) {
@@ -3428,9 +3996,541 @@ function lifecycleFixture(t) {
       }
     }
   };
-  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, fees, facts, scopes, proofs, now,
+  return { ...setup, gateway, runtime, post, cloud, query, contact, list, deliver, trades, changes, fees, facts, scopes, proofs, now, protections,
     applicant, journey, pending, seedTrade, snapshot, terminal, assertRollback };
 }
+
+for (const lost of [false, true]) test('FR00-72 trade.get page opens the selected trade after ' + (lost ? 'original-key recovery' : 'direct success'), async t => {
+  const { f, gateway, post, publish, applicant, seedTrade, facts } = lifecycleFixture(t);
+  const { demandId, revisionId, roundId, roundVersion } = (await post('demand/publish', publish)).value;
+  const apply = { protocolVersion: 1, requestId: 'apply', operationKey: 'apply', objectId: roundId, expectedVersion: roundVersion,
+    operation: 'submit', payload: { revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+      terms: {}, policyId: 'policy-1', acknowledged: true } };
+  assert.equal((await post('application/submit', apply, applicant)).status, 'succeeded');
+  let sequence = 0;
+  const calls = [];
+  function screen(caller, initialTradeId) {
+    let saved = null;
+    const send = module => async request => {
+      calls.push(request.operation);
+      const result = await gateway.cloud({ module, request }, caller);
+      if (request.operation === 'selectApplicant' && result.status === 'succeeded') {
+        seedTrade(result.value.tradeId, {});
+        if (lost) return { status: 'unknown', requestId: request.requestId };
+      }
+      return result;
+    };
+    const ports = {
+      initialTradeId, read: action => gateway.readLocalDetail(demandId, action, caller, 'profile-1', 'policy-1'),
+      client: loaded.exports.createRepairSelectionClient({
+        createRequestId: () => 'view-' + ++sequence,
+        storage: { read: () => saved, save: value => { saved = value; }, clear: () => { saved = null; } },
+        transport: { application: send('application'), selectApplicant: send('trade'), getResult: send('operation'), getTrade: send('trade') },
+      }),
+    };
+    const states = [];
+    return () => {
+      let index = 0;
+      return loaded.exports.useRepairDetail(initial => {
+        const key = index++;
+        if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+        return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+      }, ports);
+    };
+  }
+  const publisher = screen(invocation);
+  await publisher().load('detail');
+  await publisher().load('candidates');
+  publisher().choose(publisher().roster.candidates[0]);
+  publisher().confirm();
+  await publisher().submit();
+  if (lost) {
+    assert.equal(publisher().pending, true);
+    assert.deepEqual(calls, ['selectApplicant']);
+    await publisher().submit();
+  }
+  const { trade, step } = publisher();
+  assert.equal(step, 'trade');
+  assert.equal(trade.role, '发布者');
+  assert.equal(trade.id, f.all('sp08_selection_trades')[0]._id);
+  assert.equal(trade.content, '请帮忙处理');
+  assert.deepEqual(calls, lost ? ['selectApplicant', 'getResult', 'get'] : ['selectApplicant', 'get']);
+  const provider = screen(applicant, trade.id);
+  await provider().load('detail');
+  assert.equal(provider().trade.role, '接单员');
+  assert.equal(provider().trade.id, trade.id);
+  assert.equal(provider().back(), 'exit');
+  assert.equal(publisher().back(), 'back');
+  assert.equal(publisher().completed, '已选定接单员');
+  assert.equal(publisher().trade, null);
+  const current = f.read(facts, trade.id);
+  f.seed(facts, trade.id, { ...current, complete: false });
+  await publisher().openTrade();
+  assert.equal(publisher().trade, null);
+  assert.match(publisher().message, /重新读取/);
+  f.seed(facts, trade.id, current);
+  await publisher().openTrade();
+  assert.equal(publisher().trade.id, trade.id);
+  assert.equal(calls.filter(op => op === 'selectApplicant').length, 1);
+});
+
+function wechatFixture(t) {
+  const setup = lifecycleFixture(t);
+  const { f, bundle, notifications, runtime } = setup;
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  let caller = invocation;
+  let wx = {};
+  let sequence = 0;
+  const storage = new Map();
+  const sent = [];
+  const config = { ...runtime, getWXContext: () => wx, readVerifiedInvocation: context => context.verified,
+    publicRepair: { ...runtime.publicRepair, readApplicantContext: async (_tx, accountId) => ({
+      accountId, ...(accountId === 'applicant' ? { profileId: 'profile-1', policyId: 'policy-1' } : {}),
+    }) } };
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, config);
+  const platform = {
+    getAccountInfoSync: () => ({ miniProgram: { appId } }),
+    async getRandomValues({ length }) { return { randomValues: new Uint8Array(length).fill(++sequence).buffer }; },
+    getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
+    getStorageSync: key => structuredClone(storage.get(key)),
+    setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
+    removeStorageSync: key => storage.delete(key),
+    cloud: {
+      init: ({ env }) => assert.equal(env, environmentId),
+      async callFunction({ name, data, config }) {
+        assert.equal(name, 'local-repair');
+        assert.equal(config.env, environmentId);
+        sent.push(data);
+        wx = { APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' };
+        return { result: await gateway.wechat(data, { verified: caller }) };
+      },
+    },
+  };
+  const open = () => loaded.exports.openWechatRepairRuntime(platform, { appId, environmentId, functionName: 'local-repair' });
+  const switchTo = openId => { caller = { ...invocation, openId }; };
+  return { ...setup, open, switchTo, platform, sent, storage, gateway, setContext: value => { wx = value; } };
+}
+
+test('FR00-72 WeChat runtime preserves scoped original keys and recovers publication, application and selection without replay', async t => {
+  const { f, open, switchTo, sent, storage, publish, seedTrade, gateway, setContext } = wechatFixture(t);
+  const lose = () => f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
+  const publisher = await open();
+  lose();
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'unknown');
+  const original = publisher.publication.readPending().request;
+  assert.equal(storage.size, 1);
+  switchTo('provider');
+  const applicant = await open();
+  assert.equal(applicant.publication.readPending().status, 'none');
+  assert.equal((await publisher.publication.getResult()).status, 'unknown');
+  assert.equal(storage.size, 1);
+  switchTo('publisher');
+  const restored = await open();
+  assert.deepEqual(restored.publication.readPending().request, original);
+  assert.equal((await restored.publication.submit(publish.payload.form)).status, 'unknown');
+  const published = await restored.publication.getResult();
+  assert.equal(published.status, 'succeeded');
+  assert.equal(storage.size, 0);
+  const { demandId, revisionId, roundId, roundVersion } = published.value;
+  switchTo('provider');
+  const detail = applicant.detail(demandId);
+  const visible = await detail.read('detail');
+  assert.equal(visible.owner, false);
+  assert.equal(visible.profileId, 'profile-1');
+  assert.equal(visible.policyId, 'policy-1');
+  assert.equal(await detail.read('candidates'), null);
+  const fields = { revisionId, timeVersion: 1, priceVersion: 1, profileId: visible.profileId,
+    terms: { note: '上门检查', estimateYuan: '12.30' }, policyId: visible.policyId, acknowledged: true };
+  lose();
+  assert.equal((await applicant.selection.submitApplication(roundId, roundVersion, fields)).status, 'unknown');
+  const pending = applicant.selection.readPending().request;
+  switchTo('publisher');
+  assert.equal((await open()).selection.readPending().status, 'none');
+  assert.equal((await applicant.selection.getResult()).status, 'unknown');
+  switchTo('provider');
+  const provider = await open();
+  assert.deepEqual(provider.selection.readPending().request, pending);
+  const applied = await provider.selection.getResult();
+  assert.equal(applied.status, 'succeeded');
+  assert.equal((await provider.detail(demandId).read('detail')).candidates[0].note, '上门检查');
+  switchTo('publisher');
+  const ownerDetail = restored.detail(demandId);
+  assert.equal((await ownerDetail.read('detail')).owner, true);
+  const roster = await ownerDetail.read('candidates');
+  const row = roster.candidates[0];
+  assert.equal(row.applicationId, applied.value.applicationId);
+  lose();
+  assert.equal((await restored.selection.selectApplicant(roundId, roundVersion, {
+    applicationId: row.applicationId, applicationRevisionId: row.applicationRevisionId, applicationVersion: row.applicationVersion,
+    demandVersion: roster.demandVersion, timeVersion: roster.timeVersion, priceVersion: roster.priceVersion, policyId: row.policyId,
+  })).status, 'unknown');
+  const selected = await (await open()).selection.getResult();
+  assert.equal(selected.status, 'succeeded');
+  assert.equal(storage.size, 0);
+  const tradeId = selected.value.tradeId;
+  seedTrade(tradeId, {});
+  assert.equal((await restored.selection.getTrade(tradeId)).trade.side, '发布方');
+  switchTo('provider');
+  const orders = await provider.orders.query('trade', { protocolVersion: 1, requestId: 'orders', objectId: 'me',
+    operation: 'list', payload: { kind: '维修', side: '相对方' } });
+  assert.equal(orders.value.items[0].tradeId, tradeId);
+  const order = provider.orders.detail(orders.value.items[0]);
+  assert.equal((await order.client.getTrade(order.initialTradeId)).trade.side, '相对方');
+  switchTo('visitor');
+  assert.equal(await provider.selection.getTrade(tradeId), null);
+  assert.equal(await (await open()).selection.getTrade(tradeId), null);
+  assert.deepEqual(sent.filter(event => event.request.operationKey).map(event => event.request.operation), ['publish', 'submit', 'selectApplicant']);
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  const providerIdentity = { ...invocation, openId: 'provider' };
+  const denied = { transportError: 'ACCESS_DENIED' };
+  const before = f.businessState();
+  const offset = f.calls.length;
+  for (const operation of ['publish', 'submit', 'selectApplicant']) {
+    const write = sent.find(event => event.request.operation === operation);
+    const lookup = sent.find(event => event.request.operation === 'getResult'
+      && event.request.payload.originalOperation === operation);
+    assert.ok(write && lookup, operation);
+    const caller = operation === 'submit' ? providerIdentity : invocation;
+    const other = caller === invocation ? providerIdentity : invocation;
+    setContext({ APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' });
+    const { source, ...identityOnly } = caller;
+    for (const event of [write, lookup]) {
+      for (const verified of [undefined, identityOnly, { ...caller, source: 'internal-job' }, other]) {
+        assert.deepEqual(await gateway.wechat(event, { verified }), denied, event.request.operation);
+      }
+    }
+  }
+  assert.equal(f.calls.length, offset);
+  assert.deepEqual(f.businessState(), before);
+  assert.ok(sent.every(event => !Object.hasOwn(event, 'openId') && !Object.hasOwn(event, 'source')));
+});
+
+test('FR00-72 WeChat runtime retains a pending command while offline, on failed recovery and across a binding change', async t => {
+  const { f, open, platform, sent, storage, publish } = wechatFixture(t);
+  const session = await open();
+  const send = platform.cloud.callFunction;
+  platform.cloud.callFunction = async options => {
+    const response = await send(options);
+    if (options.data.request.operation === 'publish') throw Error('reply lost');
+    return response;
+  };
+  assert.equal((await session.publication.submit(publish.payload.form)).status, 'unknown');
+  const original = session.publication.readPending().request;
+  const saved = [...storage.values()][0];
+  assert.deepEqual(saved.request, original);
+  platform.cloud.callFunction = async () => { throw Error('offline'); };
+  assert.equal((await session.publication.getResult()).status, 'unknown');
+  assert.deepEqual(session.publication.readPending().request, original);
+  await assert.rejects(open(), /offline/);
+  platform.cloud.callFunction = send;
+  const binding = f.read(tables.bindings, bindingId('publisher'));
+  f.seed(tables.bindings, binding._id, { ...binding, accountId: 'other' });
+  assert.equal((await open()).publication.readPending().status, 'none');
+  assert.equal((await session.publication.getResult()).status, 'unknown');
+  assert.equal(storage.size, 1);
+  f.seed(tables.bindings, binding._id, binding);
+  const restored = await open();
+  const clear = platform.removeStorageSync;
+  platform.removeStorageSync = () => { throw Error('storage unavailable'); };
+  assert.equal((await restored.publication.getResult()).status, 'storage-unavailable');
+  assert.deepEqual(restored.publication.readPending().request, original);
+  platform.removeStorageSync = clear;
+  const recovered = await restored.publication.getResult();
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(recovered.requestId, original.requestId);
+  assert.equal(storage.size, 0);
+  assert.equal(sent.filter(event => event.request.operation === 'publish').length, 1);
+  assert.ok(sent.filter(event => event.request.operation === 'getResult').every(event =>
+    event.request.payload.originalOperationKey === original.operationKey && event.request.requestId !== original.requestId));
+});
+
+test('FR00-72 WeChat runtime rejects stale source, wrong app, cross-account writes and damaged storage before dispatch', async t => {
+  const { f, open, switchTo, platform, publish, storage, sent, gateway, setContext } = wechatFixture(t);
+  const publisher = await open();
+  const session = sent[0];
+  const wx = { APPID: appId, OPENID: 'publisher', ENV: environmentId, SOURCE: 'wx_client' };
+  const denied = { transportError: 'ACCESS_DENIED' };
+  for (const patch of [{ APPID: 'wrong' }, { OPENID: 'visitor' }, { ENV: 'wrong' }, { SOURCE: 'other' }, { SOURCE: undefined }]) {
+    setContext({ ...wx, ...patch });
+    assert.deepEqual(await gateway.wechat(session, { verified: invocation }), denied);
+  }
+  setContext(wx);
+  assert.deepEqual(await gateway.wechat(session, { verified: { ...invocation, source: 'internal-job' } }), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, openId: 'publisher' }, { verified: invocation }), denied);
+  assert.deepEqual(await gateway.wechat(session, {}), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, module: 'job' }, { verified: invocation }), denied);
+  assert.deepEqual(await gateway.wechat({ ...session, request: { ...session.request, payload: { accountId: owner } } }, { verified: invocation }), denied);
+  const initial = f.businessState();
+  switchTo('provider');
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'rejected');
+  assert.deepEqual(f.businessState(), initial);
+  switchTo('publisher');
+  platform.setStorageSync = () => { throw Error('storage quota'); };
+  const count = sent.length;
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'storage-unavailable');
+  assert.equal(sent.length, count);
+  platform.setStorageSync = (key, value) => storage.set(key, { ...value, scope: 'wrong' });
+  assert.equal((await publisher.publication.submit(publish.payload.form)).status, 'storage-unavailable');
+  assert.equal(publisher.publication.readPending().status, 'storage-unavailable');
+  assert.equal(sent.length, count);
+  assert.equal(storage.size, 1);
+  platform.getAccountInfoSync = () => ({ miniProgram: { appId: 'other' } });
+  await assert.rejects(open(), /INVALID_CONFIGURATION/);
+  assert.equal(sent.length, count);
+});
+
+test('FR00-72 application.mine list keeps the tab and scroll on return and opens the current trade only once', async t => {
+  const { f, bundle, runtime, notifications, journey, applicant, trades, seedTrade, publish, post } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const current = await journey('mine-active');
+  const ended = await journey('mine-ended');
+  seedTrade(ended.tradeId, { state: 'ended', version: 2, endedAt: f.read(trades, ended.tradeId).confirmedAt });
+  const published = (await post('demand/publish', { ...publish, requestId: 'mine-apply', operationKey: 'mine-apply' })).value;
+  const first = (await post('application/submit', { protocolVersion: 1, requestId: 'apply', operationKey: 'apply', operation: 'submit',
+    objectId: published.roundId, expectedVersion: published.roundVersion, payload: { revisionId: published.revisionId,
+      timeVersion: 1, priceVersion: 1, profileId: 'profile-1', terms: { note: '上门检查' } } }, applicant)).value;
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 1 }, runtime);
+  let sequence = 0;
+  const operations = [];
+  const query = (module, request) => {
+    operations.push(request.operation);
+    return gateway.cloud({ module, request }, applicant);
+  };
+  const createRequestId = () => 'mine-' + ++sequence;
+  const ports = { query, createRequestId, detail: entry => ({
+    read: action => gateway.readLocalDetail(entry.demandId, action, applicant, 'profile-1', 'policy-1'),
+    client: loaded.exports.createRepairSelectionClient({ createRequestId, storage: { read: () => null },
+      transport: { getTrade: request => query('trade', request) } }),
+  }) };
+  const states = [];
+  const screen = () => {
+    let index = 0;
+    return loaded.exports.useRepairOrders(initial => {
+      const key = index++;
+      if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+      return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+    }, ports);
+  };
+  await screen().load();
+  assert.deepEqual(operations, ['mine', 'list']);
+  while (screen().more) await screen().load(true);
+  assert.deepEqual(screen().rows.map(row => row.id), [first.applicationId]);
+  screen().open(screen().rows[0].entry);
+  assert.equal((await screen().selected.read('detail')).candidates[0].applicationId, first.applicationId);
+  screen().close(false);
+  screen().switchTab('trades');
+  while (screen().more) await screen().load(true);
+  assert.deepEqual(screen().rows.map(row => row.id), [current.tradeId]);
+  screen().trackScroll(180);
+  screen().open(screen().rows[0].entry);
+  const detail = screen().selected;
+  assert.equal(detail.initialTradeId, current.tradeId);
+  assert.equal((await detail.client.getTrade(detail.initialTradeId)).trade.side, '相对方');
+  screen().trackScroll(0);
+  screen().close(false);
+  assert.equal(screen().tab, 'trades');
+  assert.equal(screen().scrollTop, 180);
+  screen().switchTab('history');
+  assert.equal(screen().scrollTop, 0);
+  assert.deepEqual(screen().rows.map(row => row.id), [ended.tradeId]);
+  assert.equal(operations.filter(op => op === 'get').length, 1);
+  assert.ok(operations.every(op => ['get', 'mine', 'list'].includes(op)));
+  await screen().load();
+  const previous = ports.query;
+  ports.query = async (module, request) => module === 'trade' ? { status: 'unknown', requestId: request.requestId } : previous(module, request);
+  await screen().load(true);
+  assert.equal(screen().ready, false);
+  assert.deepEqual(screen().rows, []);
+  assert.match(screen().message, /重新加载/);
+});
+
+test('FR00-72 application.mine and trade.list page by verified owner and role, reject swapped cursors and retain history', async t => {
+  const { f, bundle, runtime, notifications, journey, gateway, applicant, seedTrade, trades, post, cloud } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const first = await journey('order-a');
+  const second = await journey('order-b');
+  const third = await journey('order-c');
+  for (const [tradeId, state] of [[first.tradeId, 'cancelled'], [second.tradeId, 'ended']]) {
+    seedTrade(tradeId, { state, version: 2, endedAt: f.read(trades, tradeId).confirmedAt });
+  }
+  const paging = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 1 }, runtime);
+  const query = (operation, payload = {}) => ({ protocolVersion: 1, requestId: 'orders', operation, objectId: 'me', payload });
+  const list = (payload, caller = applicant) => paging.cloud({ module: 'trade', request: query('list', payload) }, caller);
+  const mine = (payload, caller = applicant) => paging.cloud({ module: 'application', request: query('mine', payload) }, caller);
+  const initial = f.calls.length;
+  const page = await list({ side: '相对方' });
+  assert.equal(page.status, 'succeeded');
+  assert.equal(page.value.items.length, 1);
+  const cursor = page.value.nextCursor;
+  assert.ok(cursor);
+  const secondPage = await list({ side: '相对方', cursor });
+  const last = await list({ side: '相对方', cursor: secondPage.value.nextCursor });
+  assert.equal(last.value.nextCursor, undefined);
+  const items = [page, secondPage, last].flatMap(result => result.value.items);
+  assert.deepEqual(new Set(items.map(item => item.tradeId)), new Set([first.tradeId, second.tradeId, third.tradeId]));
+  assert.deepEqual(new Set(items.map(item => item.state)), new Set(['active', 'cancelled', 'ended']));
+  assert.ok(items.every(item => item.side === '相对方'));
+  assert.doesNotMatch(JSON.stringify(items), /accountId|serviceAddress|phone|proof|contact|合成详址/i);
+  assert.equal((await list({ side: '发布方' }, invocation)).value.items[0].side, '发布方');
+  assert.deepEqual((await list({ side: '发布方' })).value.items, []);
+  assert.deepEqual((await list({}, { ...invocation, openId: 'visitor' })).value.items, []);
+  assert.deepEqual((await mine({}, invocation)).value.items, []);
+  assert.equal((await list({ state: 'ended' })).value.items[0].tradeId, second.tradeId);
+  const applicationsPage = await mine();
+  assert.equal(applicationsPage.value.items[0].state, '已选中');
+  assert.ok(applicationsPage.value.nextCursor);
+  assert.equal((await mine({ cursor: applicationsPage.value.nextCursor })).value.items.length, 1);
+  for (const result of [await mine({ cursor }), await list({ side: '相对方', cursor }, invocation),
+    await list({ side: '发布方', cursor }), await list({ side: '相对方', state: 'active', cursor }), await list({ side: '相对方', cursor: cursor + 'x' })]) {
+    assert.equal(result.error.code, 'CURSOR_INVALID');
+  }
+  for (const payload of [{ accountId: 'applicant' }, { kind: '跑腿' }, { side: 'fake' }, { state: 'wrong' }]) {
+    assert.equal((await list(payload)).status, 'rejected');
+  }
+  const reply = await gateway.http('POST', '/api/v1/application/mine', JSON.stringify(query('mine')), applicant);
+  assert.equal(reply.headers['Cache-Control'], 'no-store');
+  assert.equal(JSON.parse(reply.body).value.items.length, 3);
+  assert.equal((await post('trade/list', { ...query('list'), objectId: owner })).status, 'rejected');
+  assert.equal((await cloud('application', { ...query('mine'), operationKey: 'fake' }, applicant)).status, 'rejected');
+  assert.equal(f.calls.slice(initial).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  const trade = f.read(trades, third.tradeId);
+  f.seed(trades, third.tradeId, { ...trade, applicationRevisionId: 'other' });
+  assert.equal((await cloud('trade', query('list'), applicant)).status, 'unknown');
+});
+
+test('FR00-72 application.mine distinguishes active, withdrawn, invalidated and losing applications from selected trades', async t => {
+  const { f, post, publish, applicant, profiles, policies, now, contactVersions } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const other = { ...invocation, openId: 'visitor' };
+  f.seed(tables.controls, 'other', { accountId: 'other', revision: 0 });
+  f.qualify('other');
+  f.seed(contactVersions, 'other', { accountId: 'other', contactVersion: 8, active: true, phoneVerification: 'verified' });
+  f.seed(profiles, 'other-profile', { accountId: 'other', kind: 'repair', active: true });
+  f.seed(policies, 'other:policy-1', { ...f.read(policies, 'applicant:policy-1'), accountId: 'other' });
+  const make = async name => {
+    const published = (await post('demand/publish', { ...publish, requestId: name, operationKey: name,
+      payload: { form: publish.payload.form } })).value;
+    const apply = { protocolVersion: 1, requestId: 'apply-' + name, operationKey: 'apply-' + name,
+      operation: 'submit', objectId: published.roundId, expectedVersion: published.roundVersion,
+      payload: { revisionId: published.revisionId, timeVersion: 1, priceVersion: 1, profileId: 'profile-1',
+        policyId: 'policy-1', acknowledged: true, terms: { note: '本人的说明', estimateYuan: '12.30' } } };
+    const own = (await post('application/submit', apply, applicant)).value;
+    return { published, apply, own };
+  };
+  const active = await make('active');
+  const withdrawn = await make('withdrawn');
+  const lost = await make('lost');
+  const read = async (caller = applicant, payload = {}) => (await post('application/mine',
+    { protocolVersion: 1, requestId: 'mine', objectId: 'me', operation: 'mine', payload }, caller)).value.items;
+  assert.equal((await post('application/withdraw', { protocolVersion: 1, requestId: 'withdraw', operationKey: 'withdraw',
+    objectId: withdrawn.own.applicationId, expectedVersion: 1, operation: 'withdraw', payload: { roundId: withdrawn.published.roundId } }, applicant)).status, 'succeeded');
+  const competitor = (await post('application/submit', { ...lost.apply, requestId: 'competitor', operationKey: 'competitor',
+    payload: { ...lost.apply.payload, profileId: 'other-profile', terms: { note: '对方说明' } } }, other)).value;
+  assert.ok(competitor);
+  assert.equal((await post('trade/selectApplicant', { protocolVersion: 1, requestId: 'selected', operationKey: 'selected',
+    objectId: lost.published.roundId, expectedVersion: lost.published.roundVersion, operation: 'selectApplicant',
+    payload: { applicationId: competitor.applicationId, applicationVersion: competitor.version,
+      applicationRevisionId: competitor.applicationRevisionId, demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'policy-1' } })).status, 'succeeded');
+  const results = await read();
+  const states = Object.fromEntries(results.map(item => [item.applicationId, item.state]));
+  assert.equal(states[active.own.applicationId], '申请中');
+  assert.equal(states[withdrawn.own.applicationId], '已撤回');
+  assert.equal(states[lost.own.applicationId], '未选中');
+  assert.equal(f.read(applications, lost.own.applicationId).status, 'active');
+  assert.ok(results.every(item => item.note === '本人的说明' && item.estimateFen === 1230));
+  assert.equal((await read(other))[0].state, '已选中');
+  assert.equal((await read(applicant, { state: '未选中' })).length, 1);
+  assert.deepEqual((await post('trade/list', { protocolVersion: 1, requestId: 'list', objectId: 'me', operation: 'list', payload: {} }, applicant)).value.items, []);
+  f.setClock(now() + 7 * 86400000);
+  assert.equal((await read(applicant, { state: '已失效' }))[0].applicationId, active.own.applicationId);
+});
+
+test('FR00-72 trade.get serves the two parties only, rechecks the selected trade and never writes or discloses contact fields', async t => {
+  const { f, gateway, post, cloud, journey, applicant, trades, facts, termsCollection, snapshot } = lifecycleFixture(t);
+  const { tradeId, termsId, dueAt, roundId } = await journey('trade-view');
+  const request = { protocolVersion: 1, requestId: 'trade-read', operation: 'get', objectId: tradeId, payload: {} };
+  const initial = snapshot();
+  const offset = f.calls.length;
+  const response = await gateway.http('POST', '/api/v1/trade/get', JSON.stringify(request), invocation);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  const publisher = JSON.parse(response.body);
+  assert.equal(publisher.status, 'succeeded');
+  const { value } = publisher;
+  assert.deepEqual(value.trade, { tradeId, termsId, dueAt, roundId, state: 'active', version: 1, kind: '维修', side: '发布方' });
+  assert.equal(value.terms.content, '请帮忙处理');
+  assert.equal(value.feeState, '待定');
+  assert.deepEqual(value.changes, []);
+  assert.deepEqual(value.objections, []);
+  assert.deepEqual(value.actions, ['trade.get']);
+  const receiver = await cloud('trade', request, applicant);
+  assert.deepEqual(receiver.value, { ...value, trade: { ...value.trade, side: '相对方' } });
+  assert.doesNotMatch(JSON.stringify(receiver), /合成详址|00000000001|synthetic-wechat|accountId|phone|serviceAddress|proofIds/i);
+  assert.deepEqual(snapshot(), initial);
+  assert.equal(f.calls.slice(offset).some(call => /database\.(modify|insert|delete)Document/.test(call.action)), false);
+  for (const caller of [{ ...invocation, openId: 'unknown' }, { ...invocation, appId: 'other' }]) {
+    assert.equal((await cloud('trade', request, caller)).status, 'rejected');
+  }
+  for (const extra of [{ expectedVersion: 1 }, { operationKey: 'x' }, { payload: { viewerId: owner } }, { objectId: roundId }]) {
+    assert.equal((await post('trade/get', { ...request, ...extra })).status, 'rejected');
+  }
+  const current = f.read(facts, tradeId);
+  for (const patch of [{ complete: false }, { pendingChangeId: undefined }, { tradeVersion: 2 }, { termsId: 'wrong' },
+    { protected: true }, { feeState: 'pending' }, { openObjectionId: 'stale' }]) {
+    f.seed(facts, tradeId, { ...current, ...patch });
+    assert.equal((await post('trade/get', request)).error.code, 'TRADE_NOT_VISIBLE');
+  }
+  f.seed(facts, tradeId, current);
+  const terms = f.read(termsCollection, termsId);
+  f.seed(termsCollection, termsId, { ...terms, serviceAddress: 'private' });
+  assert.equal((await post('trade/get', request)).status, 'rejected');
+  f.seed(termsCollection, termsId, terms);
+  const trade = f.read(trades, tradeId);
+  f.seed(trades, tradeId, { ...trade, applicationRevisionId: 'wrong' });
+  assert.equal((await post('trade/get', request)).status, 'rejected');
+  for (const state of ['ended', 'cancelled']) {
+    f.seed(trades, tradeId, { ...trade, version: 2, state, endedAt: trade.confirmedAt });
+    f.seed(facts, tradeId, { ...current, tradeVersion: 2 });
+    const result = await post('trade/get', request, applicant);
+    assert.equal(result.value.trade.state, state);
+    assert.equal(result.value.trade.endedAt, trade.confirmedAt);
+  }
+});
+
+test('FR00-72 trade.get checks current change, objection and protection records and rejects cross-trade links', async t => {
+  const { f, post, journey, applicant, trades, facts, changes, objections, protections, now, pending, seedTrade } = lifecycleFixture(t);
+  const { tradeId, termsId, dueAt } = await journey('trade-links');
+  const read = () => post('trade/get', { protocolVersion: 1, requestId: 'read', operation: 'get', objectId: tradeId, payload: {} }, applicant);
+  const extension = pending(tradeId, 'extension');
+  const change = { ...f.read(changes, extension), dueAt: dueAt + 1000, privateNote: 'secret' };
+  f.seed(changes, extension, change);
+  const protection = { tradeId, termsId, incidentId: 'incident', version: 1, state: '恢复保护', checkedAt: now(), protectUntil: dueAt + 500 };
+  f.seed(protections, 'protection', protection);
+  const objection = { tradeId, version: 1, kind: 'delivery', state: 'active', receivedAt: now(), lastNoteSeq: 0,
+    effectiveDeadline: dueAt, openedBy: owner, neededFields: ['phone'], viewerId: 'applicant' };
+  f.seed(objections, 'objection', objection);
+  seedTrade(tradeId, { openObjectionId: 'objection', activeProtectionIds: ['protection'] });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), protected: true, effectiveDeadline: protection.protectUntil });
+  const { value } = await read();
+  assert.equal(value.protectionUntil, protection.protectUntil);
+  assert.deepEqual(value.changes, [{ changeId: extension, kind: 'extension', dueAt: change.dueAt, version: 1,
+    baseTermsId: termsId, decisionAllowed: false, state: 'pending' }]);
+  assert.deepEqual(value.objections, [{ objectionId: 'objection', kind: 'delivery', receivedAt: now(), version: 1, state: 'active', lastNoteSeq: 0 }]);
+  assert.doesNotMatch(JSON.stringify(value), /secret|neededFields|viewerId|openedBy|incidentId/);
+  f.seed(protections, 'protection', { ...protection, state: '阻断中', protectUntil: undefined });
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), effectiveDeadline: dueAt });
+  const blocked = (await read()).value;
+  assert.equal(blocked.trade.state, '故障暂停');
+  assert.equal(blocked.protectionUntil, undefined);
+  f.seed(protections, 'protection', protection);
+  f.seed(facts, tradeId, { ...f.read(facts, tradeId), effectiveDeadline: protection.protectUntil });
+  for (const [table, key, data] of [[changes, extension, change], [objections, 'objection', objection], [protections, 'protection', protection]]) {
+    f.seed(table, key, { ...data, tradeId: 'other' });
+    assert.equal((await read()).status, 'rejected');
+    f.seed(table, key, data);
+  }
+  f.seed(trades, tradeId, { ...f.read(trades, tradeId), activeProtectionIds: ['missing'] });
+  assert.equal((await read()).status, 'rejected');
+});
 
 test('FR00-75 internal expiry waits for the effective deadline, then revokes grants and delivers once', async t => {
   const { f, gateway, journey, pending, trades, changes, facts, termsCollection, seedTrade, snapshot, terminal, assertRollback,
@@ -3680,6 +4780,15 @@ test('FR00-78 and FR00-79 share fee decisions, historical permissions and notice
   };
   const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 10 }, { ...runtime, publicRepair: { ...runtime.publicRepair, fee } });
   const send = (module, request, actor = applicant) => gateway.cloud({ module, request }, actor);
+  const view = () => send('trade', { protocolVersion: 1, requestId: 'trade78', objectId: tradeId, operation: 'get', payload: {} });
+  const detail = await view();
+  assert.equal(detail.value.feeState, '待确认');
+  assert.equal(detail.value.changes[0].linkedFeeVersionId, pendingId);
+  assert.doesNotMatch(JSON.stringify(detail), /proofIds|denied-proof|internal-proof/);
+  const settlement = f.read(settlements, tradeId);
+  f.seed(settlements, tradeId, { ...settlement, termsId: 'other' });
+  assert.equal((await view()).status, 'rejected');
+  f.seed(settlements, tradeId, settlement);
   const lookup = (actor = applicant) => send('operation', { protocolVersion: 1, requestId: 'lookup78', objectId: pendingId,
     operation: 'getResult', payload: { module: 'fee', originalOperation: 'decide', originalOperationKey: 'decide78' } }, actor);
   const history = { protocolVersion: 1, requestId: 'history78', objectId: stageId, operation: 'history', payload: {} };
@@ -4729,6 +5838,91 @@ for (const sameKey of [true, false]) test('FR00-133 two clients, ' + (sameKey ? 
   assert.deepEqual([main.value.basisFen, main.value.commissionFen], [2010, 101]);
   assert.deepEqual(await readOnly(() => scan(data.tradeId, other)), main);
   assert.equal(f.all(mapping.commissions).length, 1);
+});
+
+test('FR00-134 B-1 replays the three FR00-111 business snapshots without a concurrent decision', async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { expiresAt } = require('./helpers/fr00-95-supplement.cjs');
+  const { verifyCandidateBatch } = require('./helpers/fr00-97-batch-scan.cjs');
+  const scene = linkedProposalFixture(t, proofScope, true);
+  const { f, trades, settlements, fees } = scene;
+  const admissions = 'synthetic_fr95_admissions';
+  const commissions = 'synthetic_fr95_commissions';
+  const ordering = 'synthetic_fr97_trade_order';
+  const snapshots = [];
+  let gateway;
+  const stub = requester.request;
+  const capture = {
+    ...scene, invocation, owner, tables, grants, outbox, environmentId, proofScope, latch, demands,
+    readDocument: readCloudBaseTransactionDocument,
+    createIdempotencyDocumentId: loaded.exports.createIdempotencyDocumentId,
+    bind(...args) {
+      const target = scene.bind(...args);
+      gateway ??= target;
+      return target;
+    },
+    f: {
+      ...f,
+      onCommit(callback) {
+        f.onCommit(session => {
+          const keys = [...session.writes.keys()];
+          if (keys.some(key => key.startsWith(admissions + '/') || key.startsWith(commissions + '/'))) {
+            snapshots.push(structuredClone(session.snapshot));
+          }
+          return callback(session);
+        });
+      },
+    },
+  };
+  await verifyCandidateBatch(capture, 'triple SDK guard');
+  assert.equal(snapshots.length, 3);
+  // Replay only the captured committed state after the original transactions have ended.
+  requester.request = stub;
+  f.onCommit(undefined);
+  const [beforeAdmission, beforeDecision, beforeCommission] = snapshots;
+  const restore = snapshot => {
+    f.useFreshStore();
+    for (const [key, row] of snapshot) f.seed(key.split('/')[0], row._id, structuredClone(row));
+    const [trade] = f.all(trades);
+    const tradeId = trade._id;
+    const admission = f.all(admissions).find(row => row.sequence === 2);
+    assert.equal(f.all(commissions).length, 0);
+    f.setClock(expiresAt + 1);
+    const scan = requestId => gateway.scanRepairSupplement(tradeId,
+      { source: 'internal-job', environmentId, scope: 'job.formCommission', tradeId, requestId });
+    return { trade, tradeId, admission, scan };
+  };
+  for (const [id, snapshot, expectedCalls] of [['B1', beforeAdmission, 10], ['B2', beforeDecision, 4]]) {
+    const { trade, tradeId, admission, scan } = restore(snapshot);
+    assert.equal(f.read(settlements, tradeId).serviceFen, 1010);
+    assert.equal(f.read(fees, trade.pendingFeeId).state, 'pending');
+    if (id === 'B1') {
+      assert.equal(admission, undefined);
+      assert.equal(trade.supplementDecisionAdmissionId, null);
+      assert.equal(f.read(ordering, tradeId).through, expiresAt - 1);
+    } else {
+      assert.deepEqual([admission.state, admission.receivedAt], ['received', expiresAt]);
+      assert.equal(trade.supplementDecisionAdmissionId, admission._id);
+    }
+    const offset = f.calls.length;
+    assert.equal((await scan(id)).status, 'deferred');
+    const calls = f.calls.slice(offset);
+    assert.equal(calls.length, expectedCalls);
+    assert.ok(calls.some(call => call.action === 'database.getDocument' && call.name === trades));
+    assert.equal(calls.some(call => /insertDocument|modifyDocument/.test(call.action)), false);
+    assert.deepEqual(f.snapshotKeys(), new Set(snapshot.keys()));
+    for (const [key, row] of snapshot) assert.deepEqual(f.read(key.split('/')[0], row._id), row);
+  }
+  const { tradeId, admission, scan } = restore(beforeCommission);
+  assert.equal(admission.state, 'processed');
+  assert.equal(f.read(settlements, tradeId).serviceFen, 2010);
+  const result = await scan('B3');
+  assert.equal(result.status, 'succeeded');
+  assert.deepEqual([result.value.basisFen, result.value.commissionFen], [2010, 101]);
+  const offset = f.calls.length;
+  assert.deepEqual(await scan('B3-replay'), result);
+  assert.equal(f.calls.slice(offset).some(call => /insertDocument|modifyDocument/.test(call.action)), false);
+  assert.deepEqual(f.all(commissions).map(row => row._id), [tradeId]);
 });
 
 for (const mode of ['pagination', 'resume', 'admission races', 'pre-commit boundary']) test('FR00-96 synthetic batch supplement: ' + mode, { timeout: 10000 }, async t => {

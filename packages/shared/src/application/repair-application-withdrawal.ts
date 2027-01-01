@@ -64,7 +64,7 @@ export async function withdrawRepairApplication<T>(input: unknown, ports: Repair
       || !identifier(main.activeRevisionId)) return { kind: 'stale-or-invalid' } as const;
     const revision = await ports.applications.readRevision(tx, main.activeRevisionId);
     if (!matchesRepairApplicationRevision(main, revision, ports.sha256Utf8Hex)
-      || (revision.action !== 'submit' && revision.action !== 'reapply')) return { kind: 'stale-or-invalid' } as const;
+      || revision.action === 'withdraw') return { kind: 'stale-or-invalid' } as const;
     const now = ports.nowMilliseconds();
     if (!positive(now)) throw new Error('WITHDRAW_INVALID_CLOCK');
     const version = main.version + 1;

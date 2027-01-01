@@ -21,7 +21,7 @@ const demandFields = { ...ownershipFields, kind: true, status: true, round: true
   activeRevisionId: true, currentRoundId: true, repairApplicationKeyVersion: true } as const;
 const applicationFields = { _id: true, objectId: true, round: true, applicantAccountId: true, status: true,
   acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true,
-  roundId: true, acceptedDemandRevisionId: true, activeRevisionId: true, version: true } as const;
+  roundId: true, acceptedDemandRevisionId: true, activeRevisionId: true, version: true, rankAt: true } as const;
 
 type Demand = NonNullable<Awaited<ReturnType<SelectionSubmitPorts['readDemandForWrite']>>>;
 
@@ -54,7 +54,7 @@ export function createLocalCloudBaseSelectionRecords(
     return { _id: id, applicationId: id, applicantAccountId: row.applicantAccountId, acceptedDemandVersion: row.acceptedDemandVersion,
       acceptedTimeVersion: row.acceptedTimeVersion, acceptedServiceFeeFen: row.acceptedServiceFeeFen,
       roundId: row.roundId, acceptedDemandRevisionId: row.acceptedDemandRevisionId,
-      activeRevisionId: row.activeRevisionId, version: row.version };
+      activeRevisionId: row.activeRevisionId, version: row.version, rankAt: row.rankAt };
   }
 
   return {
@@ -77,7 +77,7 @@ export function createLocalCloudBaseSelectionRecords(
         const applicationRevision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, application.activeRevisionId);
         if (!matchesRepairApplicationRevision(application, applicationRevision, sha256Utf8Hex)
           || applicationRevision.revision !== application.version
-          || (applicationRevision.action !== 'submit' && applicationRevision.action !== 'reapply')
+          || applicationRevision.action === 'withdraw'
           || applicationRevision.priceVersion !== version.revision.priceVersion) return null;
         repairLinks = { repairRoundId: String(version.round._id), repairDemandRevisionId: String(version.revision._id),
           repairApplicationRevisionId: application.activeRevisionId, repairApplicationVersion: application.version };
@@ -120,7 +120,7 @@ export function createLocalCloudBaseSelectionRecords(
           || !repairCollections) return 0;
         const revision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, current.activeRevisionId);
         if (!matchesRepairApplicationRevision(current, revision, sha256Utf8Hex) || revision.revision !== current.version
-          || (revision.action !== 'submit' && revision.action !== 'reapply') || revision.priceVersion !== version.revision.priceVersion) return 0;
+          || revision.action === 'withdraw' || revision.priceVersion !== version.revision.priceVersion) return 0;
         const changed = updatedRows(await transaction.collection(repairCollections.rounds).doc(String(version.round._id))
           .update({ state: 'selected', selectedApplicationId: facts.applicationId, version: Number(version.round.version) + 1 }));
         if (changed !== 1) return 0;

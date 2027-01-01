@@ -36,7 +36,12 @@ export function matchesRepairApplicationRevision(main: Record<string, unknown>, 
     && main.version === revision.revision
     && ((revision.action === 'submit' && revision.revision === 1)
       || (revision.action === 'withdraw' && revision.revision > 1)
-      || (revision.action === 'reapply' && revision.revision >= 3));
+      || ((revision.action === 'update' || revision.action === 'ackPolicy') && revision.revision > 1 && positive(revision.rankAt)
+        && revision.rankAt === main.rankAt && positive(revision.createdAt) && revision.createdAt >= revision.rankAt)
+      || (revision.action === 'reapply' && revision.revision >= 3))
+    && (revision.action !== 'ackPolicy' || (revision.previousRevisionId === repairApplicationRevisionId(main._id, revision.revision - 1, sha256)
+      && identifier(revision.acknowledgedPolicyId) && positive(revision.policyRevision)
+      && revision.policyAcknowledgedBy === main.applicantAccountId && revision.policyAcknowledgedAt === revision.createdAt));
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }

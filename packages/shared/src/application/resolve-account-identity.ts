@@ -51,6 +51,8 @@ export async function resolveAccountIdentity(
   if (!isAccountBinding(binding) || binding.appId !== appId || binding.openId !== openId) {
     return { kind: 'binding-unavailable' };
   }
+  // An expected account can only narrow the platform-verified binding.
+  if ('expectedAccountId' in principal && principal.expectedAccountId !== binding.accountId) return { kind: 'binding-conflict' };
   return { kind: 'resolved', accountId: binding.accountId };
 }
 

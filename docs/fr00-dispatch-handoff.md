@@ -4,11 +4,19 @@
 
 [首发计划](first-release-plan-20261123.md)要求打通微信小程序维修、跑腿完整业务路径及居民佣金账务，交付商家资料审核、主页、合规内容展示和授权联系方式。2026-12-31 是维修真机端到端修复检查点，非上线日期。FR00/SP08 未通过，FR01 未放行，A3-03 保持 HOLD，OPPO B 来源探针挂起。
 
+## 最新接手事项
+
+[维修发布预览](fr00-repair-publication-local.md#真机页面预览验收)四项已获用户真机确认。[本地微信入口](fr00-repair-publication-local.md#微信运行接线与账号隔离)已接通发布、申请、计佣确认、选人、订单及原键查回。按 [FR00-107](fr00-107-repair-device-checkpoint.md) 保留真实业务验收。原 B1/B2 现场业务重叠验收保留，FR00-117 第 03 项停发，B-1、A3-03 继续 HOLD，FR01 暂不放行。
+
 ## 已验证与阻塞
 
 **维修身份入口已决策。** 用户已确认保留小程序原生直调要求。仅凭有效用户票据不得放行。写入与原键查回均缺逐请求来源证明，原现场重叠验收保留。B-1、A3-03 继续 HOLD，FR01 暂不放行。详见 [FR00-37](fr00-37-source-probe-approval-draft.md)。
 
-**当前待决策。** [FR00-134 方案 B 待审选项](fr00-134-local-next-decision.md) 已整理协议、受理顺序、恢复、双机权限、费用及回退验收。推荐先做 PG RPC 本地验证，等用户选择后再开工。
+**隔离环境费用。** [资源包用尽复核](fr00-134-resource-package-exhaustion.md) 记录当时可用资源点为 0、按量关闭。后续核对了[成长计划](cloudbase-growth-plan-20270101.md)，试跑前仍须核实可用额度与费用上界。
+
+**单笔隔离试跑。** 用户已选择[本地验证](fr00-134-local-next-decision.md)。[FR00-134 PG RPC 本地验证](fr00-134-rpc-local-validation.md) 已否定跨域预读后只锁业务库的路径。[工单 202612290245 人工回复](fr00-134-support-followup.md) 确认当前 CloudBase 原生能力不能满足方案 A 的原受理门槛。按 [方案 B 命令受理提审稿](fr00-134-command-admission-proposal.md) 完成 [B-1 本地合成验收](fr00-134-command-admission-local-validation.md)。用户接受一笔停流前已获许可、尚未观察到停流的原请求可能首次发送。按 [受理口径提审稿](fr00-134-b1-admission-contract.md) 完成两层对照，A 未结时 B1/B2 零新增许可，原快照复演分别延后、零写。用户确认保留原现场重叠验收，B1/B2 仍须实际进入业务路径并延后、零写。撤权仍要求旧请求零受理。
+
+原门槛及取证停点见 [同序受理书面方案](fr00-134-ordered-acceptance-proposal.md) 和 [隔离环境只读取证](fr00-134-ordered-acceptance-readonly.md)。
 
 - **单笔维修新建入口**。[FR00-134](fr00-134-repair-entry-approval.md) 第 01 项已归档用户转述的客服回复。平台不会在数据库接手前复查停流、权限和预扣。用户已同意仅做本地可行性评估，已完成 [FR00-130](fr00-130-repair-single-trade-receiver-review.md) 方案 B 的静态比较，范围为协议兼容、受理顺序、独立恢复、双机身份与权限、费用及回退。[FR00-129](fr00-129-repair-single-trade-send-acceptance.md) 留档表明现有 SDK 的条件写与事务归属存在缺口。单次 PG RPC 或原生 SQL 仍须证明受理与停流、撤权同序、独立恢复域、双机身份、费用上界及回退。下一步另审，SDK 替换、架构变更和云端操作均须另批。第 02–08 项未启动，试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0。FR00-117 第 03 项缺证停发。
 

@@ -61,11 +61,11 @@ test('FR00-134 the approval links preserve the stop and separate evidence from e
 });
 
 test('FR00-134 preserves historical approval status and records the local assessment in handoff', () => {
-  for (const name of [filename, 'first-release-plan-20261123.md']) {
-    const status = readDoc(name);
-    assert.match(status, /第 01 项.*客服回复.*第 02–08 项未启动.*本地.*PG RPC.*原生 SQL.*可行性/);
-    assert.match(status, /第 03 项.*缺证停发/);
-  }
+  const approval = readDoc(filename);
+  assert.match(approval, /第 01 项.*客服回复.*第 02–08 项未启动.*本地.*PG RPC.*原生 SQL.*可行性/);
+  assert.match(approval, /第 03 项.*缺证停发/);
+  const plan = readDoc('first-release-plan-20261123.md');
+  assert.match(plan, /第 01 项.*客服回复.*已完成.*本地 PG RPC 验证.*B-1 合成验收.*第 02–08 项未启动.*第 03 项缺证停发/);
   const handoff = readDoc('fr00-dispatch-handoff.md').split('\n')
     .find(line => line.startsWith('- **单笔维修新建入口**。'));
   assert.ok(handoff);
@@ -88,17 +88,116 @@ test('FR00-134 preserves historical approval status and records the local assess
   assert.match(doc, /288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试.*均为硬停/);
 });
 
-test('FR00-134 handoff links to a local decision without granting trial authority', () => {
+test('FR00-134 handoff records the approved local validation without granting trial authority', () => {
   const decisionName = 'fr00-134-local-next-decision.md';
+  const validationName = 'fr00-134-rpc-local-validation.md';
   const proposal = readDoc(decisionName);
-  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${decisionName})`));
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${validationName})`));
+  assert.ok(proposal.includes(`用户已选择 A，执行范围为 [PG RPC 本地验证](${validationName})`));
+  const validation = readDoc(validationName);
+  assert.match(validation, /范围是协议映射和本地合成验证/);
+  assert.match(validation, /停止「独立权威预读后只锁业务库」这条候选路径/);
+  assert.match(validation, /第 02–08 项未启动，FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
   assert.match(proposal, /第 02–08 项未启动，FR00-117 第 03 项缺证停发。试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0/);
   assert.match(proposal, /A、B 均只提审本地验证。SDK 或驱动替换、架构变更及云端操作另批/);
   assert.match(proposal, /仅丢响应、终态已结且可独立核实，R 才能在另批后按原主体、原费用对象、原请求、原操作及原键只读查回/);
   assert.match(proposal, /未结、缺回执或证据冲突保持未知并转人工.*零盲目回滚、零自动清退/);
   assert.match(proposal, /停流已生效、终态明确且独立证据已封存后，模拟只清退已审批的本批新增对象/);
   assert.match(proposal, /288 SDK、10 PG 段、3184 次请求、193 点、新增现金 ¥0、零重试/);
-  assert.match(proposal, /A3-03 保持 HOLD，FR01 暂不放行。下一步由用户选择 A、B 或 C/);
+  assert.match(proposal, /A3-03 保持 HOLD，FR01 暂不放行/);
+});
+
+test('FR00-134 dispatch records the written design without lifting gates', () => {
+  const filename = 'fr00-134-ordered-acceptance-proposal.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-rpc-local-validation.md']) {
+    assert.ok(readDoc(source).includes(`(${filename})`), source);
+  }
+  const design = readDoc(filename);
+  assert.match(design, /第 02–08 项未启动/);
+  assert.match(design, /FR00-117 第 03 项缺证停发/);
+  assert.match(design, /试跑云操作批准 0 次，点数待批，新增现金批准额 ¥0/);
+  assert.match(design, /以持久命令入账为最终受理属于业务和审批口径变更/);
+  assert.match(design, /最终受理点必须是接收端不可绕过的不可分割动作/);
+  assert.match(design, /停流已生效、终态明确且证据封存后，仅清退另批的本批新增对象/);
+});
+
+test('FR00-134 read-only handoff preserves the binding stop and billing evidence gap', () => {
+  const evidenceName = 'fr00-134-ordered-acceptance-readonly.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${evidenceName})`));
+  const evidence = readDoc(evidenceName);
+  assert.match(evidence, /停点为实际接收端绑定缺证/);
+  assert.match(evidence, /实际叠计、抵扣、预算和现金上界继续待证/);
+  assert.match(evidence, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
+  assert.match(evidence, /A3-03 保持 HOLD，FR01 暂不放行/);
+});
+
+test('FR00-134 ticket followup distinguishes historical billing from authority to proceed', () => {
+  const followupName = 'fr00-134-support-followup.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${followupName})`));
+  const followup = readDoc(followupName);
+  assert.match(followup, /202612290245.*北京时间 20:36:27 提交补问.*工单状态为「处理中」/);
+  assert.match(followup, /北京时间 20:45:50 回复/);
+  assert.match(followup, /方案 A 按当前 CloudBase 原生能力判定不通过/);
+  assert.match(followup, /命令先入账时，须明确停流后哪些在途动作允许继续执行，哪些必须拒绝或冻结/);
+  assert.match(followup, /12:12 后端余额为 3,060\.21 点.*无法证明当前余额/);
+  assert.match(followup, /FR00-117 第 03 项缺证停发，试跑云操作批准 0 次/);
+});
+
+test('FR00-134 exhausted resources and a purchase quote do not grant trial authority', () => {
+  const name = 'fr00-134-resource-package-exhaustion.md';
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${name})`));
+  const billing = readDoc(name);
+  assert.match(billing, /按量开关关闭/);
+  assert.match(billing, /10,000 点包.*¥10\.00/);
+  assert.match(billing, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
+  assert.match(billing, /FR00-117 第 03 项缺证停发/);
+});
+
+test('FR00-134 command admission proposal is traceable from the handoff and support decision', () => {
+  const name = 'fr00-134-command-admission-proposal.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-support-followup.md']) {
+    assert.ok(readDoc(source).includes(`(${name})`), source);
+  }
+  const proposal = readDoc(name);
+  assert.match(proposal, /FR00-117 第 03 项缺证停发/);
+  assert.match(proposal, /A3-03 保持 HOLD/);
+  assert.match(proposal, /FR01 暂不放行/);
+  assert.match(proposal, /第一阶段记录阻止新增执行许可的生效序号。第二阶段.*确认在途已核清/);
+  assert.match(proposal, /同一批次任一时刻至多一份终态未证的执行许可/);
+  assert.match(proposal, /可证尚未发送且看到停流时，零首次发送/);
+  assert.match(proposal, /免费方案先交付全部可复验证据.*才提交单独采购和试跑单/);
+});
+
+test('FR00-134 B-1 synthetic evidence stays within the approved local scope', () => {
+  const name = 'fr00-134-command-admission-local-validation.md';
+  const proposal = readDoc('fr00-134-command-admission-proposal.md');
+  assert.ok(proposal.includes(`(${name})`));
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(`(${name})`));
+  const validation = readDoc(name);
+  assert.match(validation, /正式改变受理口径另批/);
+  assert.match(validation, /B1、B2 各自零新增许可、零新增传输、零新增 PG 接手/);
+  assert.match(validation, /原现场重叠验收仍缺证/);
+  assert.match(validation, /撤权先于 PG 接手时，旧请求须零受理/);
+  assert.match(validation, /试跑云操作批准 0 次，新增现金批准额 ¥0/);
+  assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);
+});
+
+test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
+  for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
+    const record = readDoc(file);
+    assert.match(record, /用户确认保留原现场重叠验收，B1\/B2 仍须实际进入业务路径并延后、零写/);
+    assert.match(record, /B-1、A3-03 继续 HOLD，FR01 暂不放行/);
+  }
+  const name = 'fr00-134-b1-admission-contract.md';
+  for (const source of ['fr00-dispatch-handoff.md', 'fr00-134-command-admission-local-validation.md']) {
+    assert.ok(readDoc(source).includes(`(${name})`), source);
+  }
+  const proposal = readDoc(name);
+  assert.match(proposal, /FR00-117 第 03 项缺证停发/);
+  assert.match(proposal, /试跑云操作批准 0 次/);
+  assert.match(proposal, /撤权沿用原门槛。用户授权或数据库权限撤销先于实际 PG 接手时，旧请求须零受理/);
+  assert.match(proposal, /A3-03 保持 HOLD/);
+  assert.match(proposal, /FR01 暂不放行/);
 });
 
 test('FR00-134 the gateway, management and incident scenarios retain all original reserves', () => {

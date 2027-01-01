@@ -10,10 +10,14 @@ export function createWechatErrandPublicationTransport(
   return createWechatFunctionTransport<ErrandPublicationEvent>(cloud, functionName, environmentId);
 }
 
-export async function createWechatPublicationId(platform: {
+export async function createWechatRequestId(platform: {
   getRandomValues(options: { length: number }): PromiseLike<{ randomValues: ArrayBuffer }>;
-}): Promise<string> {
+}, prefix: string): Promise<string> {
   const { randomValues } = await platform.getRandomValues({ length: 16 });
   if (randomValues.byteLength !== 16) throw new Error('ERRAND_PUBLICATION_INVALID_RANDOM_BYTES');
-  return `errand_${Array.from(new Uint8Array(randomValues), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return `${prefix}_${Array.from(new Uint8Array(randomValues), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function createWechatPublicationId(platform: Parameters<typeof createWechatRequestId>[0]) {
+  return createWechatRequestId(platform, 'errand');
 }

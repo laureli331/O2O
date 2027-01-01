@@ -27,6 +27,41 @@ interface OwnerQuery {
   get(): Promise<unknown>;
 }
 
+export async function readAccountRowIds(tx: SelectionTransaction, collection: string, field: string, account: string, offset: number, limit: number) {
+  const table = tx.collection(collection) as unknown as OwnerQuery;
+  const result = await table.where({ [field]: account }).orderBy('_id', 'desc').skip(offset).limit(limit)
+    .field({ _id: true, [field]: true }).get();
+  if (!record(result) || !Array.isArray(result.data) || result.data.length > limit) throw new Error('INBOX_INVALID_QUERY');
+  return result.data.map((row: unknown) => {
+    if (!record(row) || row[field] !== account || typeof row._id !== 'string' || !row._id) throw new Error('INBOX_INVALID_QUERY');
+    return row._id;
+  });
+}
+
+export function createAccountCursor(key: string) {
+  function signature(account: string, body: string) {
+    return createHmac('sha256', key).update(JSON.stringify([account, body])).digest('base64url');
+  }
+  return {
+    encode(account: string, fields: readonly unknown[]) {
+      const body = Buffer.from(JSON.stringify(fields)).toString('base64url');
+      return body + '.' + signature(account, body);
+    },
+    decode(account: string, cursor: string): unknown {
+      try {
+        if (cursor.length > 1024) return null;
+        const parts = cursor.split('.');
+        if (parts.length !== 2) return null;
+        const [body, mac] = parts;
+        if (!body || !mac || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]{43}$/.test(mac)) return null;
+        const expected = Buffer.from(signature(account, body)), actual = Buffer.from(mac);
+        if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+        return JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+      } catch { return null; }
+    },
+  };
+}
+
 /** Candidate transaction queries require independent PG capability and ACL evidence. */
 export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatabase<SelectionTransaction>, c: InboxConfiguration,
   control?: AccountWriteControlStore<SelectionTransaction>): InboxPorts<SelectionTransaction> {
@@ -44,9 +79,7 @@ export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatab
   if (c.collections.notices !== 'sp08_tx02_local_notices' || c.collections.outbox !== 'sp08_tx02_local_outbox') {
     throw new Error('INBOX_SELECTION_MAPPING_UNCONFIRMED');
   }
-  function signature(account: string, body: string) {
-    return createHmac('sha256', c.cursorKey).update(JSON.stringify([account, body])).digest('base64url');
-  }
+  const cursorCodec = createAccountCursor(c.cursorKey);
   return {
     readAccountControl: (tx, account) => {
       if (!control) throw new Error('INBOX_WRITE_CONTROL_UNAVAILABLE');
@@ -58,16 +91,7 @@ export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatab
     },
     sha256: sha256Utf8Hex, now: c.nowMilliseconds, pageSize: c.pageSize, scanLimit: c.scanLimit,
     runAtomic: run, runReadOnly: run,
-    async listOwnerIds(tx, account, offset, limit) {
-      const table = tx.collection(c.collections.notices) as unknown as OwnerQuery;
-      const result = await table.where({ recipientId: account }).orderBy('_id', 'desc').skip(offset).limit(limit)
-        .field({ _id: true, recipientId: true }).get();
-      if (!record(result) || !Array.isArray(result.data) || result.data.length > limit) throw new Error('INBOX_INVALID_QUERY');
-      return result.data.map((row: unknown) => {
-        if (!record(row) || row.recipientId !== account || typeof row._id !== 'string' || !row._id) throw new Error('INBOX_INVALID_QUERY');
-        return row._id;
-      });
-    },
+    listOwnerIds: (tx, account, offset, limit) => readAccountRowIds(tx, c.collections.notices, 'recipientId', account, offset, limit),
     async readVerified(tx, id, account) {
       if (!isWithdrawalNoticeId(id)) return readVerifiedSelectionNotice(tx, id, account, c.collections.idempotency);
       let n;
@@ -92,19 +116,11 @@ export function createCloudBaseInboxPorts(database: CloudBaseF09TransactionDatab
       if (receipt.documentId !== id) throw new Error('INBOX_UNCONFIRMED_RECEIPT');
     },
     encodeCursor(account, unread, at, id) {
-      const body = Buffer.from(JSON.stringify([1, unread, at, id])).toString('base64url');
-      return body + '.' + signature(account, body);
+      return cursorCodec.encode(account, [1, unread, at, id]);
     },
     decodeCursor(account, unread, cursor) {
       try {
-        if (cursor.length > 1024) return null;
-        const parts = cursor.split('.');
-        if (parts.length !== 2) return null;
-        const [body, mac] = parts;
-        if (!body || !mac || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]{43}$/.test(mac)) return null;
-        const expected = Buffer.from(signature(account, body)), actual = Buffer.from(mac);
-        if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
-        const decoded: unknown = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+        const decoded = cursorCodec.decode(account, cursor);
         if (!Array.isArray(decoded) || decoded.length !== 4 || decoded[0] !== 1 || decoded[1] !== unread
           || !Number.isSafeInteger(decoded[2]) || decoded[2] < 1 || typeof decoded[3] !== 'string' || !decoded[3]) return null;
         return { at: decoded[2] as number, id: decoded[3] };

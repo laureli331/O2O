@@ -6,19 +6,26 @@ import { parseCnyFen, isCnyFen } from './money';
 import { parseFeeItemAmount, validateFeeItemName, validateFeeItemNote, validateFeePlanItemCount, validateFeeStageName } from './fee-stage-fields';
 import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, type PrivateAddressBookTaskSnapshot } from './private-address-book';
 
-export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'trade.selectApplicant';
+export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'application.update' | 'application.ackPolicy' | 'trade.selectApplicant';
 export interface RepairPublicForm {
   readonly kind: '维修'; readonly title: string; readonly description: string; readonly communityId: string;
   readonly categoryId: string; readonly landmark?: string; readonly imageIds: readonly string[];
   readonly time: { readonly startDateTime: string; readonly endDateTime: string };
 }
 type Base = { readonly protocolVersion: 1; readonly requestId: string; readonly objectId: string; readonly operationKey: string };
+type ApplicationFields = {
+  readonly revisionId: string; readonly timeVersion: number; readonly priceVersion: number;
+  readonly terms: { readonly note?: string; readonly estimateYuan?: string };
+};
+
 export type RepairPublicCommand =
   | (Base & { readonly operation: 'demand.publish'; readonly payload: {
     readonly form: RepairPublicForm; readonly privateData?: { readonly serviceAddress: PrivateAddressBookTaskSnapshot } } })
-  | (Base & { readonly operation: 'application.submit'; readonly expectedVersion: number; readonly payload: {
-    readonly revisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly profileId: string;
-    readonly terms: { readonly note?: string; readonly estimateYuan?: string }; readonly policyId?: string; readonly acknowledged?: boolean } })
+  | (Base & { readonly operation: 'application.submit'; readonly expectedVersion: number; readonly payload: ApplicationFields & {
+    readonly profileId: string; readonly policyId?: string; readonly acknowledged?: boolean } })
+  | (Base & { readonly operation: 'application.update'; readonly expectedVersion: number; readonly payload: ApplicationFields })
+  | (Base & { readonly operation: 'application.ackPolicy'; readonly expectedVersion: number; readonly payload: {
+    readonly policyId: string; readonly applicationRevisionId: string; readonly confirmed: true } })
   | (Base & { readonly operation: 'trade.selectApplicant'; readonly expectedVersion: number; readonly payload: {
     readonly demandVersion: number; readonly applicationId: string; readonly applicationVersion: number;
     readonly applicationRevisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly policyId: string } });
@@ -78,6 +85,33 @@ export function parseRepairFileAccessQuery(input: unknown) {
     const target = q.payload.target;
     if (!record(target) || !only(target, ['type', 'id']) || target.type !== 'feeVersions' || !id(target.id)) return null;
     return { requestId: q.requestId, fileId: q.objectId, feeId: target.id };
+  } catch { return null; }
+}
+
+export function parseRepairOrdersQuery(input: unknown) {
+  try {
+    const q = copyData(input);
+    if (!record(q) || !only(q, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'])
+      || q.protocolVersion !== 1 || !id(q.requestId) || q.objectId !== 'me'
+      || (q.operation !== 'mine' && q.operation !== 'list') || !record(q.payload)) return null;
+    const p = q.payload;
+    if (!only(p, q.operation === 'mine' ? ['kind', 'state', 'cursor'] : ['kind', 'state', 'cursor', 'side'])
+      || (p.kind !== undefined && p.kind !== '维修') || (p.cursor !== undefined && (!id(p.cursor) || p.cursor.length > 1024))
+      || (p.side !== undefined && p.side !== '发布方' && p.side !== '相对方')) return null;
+    const states = q.operation === 'mine' ? ['申请中', '待重新接受', '已失效', '已撤回', '未选中', '已选中']
+      : ['active', 'cancelled', 'ended'];
+    if (p.state !== undefined && (!id(p.state) || !states.includes(p.state))) return null;
+    return { requestId: q.requestId, operation: q.operation, side: p.side, state: p.state, cursor: p.cursor } as const;
+  } catch { return null; }
+}
+
+export function parseRepairTradeQuery(input: unknown) {
+  try {
+    const q = copyData(input);
+    if (!record(q) || !only(q, ['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'])
+      || q.protocolVersion !== 1 || !id(q.requestId) || !id(q.objectId) || q.operation !== 'get'
+      || !record(q.payload) || Object.keys(q.payload).length !== 0) return null;
+    return { requestId: q.requestId, tradeId: q.objectId };
   } catch { return null; }
 }
 
@@ -245,17 +279,30 @@ export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | 
         ...(serviceAddress ? { privateData: { serviceAddress } } : {}) } };
     }
     if (!version(e.expectedVersion)) return null;
-    if (e.operation === 'submit') {
-      if (!only(p, ['revisionId', 'timeVersion', 'priceVersion', 'profileId', 'terms', 'policyId', 'acknowledged'])
-        || !id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !id(p.profileId) || !record(p.terms)
+    if (e.operation === 'ackPolicy') {
+      if (!only(p, ['policyId', 'applicationRevisionId', 'confirmed']) || !id(p.policyId)
+        || !id(p.applicationRevisionId) || p.confirmed !== true) return null;
+      return { ...base, operation: 'application.ackPolicy', expectedVersion: e.expectedVersion,
+        payload: { policyId: p.policyId, applicationRevisionId: p.applicationRevisionId, confirmed: true } };
+    }
+    if (e.operation === 'submit' || e.operation === 'update') {
+      if (!id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !record(p.terms)
         || !only(p.terms, ['note', 'estimateYuan']) || (p.terms.note !== undefined && (typeof p.terms.note !== 'string' || Array.from(p.terms.note).length > 300))
-        || (p.terms.estimateYuan !== undefined && !parseCnyFen(p.terms.estimateYuan).ok)
-        || (p.policyId !== undefined && !id(p.policyId)) || (p.acknowledged !== undefined && typeof p.acknowledged !== 'boolean')
-        || (p.acknowledged === true && !id(p.policyId))) return null;
-      return { ...base, operation: 'application.submit', expectedVersion: e.expectedVersion, payload: {
-        revisionId: p.revisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion, profileId: p.profileId,
+        || (p.terms.estimateYuan !== undefined && !parseCnyFen(p.terms.estimateYuan).ok)) return null;
+      const fields = {
+        revisionId: p.revisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion,
         terms: { ...(p.terms.note === undefined ? {} : { note: p.terms.note as string }),
           ...(p.terms.estimateYuan === undefined ? {} : { estimateYuan: p.terms.estimateYuan as string }) },
+      };
+      if (e.operation === 'update') {
+        if (!only(p, ['revisionId', 'timeVersion', 'priceVersion', 'terms'])) return null;
+        return { ...base, operation: 'application.update', expectedVersion: e.expectedVersion, payload: fields };
+      }
+      if (!only(p, ['revisionId', 'timeVersion', 'priceVersion', 'profileId', 'terms', 'policyId', 'acknowledged'])
+        || !id(p.profileId) || (p.policyId !== undefined && !id(p.policyId))
+        || (p.acknowledged !== undefined && typeof p.acknowledged !== 'boolean') || (p.acknowledged === true && !id(p.policyId))) return null;
+      return { ...base, operation: 'application.submit', expectedVersion: e.expectedVersion, payload: {
+        ...fields, profileId: p.profileId,
         ...(p.policyId === undefined ? {} : { policyId: p.policyId as string }),
         ...(p.acknowledged === undefined ? {} : { acknowledged: p.acknowledged as boolean }) } };
     }

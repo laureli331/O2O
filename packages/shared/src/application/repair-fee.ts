@@ -73,7 +73,7 @@ function positive(v: unknown): v is number { return typeof v === 'number' && Num
 function amount(v: unknown) { return v === undefined || isCnyFen(v); }
 function text(v: unknown, limit: number): v is string { return id(v) && Array.from(v).length <= limit; }
 
-function settlementProjection(value: unknown) {
+export function settlementProjection(value: unknown) {
   if (!row(value) || (value.state !== '待定' && value.state !== '待确认' && value.state !== '补费中'
     && value.state !== '异议中' && value.state !== '可计佣') || !amount(value.serviceFen) || !amount(value.expenseFen)
     || value.saleFen !== undefined || (value.firstEffectiveAt !== undefined && !positive(value.firstEffectiveAt))

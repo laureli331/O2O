@@ -6,6 +6,7 @@ import type { CommandResult, CommandErrorCategory } from '../contracts/result';
 import type { PrivateAddressBookTaskSnapshot } from '../contracts/private-address-book';
 import { prepareRepairAuthorization, readRepairTradeContact, type RepairAuthorization, type RepairContactPorts } from './repair-trade-contact';
 import type { parseRepairContactQuery } from '../contracts/repair-public-command';
+import { repairApplicationRevisionId, matchesRepairApplicationRevision } from './repair-application-version';
 
 type PublicResult = Readonly<Record<string, string | number>>;
 export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
@@ -20,6 +21,8 @@ export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
   readonly readRevision: (tx: T, id: string) => Promise<unknown>;
   readonly readApplication: (tx: T, id: string) => Promise<unknown>;
   readonly readApplicationRevision: (tx: T, id: string) => Promise<unknown>;
+  readonly updateApplication: (tx: T, accountId: string, command: Extract<RepairPublicCommand, { operation: 'application.update' | 'application.ackPolicy' }>) =>
+    Promise<PublicResult | 'ACCESS_DENIED' | 'APPLICATION_LOCKED' | 'APPLICATION_STALE' | 'POLICY_CHANGED'>;
   readonly readTrade: (tx: T, id: string) => Promise<unknown>;
   readonly readTerms: (tx: T, id: string) => Promise<unknown>;
   /** For an address, the catalog must attest communityNameUnique=true in the applicable service area. */
@@ -27,7 +30,7 @@ export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
   readonly profile: (tx: T, accountId: string, profileId: string) => Promise<unknown>;
   readonly policy: (tx: T, accountId: string, policyId: string) => Promise<unknown>;
   readonly write: (tx: T, accountId: string, command: unknown, evidence?: { serviceAddress: PrivateAddressBookTaskSnapshot }
-    | { profileId: string; acknowledgedPolicyId?: string; policyAcknowledgedBy?: string; policyAcknowledgedAt?: number }) => Promise<unknown>;
+    | { profileId: string; acknowledgedPolicyId?: string; policyRevision?: number; policyAcknowledgedBy?: string; policyAcknowledgedAt?: number }) => Promise<unknown>;
   readonly select: (tx: T, accountId: string, command: unknown, authorization: RepairAuthorization) => Promise<unknown>;
   /** Create the real terms record in the same transaction and return its trusted projection. */
   readonly createTerms: (tx: T, input: { tradeId: string; demandId: string; demandRevisionId: string; policyId: string;
@@ -51,7 +54,7 @@ function receiptKey(accountId: string, objectId: string, operation: string, oper
 function digest(command: RepairPublicCommand, sha: IdempotencySha256Utf8Hex) {
   return hash(JSON.stringify([command.operation, command.objectId, 'expectedVersion' in command ? command.expectedVersion : null, command.payload]), sha);
 }
-function policyMatches(v: unknown, account: string, policyId: string, now: number) {
+export function policyMatches(v: unknown, account: string, policyId: string, now: number): v is { revision: number } {
   return record(v) && v.accountId === account && v.policyId === policyId && v.kind === 'repair' && v.active === true
     && v.configurationVersion === CURRENT_COMMISSION_POLICY.version && ver(v.revision) && id(v.approvedBy) && v.basis === '服务费'
     && ver(now) && ver(v.effectiveAt) && v.effectiveAt <= now
@@ -59,11 +62,16 @@ function policyMatches(v: unknown, account: string, policyId: string, now: numbe
     && v.rateBps === CURRENT_COMMISSION_POLICY.terms.repair.rateBasisPoints
     && v.capFen === CURRENT_COMMISSION_POLICY.terms.repair.capFen;
 }
-function publicValue(operation: string, value: unknown): PublicResult | null {
+export function publicValue(operation: string, value: unknown): PublicResult | null {
   if (!record(value)) return null;
   if (operation === 'demand.publish' && id(value.demandId) && ver(value.version) && id(value.revisionId)
     && id(value.roundId) && ver(value.roundVersion) && value.state === 'open') return {
       demandId: value.demandId, version: value.version, revisionId: value.revisionId, roundId: value.roundId, roundVersion: value.roundVersion, state: value.state };
+  if (operation === 'application.ackPolicy' && ver(value.version) && value.version > 1 && id(value.policyId) && ver(value.acknowledgedAt)) {
+    return { policyId: value.policyId, acknowledgedAt: value.acknowledgedAt, version: value.version };
+  }
+  if (operation === 'application.update' && ver(value.version) && value.version > 1 && id(value.applicationRevisionId)
+    && ver(value.rankAt)) return { version: value.version, applicationRevisionId: value.applicationRevisionId, rankAt: value.rankAt };
   if (operation === 'application.submit' && id(value.applicationId) && ver(value.version) && id(value.applicationRevisionId)
     && ver(value.rankAt) && value.state === 'active') return { applicationId: value.applicationId, version: value.version,
       applicationRevisionId: value.applicationRevisionId, rankAt: value.rankAt, state: value.state };
@@ -89,12 +97,26 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
       if (!record(demand) || demand._id !== value.demandId || demand.ownerAccountId !== accountId || demand.kind !== 'repair'
         || !record(revision) || revision._id !== value.revisionId || revision.demandId !== value.demandId
         || !record(round) || round._id !== value.roundId || round.demandId !== value.demandId || round.revisionId !== value.revisionId) return null;
-    } else if (operation === 'application.submit') {
-      const application = await ports.readApplication(tx, String(value.applicationId));
+    } else if (operation === 'application.ackPolicy') {
+      const application = await ports.readApplication(tx, objectId);
+      const revisionId = repairApplicationRevisionId(objectId, Number(value.version), ports.sha256);
+      const revision = await ports.readApplicationRevision(tx, revisionId);
+      if (!record(application) || application._id !== objectId || application.applicantAccountId !== accountId
+        || !ver(application.version) || application.version < Number(value.version) || !record(revision)
+        || revision._id !== revisionId || revision.applicationId !== objectId || revision.revision !== value.version
+        || revision.action !== 'ackPolicy' || revision.policyAcknowledgedBy !== accountId
+        || revision.acknowledgedPolicyId !== value.policyId || revision.policyAcknowledgedAt !== value.acknowledgedAt
+        || !ver(revision.policyRevision) || revision.previousRevisionId !== repairApplicationRevisionId(objectId, Number(value.version) - 1, ports.sha256)) return null;
+    } else if (operation === 'application.submit' || operation === 'application.update') {
+      const applicationId = operation === 'application.update' ? objectId : String(value.applicationId);
+      const application = await ports.readApplication(tx, applicationId);
       const revision = await ports.readApplicationRevision(tx, String(value.applicationRevisionId));
-      if (!record(application) || application._id !== value.applicationId || application.applicantAccountId !== accountId
-        || application.roundId !== objectId || !record(revision) || revision._id !== value.applicationRevisionId
-        || revision.applicationId !== value.applicationId || revision.revision !== value.version || revision.createdAt !== value.rankAt
+      if (!record(application) || application._id !== applicationId || application.applicantAccountId !== accountId
+        || !record(revision) || revision._id !== value.applicationRevisionId
+        || revision.applicationId !== applicationId || revision.revision !== value.version) return null;
+      if (operation === 'application.update') {
+        if (revision.action !== 'update' || revision.rankAt !== value.rankAt) return null;
+      } else if (application.roundId !== objectId || revision.createdAt !== value.rankAt
         || (revision.action !== 'submit' && revision.action !== 'reapply')) return null;
     } else if (operation === 'trade.selectApplicant') {
       const trade = await ports.readTrade(tx, String(value.tradeId));
@@ -132,7 +154,11 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
         return { status: 'succeeded', requestId: original.requestId, value: original.value };
       }
       let value: PublicResult;
-      if (c.operation === 'demand.publish') {
+      if (c.operation === 'application.update' || c.operation === 'application.ackPolicy') {
+        const updated = await ports.updateApplication(tx, account, c);
+        if (typeof updated === 'string') return reject(c.requestId, updated === 'ACCESS_DENIED' ? 'forbidden' : 'version-conflict', updated);
+        value = updated;
+      } else if (c.operation === 'demand.publish') {
         const f = c.payload.form;
         const serviceAddress = c.payload.privateData?.serviceAddress;
         const catalog = await ports.catalog(tx, account, f);
@@ -168,8 +194,12 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
           const profile = await ports.profile(tx, account, p.profileId);
           if (!record(profile) || profile._id !== p.profileId || profile.accountId !== account || profile.kind !== 'repair' || profile.active !== true)
             return reject(c.requestId, 'forbidden', 'PROFILE_NOT_VISIBLE');
-          if (p.acknowledged === true && (!p.policyId || !policyMatches(await ports.policy(tx, account, p.policyId), account, p.policyId, ports.nowMilliseconds())))
-            return reject(c.requestId, 'business-rejected', 'POLICY_UNCONFIRMED');
+          let policyRevision: number | undefined;
+          if (p.acknowledged && p.policyId) {
+            const policy = await ports.policy(tx, account, p.policyId);
+            if (!policyMatches(policy, account, p.policyId, ports.nowMilliseconds())) return reject(c.requestId, 'business-rejected', 'POLICY_UNCONFIRMED');
+            policyRevision = policy.revision;
+          }
           const acknowledgedAt = p.acknowledged === true ? ports.nowMilliseconds() : undefined;
           if (acknowledgedAt !== undefined && !ver(acknowledgedAt)) throw new Error('REPAIR_ACKNOWLEDGEMENT_UNCONFIRMED');
           const result = await ports.write(tx, account, { protocolVersion: 1, requestId: c.requestId, objectId: round.demandId,
@@ -177,7 +207,7 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
               acceptedTimeVersion: p.timeVersion, ...(p.terms.note === undefined ? {} : { explanation: p.terms.note }),
               ...(p.terms.estimateYuan === undefined ? {} : { estimatedServiceFeeYuan: p.terms.estimateYuan }) } },
           { profileId: p.profileId, ...(p.acknowledged === true && p.policyId && acknowledgedAt !== undefined
-            ? { acknowledgedPolicyId: p.policyId, policyAcknowledgedBy: account, policyAcknowledgedAt: acknowledgedAt } : {}) });
+            ? { acknowledgedPolicyId: p.policyId, policyRevision, policyAcknowledgedBy: account, policyAcknowledgedAt: acknowledgedAt } : {}) });
           if (!record(result) || result.kind !== 'application' || !id(result.resultId)) throw new Error('REPAIR_APPLICATION_UNCONFIRMED');
           const application = await ports.readApplication(tx, result.resultId);
           if (!record(application) || application.applicantAccountId !== account || application.roundId !== c.objectId
@@ -185,6 +215,7 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
           const applicationRevision = await ports.readApplicationRevision(tx, application.activeRevisionId);
           if (!record(applicationRevision) || applicationRevision.profileId !== p.profileId
             || applicationRevision.acknowledgedPolicyId !== (p.acknowledged === true ? p.policyId : undefined)
+            || applicationRevision.policyRevision !== policyRevision
             || (p.acknowledged === true && (applicationRevision.policyAcknowledgedBy !== account
               || applicationRevision.policyAcknowledgedAt !== acknowledgedAt))) throw new Error('REPAIR_APPLICATION_EVIDENCE_MISMATCH');
           value = { applicationId: result.resultId, version: application.version, applicationRevisionId: application.activeRevisionId, rankAt: application.rankAt, state: 'active' };
@@ -204,7 +235,10 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
           const profile = await ports.profile(tx, application.applicantAccountId, appRevision.profileId);
           if (!record(profile) || profile._id !== appRevision.profileId || profile.accountId !== application.applicantAccountId
             || profile.kind !== 'repair' || profile.active !== true) return reject(c.requestId, 'forbidden', 'PROFILE_NOT_VISIBLE');
-          if (!policyMatches(await ports.policy(tx, application.applicantAccountId, p.policyId), application.applicantAccountId, p.policyId, ports.nowMilliseconds()))
+          const policy = await ports.policy(tx, application.applicantAccountId, p.policyId);
+          if (!matchesRepairApplicationRevision(application, appRevision, ports.sha256)
+            || !policyMatches(policy, application.applicantAccountId, p.policyId, ports.nowMilliseconds())
+            || appRevision.policyRevision !== policy.revision)
             return reject(c.requestId, 'business-rejected', 'POLICY_UNCONFIRMED');
           const authorization = await prepareRepairAuthorization(ports, tx, account, application.applicantAccountId, round.revisionId);
           const selected = await ports.select(tx, account, { protocolVersion: 1, requestId: c.requestId, objectId: round.demandId,
@@ -247,6 +281,8 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
     if (!q) throw new Error('REPAIR_INVALID_QUERY');
     const operation = q.payload.module === 'demand' && q.payload.originalOperation === 'publish' ? 'demand.publish'
       : q.payload.module === 'application' && q.payload.originalOperation === 'submit' ? 'application.submit'
+      : q.payload.module === 'application' && q.payload.originalOperation === 'update' ? 'application.update'
+      : q.payload.module === 'application' && q.payload.originalOperation === 'ackPolicy' ? 'application.ackPolicy'
       : q.payload.module === 'trade' && q.payload.originalOperation === 'selectApplicant' ? 'trade.selectApplicant' : null;
     if (!operation) return reject(q.requestId, 'invalid-input', 'INVALID_OBJECT');
     return ports.runAtomic(async tx => {
