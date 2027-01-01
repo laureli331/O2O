@@ -6010,6 +6010,7 @@ const batchCases = [
   ['FR00-111', ['triple SDK guard', 'triple unknown SDK guard', 'triple missing receipt SDK guard']],
   ['FR00-134', ['triple B-1 overlap SDK guard', 'trial native read-only overlap SDK guard',
     'triple single-request scan SDK guard', 'triple single-request scan lost reply SDK guard',
+    ...['accepted', 'lost', 'mismatch', 'stop', 'revoke'].map(state => 'trial native bound scan ' + state + ' SDK guard'),
     'trial native late scan B1 SDK guard', 'trial native late scan B2 SDK guard']],
   ['FR00-112', ['trial SDK guard', 'trial unknown SDK guard', 'trial missing SDK guard', 'trial expired SDK guard',
     'trial mismatched SDK guard', 'trial unauthorized SDK guard', 'trial revoked SDK guard', 'existing trade SDK guard']],

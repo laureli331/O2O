@@ -5,6 +5,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const { mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { singleTrade, singleTradeProjection } = require('../../tools/fr00-99-repair-budget.cjs');
 const { syntheticAnchor, controlledAnchor } = require('./fr00-114-anchor.cjs');
 const { expiresAt } = require('./fr00-95-supplement.cjs');
@@ -133,6 +134,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const request = data.decide('confirm', data.next.feeVersionId);
   const trial = mode.startsWith('trial');
   const singleRequestScan = mode.startsWith('triple single-request scan');
+  const hostScan = mode.startsWith('trial native bound scan');
+  const hostScanFault = hostScan && !mode.includes(' accepted ');
   const manifest = trial || singleRequestScan ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
     requestId: request.requestId, operationKey: request.operationKey } : undefined;
   let directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
@@ -214,6 +217,52 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
       assert.throws(() => s.bindSupplement(manifest, { ...ledger, ...change }), /ENTRY/);
     }
     assert.throws(() => ledger.anchor.read(), /ENTRY/);
+  }
+  let receiptStore;
+  let independentDecision = false;
+  let secondBinding;
+  const dispatches = [];
+  const reader = {};
+  if (hostScan) {
+    receiptStore = controlledAnchor();
+    receiptStore.advance(null, 'local-scan-sink');
+    ledger.localScan = {
+      executor: 'local-scan-executor',
+      generation: 1,
+      canReceive(binding) {
+        const current = anchor.read(window);
+        return current.head.stopped === false && binding.generation === current.head.generation &&
+          !current.revoked?.includes('scheduler');
+      },
+      async send(binding) {
+        dispatches.push(binding.requestId);
+        if (binding.requestId === 'B2') secondBinding = binding;
+        const rowsBefore = f.businessState();
+        const sdkBefore = f.calls.length;
+        const { result } = await scanFromSnapshot(ctx, s.mapping, data, manifest, expiresAt + 1, trade => {
+          assert.equal(Boolean(trade.supplementDecisionAdmissionId), binding.requestId === 'B2');
+        });
+        assert.equal(result.status, 'deferred');
+        assert.deepEqual(f.businessState(), rowsBefore);
+        assert.equal(f.calls.length, sdkBefore);
+        const proof = receiptStore.acceptSend(record => {
+          assert.ok(!record.receipts?.some(item => item.binding.requestId === binding.requestId));
+          return { binding, status: 'deferred' };
+        });
+        if (binding.requestId === 'B2' && mode.includes(' lost ')) return undefined;
+        if (binding.requestId === 'B2' && mode.includes(' mismatch ')) return { ...proof, binding: { ...binding, key: 'B1' } };
+        return proof;
+      },
+      readReceipt(binding) {
+        return receiptStore.read(window).receipts?.find(item => item.binding.requestId === binding.requestId);
+      },
+      verifyReader: context => context === reader ? { role: 'R', subject: 'scheduler' } : null,
+      confirmDecision(state, original) {
+        assert.deepEqual(original, manifest);
+        assert.equal(state.hash, secondBinding.reservation);
+        return independentDecision;
+      },
+    };
   }
   let recovery = s.bindSupplement(trial ? manifest : undefined, trial ? ledger : undefined);
   const confirmation = trial ? s.bindSupplement(manifest, ledger) : undefined;
@@ -439,7 +488,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     }
   });
   const scans = barriers.map(({ index, entered, resume }) => {
-    const scan = b('B' + index, lostScanReply && index === 2 ? 'unknown' : 'deferred');
+    const scan = b('B' + index, (lostScanReply || hostScanFault) && index === 2 ? 'unknown' : 'deferred');
     const invoke = scan.invoke;
     scan.invoke = async () => {
       await entered.waiting;
@@ -453,6 +502,8 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           assert.equal(admission.sequence, 2);
           assert.equal(admission.receivedAt, expiresAt);
         }
+        if (hostScan && index === 2 && mode.includes(' stop ')) assert.equal(anchor.stop(window, head.generation), true);
+        if (hostScan && index === 2 && mode.includes(' revoke ')) anchor.revoke('scheduler');
         if (checkOverlap) {
           const { model, probes, scheduler, permit } = overlapAuthority;
           const probe = probes[index - 1];
@@ -1065,6 +1116,51 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   assert.equal(f.read(ctx.settlements, tradeId).serviceFen, revoked ? 1010 : 2010);
   const admission = f.all(s.mapping.admissions).find(row => row.requestId === request.requestId);
   assert.equal(admission.state, revoked ? 'received' : 'processed');
+  if (hostScan) {
+    const { frozen, unknownIds } = singleTrade.readLedger(directory, anchor);
+    assert.equal(frozen, hostScanFault);
+    assert.deepEqual(unknownIds, hostScanFault ? ['B2'] : []);
+    assert.deepEqual(dispatches, secondBinding ? ['B1', 'B2'] : ['B1']);
+    assert.throws(() => confirmation.assertTrialCleanup(assert.fail), /cleanup blocked/);
+    if (hostScanFault) {
+      await assert.rejects(run([b('B3', 'succeeded')]), /REPAIR_TRIAL_SCAN_CONTINUATION/);
+      assert.equal(f.all(s.mapping.commissions).length, 0);
+      if (secondBinding) {
+        const before = singleTrade.readLedger(directory, anchor);
+        const rebound = s.bindSupplement(manifest, { ...ledger, anchor: controlledAnchor(anchor.directory) });
+        assert.deepEqual(rebound.lookupScan('B2', { ...secondBinding, feeId: 'wrong' }, reader), { status: 'unknown' });
+        assert.deepEqual(rebound.lookupScan('B2', secondBinding, {}), { status: 'unknown' });
+        assert.deepEqual(rebound.lookupScan('B2', secondBinding, reader), { binding: secondBinding, status: 'deferred' });
+        if (mode.includes(' lost ')) {
+          const output = execFileSync(process.execPath, [join(__dirname, 'fr00-134-scan-recovery-worker.cjs')], {
+            encoding: 'utf8', timeout: 10_000,
+            input: JSON.stringify({ directory, authority: anchor.directory, receipts: receiptStore.directory,
+              rows: ledger.rows, manifest, mapping: { admissions: s.mapping.admissions, commissions: s.mapping.commissions,
+                idempotency: collections.idempotency, outbox: ctx.outbox, controls: ctx.tables.controls },
+              binding: secondBinding }),
+          });
+          assert.deepEqual(JSON.parse(output), { binding: secondBinding, status: 'deferred' });
+        }
+        assert.deepEqual(singleTrade.readLedger(directory, anchor), before);
+      }
+    } else {
+      await assert.rejects(run([b('B3', 'succeeded')]), /REPAIR_TRIAL_SCAN_CONTINUATION/);
+      const reopenedWithoutScanPorts = s.bindSupplement(manifest, { ...ledger, localScan: undefined });
+      await assert.rejects(reopenedWithoutScanPorts.runTrial([b('B3', 'succeeded')], assert.fail),
+        /bound scan configuration required/);
+      independentDecision = true;
+      const wrongGeneration = s.bindSupplement(manifest, { ...ledger,
+        localScan: { ...ledger.localScan, generation: ledger.localScan.generation + 1 } });
+      await assert.rejects(wrongGeneration.runTrial([b('B3', 'succeeded')], assert.fail), /bound scan configuration required/);
+      assert.deepEqual(await run([b('B3', 'succeeded')]), ['known']);
+      assert.equal(f.all(s.mapping.commissions).length, 1);
+      assert.equal(f.all(s.mapping.commissions)[0].basisFen, 2010);
+      assert.equal(f.all(s.mapping.commissions)[0].commissionFen, 101);
+      assert.equal(f.calls.length - offset, 130);
+      assert.throws(() => reopenedWithoutScanPorts.assertTrialCleanup(assert.fail), /cleanup blocked/);
+    }
+    return;
+  }
   if (lostScanReply) {
     const { model, scheduler, permit, finalScan } = overlapAuthority;
     overlapAuthority.checkReads();

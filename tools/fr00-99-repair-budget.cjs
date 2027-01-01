@@ -103,6 +103,7 @@ function read(directory, plan, anchor, guarded = false) {
     state.hash = hash;
     state.lastAt = event.at;
     if (event.reserve) {
+      if (event.boundScans) state.scanReservation = { hash, ...event.boundScans };
       if (state.window) {
         check(Number.isSafeInteger(event.cutoff) && event.cutoff >= (state.cutoff ?? 0) && event.cutoff <= event.at,
           'REPAIR_TRIAL_CAPACITY_EVIDENCE');
@@ -171,7 +172,7 @@ function checkSingleBatch(entries, requests) {
 }
 
 // Reserve the entire group in one event before any worker starts.
-function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapacity) {
+function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapacity, boundScans) {
   return append(directory, time, plan, (state, at) => {
     const { phases, limits } = plan;
     const recoveryPhase = phases.length - 1;
@@ -192,6 +193,12 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
     check(Number.isInteger(phase) && phases[phase], 'invalid phase');
     check(phase >= (state.entries.at(-1)?.phase ?? 0), 'phase reversed');
     check(!state.frozen || phase === recoveryPhase, 'unknown outcome');
+    if (boundScans || state.scanReservation) {
+      check(plan === singlePlan && state.window && isIdentifier(boundScans?.executor) &&
+        Number.isSafeInteger(boundScans.generation) && boundScans.generation > 0 &&
+        (requests.length === 3 || (state.scanReservation?.executor === boundScans.executor &&
+          state.scanReservation.generation === boundScans.generation)), 'bound scan configuration required');
+    }
     if (plan === singlePlan) checkSingleBatch(state.entries, requests);
     const entries = state.entries.slice();
     const batch = [];
@@ -223,7 +230,8 @@ function reserveBatch(directory, time, requests, plan, anchor, rows, requireCapa
     }
     check(entries.length <= plan.entries && entries.reduce((sum, entry) => sum + entry.sdk, 0) <= (rows ? fixed.sdk : plan.sdk), 'trial exhausted');
     const snapshot = state.window ? checkpoint(capacity.snapshot, state.snapshot, cutoff) : undefined;
-    return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts, snapshot };
+    return { reserve: batch, cutoff, occupiedStarts: capacity?.occupiedStarts, snapshot,
+      ...(boundScans && batch.length === 3 && { boundScans: { executor: boundScans.executor, generation: boundScans.generation } }) };
   }, anchor, Boolean(requireCapacity));
 }
 
@@ -276,13 +284,13 @@ async function runSynthetic(directory, clock, requests, work) {
 }
 
 // A sender is scoped to one admitted callback. All adapters here are synthetic.
-async function runSingleTrade(directory, clock, requests, work, anchor, rows, requireCapacity) {
+async function runSingleTrade(directory, clock, requests, work, anchor, rows, requireCapacity, boundScans) {
   const binding = rows && { digest: rows.digest, requestId: rows.requestId };
   const batch = requests.map(({ id, phase, kind, tradeId, original }) => Object.freeze({
     id, phase, kind, tradeId, original: original && Object.freeze({ id: original.id, subject: original.subject,
       operation: original.operation, key: original.key }),
   }));
-  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor, binding, requireCapacity);
+  const { at, startedAt, hash } = reserveBatch(directory, clock, batch, singlePlan, anchor, binding, requireCapacity, boundScans);
   const expiresAt = Math.min(startedAt + singleLimits.windowMinutes * 60_000, at + singleLimits.timeoutSeconds * 1000);
   let lastAt = at;
   let stopped = false;
@@ -344,8 +352,10 @@ async function runSingleTrade(directory, clock, requests, work, anchor, rows, re
     };
 
     try {
-      if (anchor) assertReservation(request);
-      const result = await work(request, send);
+      const state = anchor && assertReservation(request);
+      const result = await work(request, send, state?.scanReservation && {
+        ...state.scanReservation, window: state.window, manifest: state.rows.digest, tradeId: state.tradeId,
+      });
       if (inFlight) {
         await inFlight;
         throw new Error('send result not awaited');
@@ -402,6 +412,7 @@ function assertCleanup(directory, anchor, verify, rows) {
   check(anchor && typeof verify === 'function', 'cleanup review required');
   check(!fs.existsSync(path.join(directory, 'trial.lock')), 'cleanup blocked');
   const state = read(directory, singlePlan, anchor);
+  check(!state.scanReservation, 'cleanup blocked');
   check(state.rows?.digest === rows?.digest, 'row manifest mismatch');
   const writes = state.entries.filter(item => item.kind === 'mutation');
   const [a, b1, b2, b3] = writes;
@@ -426,6 +437,12 @@ const singleTrade = Object.freeze({
     create(directory, startedAt, singlePlan, tradeId, anchor, rows, window);
   },
   readLedger: (directory, anchor) => read(directory, singlePlan, anchor),
+  readScanState(directory, anchor) {
+    const state = read(directory, singlePlan, anchor);
+    if (!state.scanReservation) return null;
+    return { ...state.scanReservation, window: state.window, manifest: state.rows.digest, tradeId: state.tradeId,
+      frozen: state.frozen, pendingIds: state.pending.map(entry => entry.id), unknownIds: state.unknownIds };
+  },
   sealPending,
   assertCleanup,
   runSynthetic: runSingleTrade,

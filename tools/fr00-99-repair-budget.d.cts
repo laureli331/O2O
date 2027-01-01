@@ -44,14 +44,29 @@ export interface TrialSnapshot {
   readonly generation: number;
 }
 
+export interface TrialScanExecutor {
+  readonly executor: string;
+  readonly generation: number;
+}
+
+export interface TrialScanReservation extends TrialScanExecutor {
+  readonly hash: string;
+  readonly window: TrialBillingWindow;
+  readonly manifest: string;
+  readonly tradeId: string;
+}
+
 export const singleTrade: {
   runSynthetic(directory: string, clock: () => number, requests: readonly TrialRequest[],
-    work: (entry: TrialRequest, send: TrialSend) => Promise<'known' | 'unknown'>,
+    work: (entry: TrialRequest, send: TrialSend, scan?: TrialScanReservation) => Promise<'known' | 'unknown'>,
     anchor?: TrialAnchor, rows?: RowGuard, requireCapacity?: (window: TrialBillingWindow, at: number,
       cutoff?: number, occupiedStarts?: readonly number[], previous?: TrialSnapshot, sending?: boolean,
       authority?: TrialAuthority) => {
         cutoff: number; checkedAt: number; snapshot: TrialSnapshot;
-        occupiedStarts: readonly number[] }): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+        occupiedStarts: readonly number[] }, boundScans?: TrialScanExecutor): Promise<PromiseSettledResult<'known' | 'unknown'>[]>;
+  readScanState(directory: string, anchor: TrialAnchor): (TrialScanReservation & {
+    readonly frozen: boolean; readonly pendingIds: readonly string[]; readonly unknownIds: readonly string[];
+  }) | null;
   assertCleanup(directory: string, anchor: TrialAnchor, verify: (state: {
     hash: string; tradeId: string;
   }) => unknown, rows: RowGuard): string;

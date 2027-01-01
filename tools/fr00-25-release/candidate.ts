@@ -172,10 +172,12 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
           scope: own('scope'), tradeId: own('tradeId'), requestId: own('requestId') });
         if (job.source !== 'internal-job' || job.environmentId !== expectedEnvironmentId ||
           job.scope !== 'job.formCommission' || job.tradeId !== tradeId) return denied;
+        if (host.scanReadOnly && (job.requestId === 'B1' || job.requestId === 'B2')) return host.scanReadOnly(job.requestId);
         return host.enter(job.requestId, 'B', () => publicRepair.scanRepairSupplement(tradeId, job), denied);
       } catch { return denied; }
     };
-    return { cloud, scanRepairSupplement, runTrial: host.runTrial, assertTrialCleanup: host.assertTrialCleanup };
+    return { cloud, scanRepairSupplement, runTrial: host.runTrial, assertTrialCleanup: host.assertTrialCleanup,
+      ...(host.lookupScan && { lookupScan: host.lookupScan }) };
   }
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
