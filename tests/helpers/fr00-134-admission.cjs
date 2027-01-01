@@ -30,7 +30,7 @@ function sameBinding(left, right) {
 // The FR00-128 fixture supplies real same-host file coordination. This additional
 // model uses its ordered journal, a controllable transport and a fake PG transaction.
 // Identity, fencing and terminal proofs here are inputs for counterexamples.
-function fixture(decision = command) {
+function fixture(decision = command, tradeId) {
   const finalScan = { ...commission, feeObject: decision.feeObject };
   const probes = scans.map(scan => ({ ...scan, feeObject: decision.feeObject }));
   const manifest = new Map([decision, ...probes, finalScan].map(request => [request.key, request]));
@@ -90,7 +90,10 @@ function fixture(decision = command) {
         requireCapacity(record, events, now);
         const first = events.find(event => event.type === 'admission');
         if (first && first.host !== identity.host) throw new Error('batch already reserved');
-        if (pending(events)) throw new Error('terminal outcome pending');
+        if (pending(events) || events.some(event => event.type === 'scan-start' &&
+          !events.some(end => end.type === 'scan-deferred' && end.attempt === event.sequence))) {
+          throw new Error('terminal outcome pending');
+        }
         return { type: 'admission', request, host: identity.host, sdk: first ? 0 : slots.A };
       });
     } catch (error) {
@@ -123,6 +126,56 @@ function fixture(decision = command) {
     if (loseAck) throw new Error('permit acknowledgement lost');
     issuedToExecutor.add(permit);
     return permit;
+  }
+
+  // Only the local overlap experiment supplies a trade binding. A read grant is
+  // consumed before dispatch and cannot be used as an execution permit.
+  async function scan(identity, admission, target, invoke, now = 1) {
+    const index = probes.findIndex(probe => sameBinding(probe, admission.request));
+    if (!tradeId || tradeId !== target || index < 0 || identity.role !== 'B' ||
+        identity.subject !== scheduler.subject || identity.host !== admission.host) {
+      throw new Error('unauthorized scan');
+    }
+    const start = append((record, events) => {
+      requireOpen(events, identity.subject);
+      requireCapacity(record, events, now);
+      assert.deepEqual(events.find(event => event.sequence === admission.sequence), admission);
+      const active = pending(events);
+      if (!active || !sameBinding(active.request, decision) ||
+          !events.some(event => event.type === 'send-intent' && event.attempt === active.sequence)) {
+        throw new Error('outside decision window');
+      }
+      requireOpen(events, decision.subject);
+      const started = events.filter(event => event.type === 'scan-start');
+      if (started.some(event => event.admission === admission.sequence)) throw new Error('scan already consumed');
+      if (index !== started.length || events.filter(event => event.type === 'scan-deferred').length !== index) {
+        throw new Error('wrong scan order');
+      }
+      return { type: 'scan-start', admission: admission.sequence, request: admission.request,
+        tradeId, decisionAttempt: active.sequence, limit: slots[admission.request.requestId] };
+    });
+    const verify = (at = now) => {
+      if (!authority || !current || !isolated) throw new Error('authority unavailable or stale');
+      const record = authority.read(window);
+      const events = record.receipts ?? [];
+      requireOpen(events, identity.subject);
+      requireOpen(events, decision.subject);
+      requireCapacity(record, events, at);
+      if (pending(events)?.sequence !== start.decisionAttempt ||
+          events.some(event => event.type === 'scan-deferred' && event.attempt === start.sequence)) {
+        throw new Error('outside decision window');
+      }
+      assert.deepEqual(events.find(event => event.sequence === start.sequence), start);
+    };
+    const result = await invoke(start, verify);
+    if (result.status !== 'deferred') throw new Error('scan outcome unconfirmed');
+    append((_, events) => {
+      requireOpen(events, identity.subject);
+      requireOpen(events, decision.subject);
+      if (pending(events)?.sequence !== start.decisionAttempt) throw new Error('outside decision window');
+      return { type: 'scan-deferred', attempt: start.sequence };
+    });
+    return result;
   }
 
   function stop() {
@@ -179,6 +232,10 @@ function fixture(decision = command) {
     assert.deepEqual(business.get(receipt.attempt)?.receipt, receipt, 'terminal evidence must come from PG substitute');
     return append((_, events) => {
       if (pending(events)?.sequence !== receipt.attempt) throw new Error('permit already settled or absent');
+      if (tradeId && sameBinding(receipt, decision) && receipt.outcome === 'committed' &&
+          events.filter(event => event.type === 'scan-deferred').length !== probes.length) {
+        throw new Error('overlap scans incomplete');
+      }
       return { type: 'settled', attempt: receipt.attempt, receipt };
     });
   }
@@ -200,7 +257,7 @@ function fixture(decision = command) {
     return terminal.receipt;
   }
 
-  return { independent, counts, commits, select, admit, issue, stop, revoke, send, deliver, settle, sealStopped, readResult,
+  return { independent, counts, commits, select, admit, issue, scan, stop, revoke, send, deliver, settle, sealStopped, readResult,
     publishCosts: evidence => append(() => ({ type: 'costs', evidence })),
     inspectTerminal: permit => business.get(permit.sequence)?.receipt,
     bind({ reader = independent, fresh, isolatedExecutor }) {

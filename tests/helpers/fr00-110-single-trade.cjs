@@ -127,6 +127,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const existing = mode.startsWith('existing trade');
   const triple = trial || existing || mode.startsWith('triple');
   const missingReceipt = mode.includes('missing receipt');
+  const lateScan = mode.startsWith('trial native late scan');
   const revoked = mode.includes('revoked');
   const unknown = mode.includes('unknown') || revoked;
   f.setClock(expiresAt);
@@ -285,23 +286,57 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const b = (id, expected) => write(id, 'scheduler', 'job.formCommission', id,
     () => other.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: id }), expected);
   const checkOverlap = mode === 'triple B-1 overlap SDK guard';
+  const readOnlyOverlap = mode === 'trial native read-only overlap SDK guard';
   const blocked = [];
   let overlapAuthority;
-  if (checkOverlap) {
+  if (checkOverlap || readOnlyOverlap) {
     const { fixture, applicant: actor, scheduler, scans, commission } = require('./fr00-134-admission.cjs');
     const decision = { ...a.original, requestId: a.id, feeObject: request.objectId, digest: JSON.stringify(request) };
-    const model = fixture(decision);
+    const model = fixture(decision, readOnlyOverlap ? tradeId : undefined);
     const accepted = model.admit(actor, decision);
     const probes = scans.map(scan => model.admit(scheduler, { ...scan, feeObject: request.objectId }));
     const permit = model.issue(actor, accepted);
-    const invoke = a.invoke;
-    a.invoke = () => {
-      model.send(permit);
-      return invoke();
-    };
     overlapAuthority = { model, probes, scheduler, permit, finalScan: { ...commission, feeObject: request.objectId } };
   }
-  const barriers = (revoked ? [] : triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
+  if (readOnlyOverlap) {
+    const { model, scheduler, finalScan } = overlapAuthority;
+    const active = new Map();
+    const reads = [];
+    const readable = guard.approved();
+    // An absent objection is an expected read for this trade, never an allowed insert.
+    readable.add(s.mapping.objections + '/' + tradeId);
+    f.guardRequests((params, stub) => {
+      const entry = scope.getStore();
+      if (entry.id === 'B1' || entry.id === 'B2') {
+        const { grant, verify } = active.get(entry.id);
+        verify(ledger.clock());
+        assert.ok(grant && grant.tradeId === tradeId && entry.tradeId === tradeId);
+        assert.ok(['database.startTransaction', 'database.getDocument', 'database.commitTransaction',
+          'database.abortTransaction'].includes(params.action), 'read grant cannot write');
+        if (params.action === 'database.getDocument') {
+          const key = params.collectionName + '/' + JSON.parse(params.query)._id;
+          assert.ok(readable.has(key), 'outside fixed trade manifest');
+        }
+        reads.push(entry.id);
+        assert.ok(reads.filter(id => id === entry.id).length <= grant.limit);
+      }
+      return stub();
+    });
+    overlapAuthority.scan = (probe, invoke) => model.scan(scheduler, probe, tradeId, async (grant, verify) => {
+      active.set(grant.request.requestId, { grant, verify });
+      try {
+        return await invoke();
+      } finally {
+        active.delete(grant.request.requestId);
+      }
+    });
+    overlapAuthority.checkReads = () => {
+      assert.deepEqual(['B1', 'B2'].map(id => reads.filter(value => value === id).length), [12, 6]);
+      assert.equal(active.size, 0);
+      assert.throws(() => model.admit(scheduler, finalScan), /terminal outcome pending/);
+    };
+  }
+  const barriers = (revoked || lateScan ? [] : triple ? [1, 2] : [committed ? 2 : 1]).map(index => ({
     index, entered: ctx.latch(), resume: ctx.latch(),
   }));
   let observed = 0;
@@ -331,7 +366,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           assert.equal(admission.sequence, 2);
           assert.equal(admission.receivedAt, expiresAt);
         }
-        if (overlapAuthority) {
+        if (checkOverlap) {
           const { model, probes, scheduler, permit } = overlapAuthority;
           const probe = probes[index - 1];
           assert.equal(probe.request.requestId, scan.id);
@@ -351,7 +386,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
           blocked.push(scan.id);
           return { status: 'blocked-before-business' };
         }
-        const result = await invoke();
+        const result = readOnlyOverlap ? await overlapAuthority.scan(overlapAuthority.probes[index - 1], invoke) : await invoke();
+        if (readOnlyOverlap) {
+          assert.equal(result.status, 'deferred');
+          assert.deepEqual(overlapAuthority.model.select('permit'), [overlapAuthority.permit]);
+        }
         assert.equal(f.read(fees, data.next.feeVersionId).state, 'pending');
         assert.equal(f.read(ctx.settlements, tradeId).serviceFen, 1010);
         assert.equal(f.all(s.mapping.commissions).length, 0);
@@ -691,6 +730,28 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.deepEqual(f.snapshotKeys(), initialKeys);
     return;
   }
+  if (lateScan) {
+    // Preserve the 20-row starting manifest and deliberately deliver a late
+    // scan to the native row guard after the fixture's decision has committed.
+    assert.equal((await s.send('fee', request, applicant)).status, 'succeeded');
+    f.setClock(expiresAt + 1);
+    assert.equal(f.read(ctx.settlements, tradeId).serviceFen, 2010);
+    assert.equal(f.all(s.mapping.commissions).length, 0);
+    const id = mode.split(' ')[4];
+    const before = f.businessState();
+    const scanStart = f.calls.length;
+    assert.deepEqual(await run([b(id, 'unknown')]), ['unknown']);
+    const sent = f.calls.slice(scanStart);
+    assert.ok(sent.some(call => call.action === 'database.getDocument' && call.name === s.mapping.commissions));
+    assert.equal(sent.at(-1).action, 'database.abortTransaction');
+    assert.equal(sent.some(call => /insert|modify|delete/.test(call.action)), false);
+    assert.deepEqual(f.businessState(), before);
+    assert.equal(f.all(s.mapping.commissions).length, 0);
+    assert.equal(singleTrade.readLedger(directory, anchor).frozen, true);
+    await assert.rejects(other.runTrial([b('B3', 'succeeded')], () => assert.fail()), /unknown outcome/);
+    assert.equal(f.calls.length, scanStart + sent.length);
+    return;
+  }
   if (native && mode.includes('denied')) {
     const id = mode.split(' ')[2];
     const admission = [...guard.approved()].find(key => key.startsWith(s.mapping.admissions + '/') && !initialKeys.has(key)).split('/')[1];
@@ -890,6 +951,13 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     assert.deepEqual(f.snapshotKeys(), initialKeys);
     return;
   }
+  if (overlapAuthority) {
+    const invoke = a.invoke;
+    a.invoke = () => {
+      overlapAuthority.model.send(overlapAuthority.permit);
+      return invoke();
+    };
+  }
   if (checkOverlap) {
     for (const scan of scans) scan.expected = 'blocked-before-business';
     await run([a, ...scans]);
@@ -929,7 +997,27 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     }
   } else {
     if (native) other = s.bindSupplement(manifest, ledger);
-    assert.deepEqual(await run([b('B3', 'succeeded')]), ['known']);
+    const final = b('B3', 'succeeded');
+    if (readOnlyOverlap) {
+      const { model, scheduler, permit, finalScan } = overlapAuthority;
+      overlapAuthority.checkReads();
+      // Independent confirmation is a separate synthetic input. The gateway reply alone cannot release B3.
+      model.settle(model.deliver(permit));
+      const admission = model.admit(scheduler, finalScan);
+      const grant = model.issue(scheduler, admission);
+      const invoke = final.invoke;
+      final.invoke = () => {
+        model.send(grant);
+        return invoke();
+      };
+      assert.deepEqual(await run([final]), ['known']);
+      model.settle(model.deliver(grant));
+      assert.throws(() => model.issue(scheduler, admission), /permit already consumed/);
+      assert.deepEqual(model.select('permit').map(row => row.request.requestId), [a.id, 'B3']);
+      assert.equal(f.all(s.mapping.commissions)[0].basisFen, 2010);
+    } else {
+      assert.deepEqual(await run([final]), ['known']);
+    }
     if (mode === 'trial contention SDK guard') {
       const restart = s.bindSupplement(manifest, ledger);
       await assert.rejects(restart.runTrial([b('B3', 'succeeded')], () => assert.fail()), /duplicate id|phase exhausted/);

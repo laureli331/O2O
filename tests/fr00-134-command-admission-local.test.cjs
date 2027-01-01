@@ -9,6 +9,75 @@ const { evidence, window } = require('./helpers/fr00-128-worker.cjs');
 const { fixture, command, commission, scans, applicant, secondApplicant, scheduler, executor, reader, sameBinding } =
   require('./helpers/fr00-134-admission.cjs');
 
+test('FR00-134 read grants stay bound to the pending decision, trade and one ordered attempt', async () => {
+  const f = fixture(command, 'trade');
+  const accepted = f.admit(applicant, command);
+  const [b1, b2] = scans.map(scan => f.admit(scheduler, scan));
+  const permit = f.issue(applicant, accepted);
+  const deferred = async () => ({ status: 'deferred' });
+  const denied = () => assert.fail('unauthorized business dispatch');
+  await assert.rejects(f.scan(scheduler, b1, 'trade', denied), /outside decision window/);
+  f.send(permit);
+  await assert.rejects(f.scan(scheduler, b2, 'trade', denied), /wrong scan order/);
+  await assert.rejects(f.scan(scheduler, b1, 'other', denied), /unauthorized scan/);
+  await assert.rejects(f.scan(applicant, b1, 'trade', denied), /unauthorized scan/);
+  await assert.rejects(f.scan(scheduler, { ...b1, request: { ...b1.request, digest: 'other' } }, 'trade', denied),
+    { code: 'ERR_ASSERTION' });
+  await assert.rejects(f.scan(scheduler, b1, 'trade', denied, evidence.validUntil), /CAPACITY_EVIDENCE/);
+  assert.deepEqual(f.select('scan-start'), []);
+  const first = f.scan(scheduler, b1, 'trade', deferred);
+  await assert.rejects(f.scan(scheduler, b1, 'trade', denied), /scan already consumed/);
+  await first;
+  await assert.rejects(f.scan(scheduler, b1, 'trade', denied), /scan already consumed/);
+  assert.throws(() => f.admit(scheduler, commission), /terminal outcome pending/);
+  await f.scan(scheduler, b2, 'trade', deferred);
+  const result = f.deliver(permit);
+  assert.throws(() => f.admit(scheduler, commission), /terminal outcome pending/);
+  f.settle(result);
+  await assert.rejects(f.scan(scheduler, b2, 'trade', denied), /outside decision window/);
+  assert.deepEqual(f.select('scan-start').map(row => [row.request.requestId, row.limit]), [['B1', 16], ['B2', 16]]);
+  assert.deepEqual(f.select('permit'), [permit]);
+});
+
+test('FR00-134 a read grant cannot be used after revocation or an expired window', async () => {
+  const f = fixture(command, 'trade');
+  const accepted = f.admit(applicant, command);
+  const probe = f.admit(scheduler, scans[0]);
+  f.send(f.issue(applicant, accepted));
+  await assert.rejects(f.scan(scheduler, probe, 'trade', async (_, verify) => {
+    verify();
+    assert.throws(() => verify(evidence.validUntil), /CAPACITY_EVIDENCE/);
+    f.revoke(scheduler.subject);
+    verify();
+    assert.fail('revoked scan continued');
+  }), /control already effective/);
+  assert.equal(f.select('scan-start').length, 1);
+  assert.deepEqual(f.select('scan-deferred'), []);
+  assert.throws(() => f.admit(scheduler, commission), /control already effective/);
+});
+
+for (const control of ['stop', 'revoke-scheduler', 'revoke-applicant', 'unknown']) {
+  test('FR00-134 read grants freeze on ' + control, async () => {
+    const f = fixture(command, 'trade');
+    const accepted = f.admit(applicant, command);
+    const [b1, b2] = scans.map(scan => f.admit(scheduler, scan));
+    const permit = f.issue(applicant, accepted);
+    f.send(permit);
+    if (control === 'stop') f.stop();
+    if (control === 'revoke-scheduler') f.revoke(scheduler.subject);
+    if (control === 'revoke-applicant') f.revoke(applicant.subject);
+    if (control === 'unknown') {
+      await assert.rejects(f.scan(scheduler, b1, 'trade', async () => ({ status: 'unknown' })), /unconfirmed/);
+      await assert.rejects(f.scan(scheduler, b1, 'trade', assert.fail), /already consumed/);
+      assert.throws(() => f.settle(f.deliver(permit)), /overlap scans incomplete/);
+    }
+    await assert.rejects(f.scan(scheduler, b2, 'trade', assert.fail), /control already effective|wrong scan order/);
+    assert.throws(() => f.admit(scheduler, commission), /control already effective|terminal outcome pending/);
+    assert.deepEqual(f.select('scan-deferred'), []);
+    assert.equal(f.commits.commission, null);
+  });
+}
+
 test('FR00-134 B-1 blocks both scheduled scans while A lacks terminal proof, then permits the original B3 once', () => {
   const f = fixture();
   const accepted = f.admit(applicant, command);
