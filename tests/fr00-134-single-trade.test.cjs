@@ -194,6 +194,22 @@ test('FR00-134 B-1 synthetic evidence stays within the approved local scope', ()
   assert.match(validation, /A3-03 保持 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 read-only scan readiness preserves termination and billing gates', () => {
+  const readiness = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('## 只读扫描许可现场准备')[1].split('## 需要独立证据的项目')[0];
+  assert.match(readiness, /回滚也可能被拦截.*终态未知即冻结，零重试、零清理、B3 不得计佣/);
+  assert.match(readiness, /原主体、原键和同一载荷/);
+  assert.match(readiness, /两次均延后且零写/);
+  assert.match(readiness, /288 SDK、10 PG 段、3184 次总请求、193 点、现金 ¥0、零重试/);
+  assert.match(readiness, /当前没有试跑授权/);
+  for (const [checks, extraPgPoints] of [[12 + 6, 0], [16 + 16, 0], [16 + 16, 14.25]]) {
+    const extra = 2 + 2 + checks;
+    const points = (183.24799 + extra * 0.005 + extraPgPoints).toFixed(5);
+    const result = extraPgPoints ? '（超限）' : '';
+    assert.ok(readiness.includes(`| ${extra} | ${1703 + extra} | ${points}${result} |`));
+  }
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
