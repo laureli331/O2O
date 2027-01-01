@@ -23,4 +23,8 @@ test('FR00-37 keeps outbound user authorization separate from verified mini-prog
   assert.match(draft, /提取并转发只解决出站用户授权，不能据此生成「平台认证的本次小程序直调」事实/);
   assert.match(draft, /仅把 beta\.2 列为本地选型候选/);
   assert.match(draft, /原现场重叠验收保留/);
+  assert.match(draft, /保留小程序原生直调放行门槛/);
+  assert.match(draft, /现有严格入口两种都拒绝且零事务/);
+  assert.match(draft, /正式采用、依赖选型与云端验收单独批准/);
+  assert.match(draft, /B-1 和 A3-03 HOLD、FR01 不放行/);
 });

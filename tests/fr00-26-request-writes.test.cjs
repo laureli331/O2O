@@ -21,7 +21,9 @@ const { outputFiles: [bundle] } = buildSync({ stdin: { resolveDir: join(__dirnam
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.text)(require, loaded, loaded.exports);
-const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand, runNewQualifiedRequestCommand, readVerifiedInvocationIdentity, parseRepairRequestPublicationCommand } = loaded.exports;
+const { createLocalRequestWriteEntrypoint, createCloudBaseLocalRequestWriteEntrypoint, persistNewRequestCommand,
+  runNewQualifiedRequestCommand, readVerifiedInvocationIdentity, parseRepairRequestPublicationCommand,
+  resolveAccountIdentity, queryNewRequestCommand } = loaded.exports;
 const qualification = { accountId: 'account-a', phoneVerification: 'verified', identity: { state: 'verified', completedYears: 26 } };
 function harness(facts) {
   const seen = [];
@@ -104,6 +106,110 @@ test('shared identity snapshot rejects malformed, missing and hostile verifier f
   assert.equal(readVerifiedInvocationIdentity({ ...verified, environmentId: 'wrong' }, verified.appId, verified.environmentId), null);
   assert.equal(readVerifiedInvocationIdentity(new Proxy({}, { getOwnPropertyDescriptor() { throw Error('hostile'); } }), verified.appId, verified.environmentId), null);
 });
+test('synthetic user tickets bind accounts without certifying the original invocation channel', async () => {
+  const { generateKeyPairSync } = require('node:crypto');
+  const jwt = require('jsonwebtoken');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const issuer = 'https://issuer.example.invalid';
+  const now = 1000;
+  const accounts = new Map([
+    ['user-a', { appId: verified.appId, openId: 'openid-a', accountId: 'account-a' }],
+    ['user-b', { appId: verified.appId, openId: 'openid-b', accountId: 'account-b' }],
+  ]);
+  const claims = { iss: issuer, aud: verified.environmentId, sub: 'user-a', role: 'authenticated' };
+  const sign = (overrides, includeExpiry = true) => jwt.sign({
+    ...claims, ...(includeExpiry ? { exp: now + 60 } : {}), ...overrides,
+  }, privateKey, { algorithm: 'RS256', noTimestamp: true });
+  // The role and bindings are synthetic inputs, not verified CloudBase runtime claims.
+  const registeredBinding = ({ ticket }) => {
+    try {
+      const claims = jwt.verify(ticket, publicKey, {
+        algorithms: ['RS256'], issuer, audience: verified.environmentId, clockTimestamp: now,
+      });
+      return claims.role === 'authenticated' && typeof claims.exp === 'number' ? accounts.get(claims.sub) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const bindings = [...accounts.values()];
+  const findBindings = async (_view, identity) => bindings.filter(
+    row => row.appId === identity.appId && row.openId === identity.openId,
+  );
+  const identityPorts = request => ({
+    expectedWechatAppId: verified.appId,
+    readVerifiedWechatIdentity: async () => registeredBinding(request),
+  });
+  const resolve = request => resolveAccountIdentity({
+    ...identityPorts(request),
+    findWechatAccountBindings: identity => findBindings(null, identity),
+  });
+  const command = commands[0];
+  const state = new Map();
+  const ports = persistencePorts(state);
+  const write = request => runNewQualifiedRequestCommand(command, {
+    ...identityPorts(request),
+    runAtomic: async work => work({}),
+    findWechatAccountBindingsForWrite: findBindings,
+    readAccountQualificationForWrite: async (_tx, accountId) => ({ ...qualification, accountId }),
+    readAccountControl: async (_tx, accountId) => ({ accountId, revision: 0 }),
+    updateAccountControlIfCurrent: async () => 1,
+  }, (tx, accountId, parsed) => persistNewRequestCommand(tx, accountId, parsed, ports));
+  const lookup = (request, input = command) => queryNewRequestCommand(input, {
+    ...identityPorts(request),
+    runReadOnly: async work => work({}),
+    findBindingsForRead: findBindings,
+    readIdempotency: ports.readIdempotency,
+    sha256Utf8Hex: ports.sha256Utf8Hex,
+  });
+  const ticketA = sign({});
+  const ticketB = sign({ sub: 'user-b' });
+  const requests = [
+    { ticket: ticketA, channelHint: 'mini-program' },
+    { ticket: ticketA, channelHint: 'other-entry' },
+    { ticket: ticketB, channelHint: 'mini-program' },
+  ];
+  assert.deepEqual(await Promise.all(requests.map(resolve)), [
+    { kind: 'resolved', accountId: 'account-a' },
+    { kind: 'resolved', accountId: 'account-a' },
+    { kind: 'resolved', accountId: 'account-b' },
+  ]);
+  const written = await write(requests[0]);
+  assert.equal(written.kind, 'handled');
+  assert.equal(state.get('demand/d1').ownerAccountId, 'account-a');
+  const saved = structuredClone(state);
+  const replay = { kind: 'replayed', result: written.result };
+  assert.deepEqual(await Promise.all(requests.map(request => lookup(request))), [
+    replay, replay, { kind: 'unknown' },
+  ]);
+  assert.deepEqual(await lookup(requests[0], {
+    ...command, payload: { ...command.payload, title: '修改标题' },
+  }), { kind: 'payload-mismatch' });
+  for (const ticket of [
+    undefined, 'synthetic-admin-key', sign({ sub: 'unbound-user' }), sign({ role: 'anon' }),
+    sign({ role: 'service_role' }), sign({ aud: 'wrong-env' }), sign({ iss: 'https://other.example.invalid' }),
+    sign({ exp: now }), sign({}, false),
+    jwt.sign({ iss: issuer, aud: verified.environmentId, sub: 'user-a', exp: now + 60, role: 'authenticated' },
+      'synthetic-untrusted-signer', { algorithm: 'HS256', noTimestamp: true }),
+  ]) {
+    assert.deepEqual(await resolve({ ticket, ...verified }), { kind: 'unverified-identity' });
+    assert.deepEqual(await lookup({ ticket }), { kind: 'forbidden' });
+    assert.notEqual((await write({ ticket })).kind, 'handled');
+  }
+  accounts.set('user-b', { ...accounts.get('user-b'), appId: 'wx0000000000000000' });
+  assert.deepEqual(await resolve({ ticket: ticketB }), { kind: 'unverified-identity' });
+  accounts.delete('user-a');
+  assert.deepEqual(await resolve(requests[0]), { kind: 'unverified-identity' });
+  assert.deepEqual(await lookup(requests[0]), { kind: 'forbidden' });
+  assert.notEqual((await write(requests[0])).kind, 'handled');
+  assert.deepEqual(state, saved);
+
+  accounts.set('user-a', { appId: verified.appId, openId: 'openid-a', accountId: 'account-a' });
+  const strict = harness((request) => ({ ...registeredBinding(request), environmentId: verified.environmentId }));
+  for (const request of requests.slice(0, 2)) {
+    assert.deepEqual(await strict.handler(commands[0], request), { status: 'rejected', code: 'unverified-invocation' });
+  }
+  assert.equal(strict.transactionCount(), 0);
+});
 test('verified invocation sends all four parsed operations through shared gate', async () => {
   const f = harness(verified);
   for (const command of commands) {
@@ -113,36 +219,40 @@ test('verified invocation sends all four parsed operations through shared gate',
   assert.deepEqual(f.seen.map((row) => row[1]), ['repair-publication', 'errand-publication', 'application', 'application']);
 });
 
-test('shared persistence creates selection fields, replays normalized key, rejects changed payload atomically', async () => {
+function persistencePorts(state, onApplication = () => {}) {
   const crypto = require('node:crypto');
   const digest = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  return {
+    repairApplications: {
+      readApplication: async (_tx, id) => state.get(`application/${id}`) ?? null,
+      readRevision: async (_tx, id) => state.get(`applicationRevision/${id}`) ?? null,
+      createRevision: async (_tx, id, row) => { state.set(`applicationRevision/${id}`, row); },
+      updateApplication: async (_tx, id, row) => { state.set(`application/${id}`, { ...state.get(`application/${id}`), ...row }); },
+    },
+    repairVersions: { resolvePublicationFacts: repair.resolvePublicationFacts,
+      createRevision: async (_tx, id, row) => { state.set(`revision/${id}`, row); },
+      createRound: async (_tx, id, row) => { state.set(`round/${id}`, row); },
+      readRevision: async (_tx, id) => state.get(`revision/${id}`) ?? null,
+      readRound: async (_tx, id) => state.get(`round/${id}`) ?? null },
+    sha256Utf8Hex: digest, nowMilliseconds: () => 1000, nowEpochMilliseconds: () => Date.parse('2026-12-21T00:00:00Z'),
+    toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`),
+    readIdempotency: async (_tx, id) => state.get(`idem/${id}`) ?? null,
+    createIdempotency: async (_tx, id, row) => { if (state.has(`idem/${id}`)) throw Error('duplicate'); state.set(`idem/${id}`, row); },
+    readDemand: async (_tx, id) => state.get(`demand/${id}`),
+    createPublicDemand: async (_tx, row) => { state.set(`demand/${row._id}`, row); },
+    appendApplicationId: async (_tx, demand, id) => { state.set(`demand/${demand._id}`, { ...demand, applicationIds: [...(demand.applicationIds ?? []), id] }); },
+    createDemandPrivate: async (_tx, id, row) => { state.set(`demandPrivate/${id}`, row); },
+    createApplication: async (_tx, id, row) => { onApplication(row); state.set(`application/${id}`, row); },
+    createApplicationPrivate: async (_tx, id, row) => { state.set(`applicationPrivate/${id}`, row); },
+  };
+}
+
+test('shared persistence creates selection fields, replays normalized key, rejects changed payload atomically', async () => {
   for (const command of commands) {
     const state = new Map();
     const tx = {};
     let savedApplication;
-    const ports = {
-      repairApplications: {
-        readApplication: async (_tx, id) => state.get(`application/${id}`) ?? null,
-        readRevision: async (_tx, id) => state.get(`applicationRevision/${id}`) ?? null,
-        createRevision: async (_tx, id, row) => { state.set(`applicationRevision/${id}`, row); },
-        updateApplication: async (_tx, id, row) => { state.set(`application/${id}`, { ...state.get(`application/${id}`), ...row }); },
-      },
-      repairVersions: { resolvePublicationFacts: repair.resolvePublicationFacts,
-        createRevision: async (_tx, id, row) => { state.set(`revision/${id}`, row); },
-        createRound: async (_tx, id, row) => { state.set(`round/${id}`, row); },
-        readRevision: async (_tx, id) => state.get(`revision/${id}`) ?? null,
-        readRound: async (_tx, id) => state.get(`round/${id}`) ?? null },
-      sha256Utf8Hex: digest, nowMilliseconds: () => 1000, nowEpochMilliseconds: () => Date.parse('2026-12-21T00:00:00Z'),
-      toEpochMilliseconds: (value) => Date.parse(`${value}:00+08:00`),
-      readIdempotency: async (_tx, id) => state.get(`idem/${id}`) ?? null,
-      createIdempotency: async (_tx, id, row) => { if (state.has(`idem/${id}`)) throw Error('duplicate'); state.set(`idem/${id}`, row); },
-      readDemand: async (_tx, id) => state.get(`demand/${id}`),
-      createPublicDemand: async (_tx, row) => { state.set(`demand/${row._id}`, row); },
-      appendApplicationId: async (_tx, demand, id) => { state.set(`demand/${demand._id}`, { ...demand, applicationIds: [...(demand.applicationIds ?? []), id] }); },
-      createDemandPrivate: async (_tx, id, row) => { state.set(`demandPrivate/${id}`, row); },
-      createApplication: async (_tx, id, row) => { savedApplication = row; state.set(`application/${id}`, row); },
-      createApplicationPrivate: async (_tx, id, row) => { state.set(`applicationPrivate/${id}`, row); },
-    };
+    const ports = persistencePorts(state, row => { savedApplication = row; });
     if (command.operation.endsWith('.apply')) {
       const kind = command.operation.startsWith('repair') ? 'repair' : 'errand';
       state.set(`demand/${command.objectId}`, { _id: command.objectId, kind, status: 'open', ownerAccountId: 'owner', round: 1,
