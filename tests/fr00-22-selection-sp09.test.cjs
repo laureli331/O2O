@@ -7062,10 +7062,31 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   const objectionCollection = 'synthetic_errand_objections', noteCollection = 'synthetic_errand_objection_notes';
   const ratings = 'synthetic_errand_ratings', scores = 'synthetic_errand_scores',
     summaries = 'synthetic_errand_summaries', ratingOutbox = 'synthetic_errand_rating_outbox';
+  const reviewerContext = {};
+  const safetyFacts = new Map();
   const ratingKey = eligibilityId => 'rating_' + require('node:crypto').createHash('sha256')
     .update(JSON.stringify(['o2o.errand.rating.v1', eligibilityId])).digest('hex');
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
     errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
+        publication: {
+          appendAudit: async (tx, value) => {
+            const receipt = await tx.collection('synthetic_errand_rating_audit').add(value);
+            requireSingleDocumentAddReceipt(receipt, 'transaction');
+          },
+          readReviewer: async (_tx, context) => context === reviewerContext ? { id: 'reviewer', permissions: ['review.rating.decide'] } : null,
+          readSafety: async (_tx, id) => safetyFacts.get(id) ?? null,
+          resolveProfile: async (_tx, ref, _context, role) => ref === 'controlled-provider' && role === '客户'
+            ? { personId: 'person-publisher', emptyCutoffAt: clock } : null,
+          listRatings: async (tx, person, role) => {
+            const found = [];
+            for (const item of f.all(ratings)) {
+              const current = await readCloudBaseTransactionDocument(tx, ratings, item._id);
+              if (current?.subjectPersonId === person && current.subjectRole === role) found.push(current);
+            }
+            return found;
+          },
+          publicImage: async (_tx, _version, file) => file === 'verified-image' ? 'public-display-image' : null,
+        },
       readForEligibility: (tx, key) => readCloudBaseTransactionDocument(tx, ratings, ratingKey(key)),
       verifyImages: async (_tx, author, ids) => author === 'applicant' && ids.length === 1 && ids[0] === 'verified-image' },
     errandObjections: { objections: objectionCollection, notes: noteCollection,
@@ -7784,8 +7805,32 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   const firstScore = f.read(scores, providerRating.activeScoreId);
   const { isCurrentErrandRatingContentCandidate } = loaded.exports;
   assert.equal(isCurrentErrandRatingContentCandidate(providerRating, firstScore), true);
-  f.seed(scores, firstScore._id, { ...firstScore, reviewState: '通过', reviewedAt: clock });
-  f.seed(ratings, providerRatingId, { ...providerRating, publicContentId: firstScore._id, pendingContentId: null });
+  const reviewCommand = (id, decision = '通过') => ({ protocolVersion: 1, requestId: '147-' + id,
+    operationKey: '147-' + id, objectId: id, operation: 'review', expectedVersion: 1,
+    payload: { type: 'rating', decision, reason: '合成审核' } });
+  const review = (command, context = reviewerContext) => gateway.reviewErrandRating(command, context);
+  const publicList = (payload = {}, ref = 'controlled-provider') => post('rating/publicList', {
+    protocolVersion: 1, requestId: '147-list', objectId: ref, operation: 'publicList',
+    payload: { kind: '跑腿', role: '客户', ...payload } }, null);
+  assert.equal((await review(reviewCommand(firstScore._id), {})).status, 'forbidden');
+  assert.equal((await review(reviewCommand(firstScore._id))).status, 'safety-unconfirmed');
+  const beforeReview = f.businessState();
+  safetyFacts.set(firstScore._id, { versionId: firstScore._id, state: '通过' });
+  f.failUpdate(summaries, 0);
+  await assert.rejects(() => review(reviewCommand(firstScore._id)));
+  f.failUpdate(undefined);
+  assert.deepEqual(f.businessState(), beforeReview);
+  const approved = await review(reviewCommand(firstScore._id));
+  assert.equal(approved.status, 'succeeded');
+  assert.deepEqual(await review(reviewCommand(firstScore._id)), approved);
+  const publicReadOffset = f.calls.length;
+  const publicBefore = await publicList();
+  assert.equal(publicBefore.value.items[0].body, '合成文字');
+  assert.deepEqual(publicBefore.value.items[0].imageIds, ['public-display-image']);
+  assert.equal(JSON.stringify(publicBefore).includes('person-applicant'), false);
+  assert.equal((await publicList({}, 'private-person')).status, 'rejected');
+  assert.equal((await publicList({ role: '服务方' })).status, 'rejected');
+  assert.equal(f.calls.slice(publicReadOffset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
   assert.deepEqual((await lookup(second.objectId, 'rating', 'submit', successfulKey, provider)).value.original, secondSuccess);
   const editRating = (cmd, caller) => post('rating/edit', cmd, caller);
   const edit = { ...second, requestId: '146-edit', operationKey: '146-edit', objectId: providerRatingId,
@@ -7846,8 +7891,14 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   assert.equal((await editRating({ ...edit, expectedVersion: 2, operationKey: '146-again' }, provider)).status, 'rejected');
   // A separately trusted synthetic result advances the review state without changing the receipt.
   const secondScore = f.read(scores, edited.activeScoreId);
-  f.seed(scores, secondScore._id, { ...secondScore, reviewState: '通过', reviewedAt: clock });
-  f.seed(ratings, providerRatingId, { ...edited, publicContentId: secondScore._id, pendingContentId: null });
+  assert.equal((await review(reviewCommand(firstScore._id))).status, 'succeeded');
+  assert.equal((await review(reviewCommand(secondScore._id, '拒绝'))).status, 'succeeded');
+  assert.equal(f.read(ratings, providerRatingId).publicContentId, firstScore._id);
+  const publicRejected = await publicList();
+  assert.equal(publicRejected.value.items[0].body, '合成文字');
+  assert.deepEqual([publicRejected.value.items[0].attitude, publicRejected.value.items[0].efficiency,
+    publicRejected.value.items[0].communication], [5,4,2]);
+  assert.equal((await publicList({ sourceVersion: publicBefore.value.summary.sourceVersion })).error.code, 'SUMMARY_VERSION_CHANGED');
   clock += 604800001;
   const afterReviewOffset = f.calls.length;
   assert.deepEqual((await lookup(providerRatingId, 'rating', 'edit', edit.operationKey, provider)).value.original, editResult);

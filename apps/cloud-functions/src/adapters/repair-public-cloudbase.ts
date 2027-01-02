@@ -1,3 +1,5 @@
+import { createErrandRatingPublication, type ErrandPublicationPorts } from '../../../../packages/shared/src/application/errand-rating-publication';
+import { parseCommandEnvelope } from '../../../../packages/shared/src/contracts/command';
 import { createErrandRatingService } from '../../../../packages/shared/src/application/errand-rating';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
@@ -61,6 +63,7 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
       readonly ratings: string; readonly versions: string; readonly summaries: string; readonly outbox: string;
       readonly readForEligibility: (tx: SelectionTransaction, id: string) => Promise<unknown>;
       readonly verifyImages?: (tx: SelectionTransaction, author: string, ids: readonly string[]) => Promise<boolean>;
+      readonly publication?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'readSafety' | 'resolveProfile' | 'listRatings' | 'publicImage' | 'appendAudit'>;
     };
     /** Local-only mappings for independent objection records and immutable notes. */
     readonly errandObjections?: { readonly objections: string; readonly notes: string;
@@ -875,6 +878,45 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
+  const publication = errandRatings?.publication && errandRatings && !trial ? createErrandRatingPublication({
+    ...errandRatings.publication,
+    encode: (scope, value) => createAccountCursor(config.orders.cursorKey).encode(scope, value),
+    decode: (scope, cursor) => createAccountCursor(config.orders.cursorKey).decode(scope, cursor),
+    runAtomic, sha256: config.sha256, now: config.time.nowMilliseconds,
+    readRating: (tx, id) => read(tx, errandRatings.ratings, id),
+    readVersion: (tx, id) => read(tx, errandRatings.versions, id),
+    readSummary: (tx, id) => read(tx, errandRatings.summaries, id),
+    updateRating: (tx, id, patch) => update(tx, errandRatings.ratings, id, patch),
+    updateVersion: (tx, id, patch) => update(tx, errandRatings.versions, id, patch),
+    updateSummary: (tx, id, patch) => update(tx, errandRatings.summaries, id, patch),
+    readReceipt: common.readReceipt, createReceipt: common.createReceipt,
+  }) : undefined;
+  async function reviewErrandRating(input: unknown, context: unknown) {
+    const parsed = parseCommandEnvelope(input);
+    if (!publication || !parsed.ok || parsed.value.operation !== 'review' || typeof parsed.value.expectedVersion !== 'number'
+      || !supplementRow(parsed.value.payload)) return { status: 'invalid' } as const;
+    const c = parsed.value, v = c.payload;
+    if (!supplementRow(v) || Object.keys(v).some(k => !['type','decision','reason'].includes(k))
+      || v.type !== 'rating' || (v.decision !== '通过' && v.decision !== '拒绝') || typeof v.reason !== 'string')
+      return { status: 'invalid' } as const;
+    return publication.review({ requestId: c.requestId, objectId: c.objectId, operationKey: c.operationKey,
+      expectedVersion: Number(c.expectedVersion), decision: v.decision, reason: v.reason }, context);
+  }
+  async function publicErrandRatings(input: unknown, context: unknown) {
+    if (!publication || !supplementRow(input) || Object.keys(input).some(k => !['protocolVersion','requestId','objectId','operation','payload'].includes(k))
+      || input.protocolVersion !== 1 || input.operation !== 'publicList' || typeof input.requestId !== 'string'
+      || !input.requestId || typeof input.objectId !== 'string' || !supplementRow(input.payload)) return null;
+    const { requestId, objectId, payload } = input;
+    if (Object.keys(payload).some(k => !['kind','role','cursor','sourceVersion'].includes(k)) || payload.kind !== '跑腿'
+      || typeof payload.role !== 'string' || (payload.cursor !== undefined && typeof payload.cursor !== 'string')
+      || (payload.sourceVersion !== undefined && typeof payload.sourceVersion !== 'number')) return null;
+    try {
+      const result = await publication.list(objectId, payload.role, context, payload.cursor, payload.sourceVersion);
+      if (result.status === 'succeeded') return { status: 'succeeded', requestId, value: result.value };
+      const code = result.status === 'version-changed' ? 'SUMMARY_VERSION_CHANGED' : result.status === 'forbidden' ? 'ACCESS_DENIED' : 'INVALID_FIELD';
+      return { status: 'rejected', requestId, error: { requestId, code, category: result.status === 'forbidden' ? 'forbidden' : 'invalid-input' } };
+    } catch { return { status: 'unknown', requestId }; }
+  }
   async function rating(input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') {
     const actor = accountResolver(context);
     const requestId = data(input, 'requestId');
@@ -897,7 +939,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return await service(input, mode) ?? rejectRepairPublic(typeof requestId === 'string' ? requestId : '', 'invalid-input', 'INVALID_FIELD');
     } catch { return { status: 'unknown', requestId: typeof requestId === 'string' ? requestId : '' } as const; }
   }
-  return { rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') => rating(input, context, mode) : undefined,
+  return { reviewErrandRating: publication ? reviewErrandRating : undefined, publicErrandRatings: publication ? publicErrandRatings : undefined,
+    rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') => rating(input, context, mode) : undefined,
     readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
