@@ -20,6 +20,7 @@ import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from '../..
 import type { AccountWriteControlStore } from '../../packages/shared/src/application/claim-account-write-control';
 import { parseOperationResultQuery } from '../../packages/shared/src/contracts/operation-result-query';
 import { parseRepairFeeRequest } from '../../packages/shared/src/contracts/repair-public-command';
+import { trialDecisionSnapshot } from '../../packages/shared/src/application/repair-fee';
 import { singleTradeHost, type TrialLedger } from './single-trade-host';
 
 export const expectedWechatAppId = 'wx2414399d423dfb65';
@@ -151,12 +152,13 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
         const command = module === 'fee' && parseRepairFeeRequest(request);
         const denied = { status: 'rejected' } as const;
         if (command && command.operation === 'decide') {
-          if (command.objectId !== trial.feeId || command.operationKey !== trial.operationKey) return denied;
-          return host.enter(command.requestId, 'A', () => repair.cloud({ module, request }, context), denied);
+          const snapshot = trialDecisionSnapshot(trial, command, sha256Utf8Hex);
+          if (!snapshot) return denied;
+          return host.enter(command.requestId, 'A', () => repair.cloud({ module, request: snapshot }, context), denied);
         }
         if (query && query.payload.module === 'fee' && query.payload.originalOperation === 'decide') {
           if (query.objectId !== trial.feeId || query.payload.originalOperationKey !== trial.operationKey) return denied;
-          return host.enter(query.requestId, 'R', () => repair.cloud({ module, request }, context), denied);
+          return host.enter(query.requestId, 'R', () => repair.cloud({ module, request: query }, context), denied);
         }
       }
       return { transportError: 'ACCESS_DENIED' } as const;

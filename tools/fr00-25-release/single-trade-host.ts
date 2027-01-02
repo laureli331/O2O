@@ -180,7 +180,8 @@ export function singleTradeHost(database: Database, trial: SingleRepairTradeTria
     if (!permit || permit.claimed || permit.directory !== directory || permit.anchor !== anchor || permit.rows.digest !== digest) return;
     if (permit.trial.feeId !== trial.feeId || permit.trial.publisherId !== trial.publisherId ||
       permit.trial.applicantId !== trial.applicantId || permit.trial.requestId !== trial.requestId ||
-      permit.trial.operationKey !== trial.operationKey || permit.trial.tradeId !== trial.tradeId ||
+      permit.trial.operationKey !== trial.operationKey || permit.trial.decisionDigest !== trial.decisionDigest ||
+      permit.trial.tradeId !== trial.tradeId ||
       permit.entry.id !== id || permit.entry.tradeId !== trial.tradeId || !permit.entry.original) return;
     return permit;
   }

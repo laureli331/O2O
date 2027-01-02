@@ -9,7 +9,8 @@ const { capacity, fits } = require('../tools/fr00-115-repair-budget.cjs');
 const { requireCapacity } = require('../tools/fr00-114-repair-budget.cjs');
 const { rowGuard } = require('./helpers/fr00-115-rows.cjs');
 
-const manifest = { requestId: 'A', tradeId: 'T', feeId: 'new', applicantId: 'applicant', publisherId: 'owner' };
+const manifest = { requestId: 'A', tradeId: 'T', feeId: 'new', applicantId: 'applicant', publisherId: 'owner',
+  operationKey: 'key', decisionDigest: 'a'.repeat(64) };
 const names = { outbox: 'outbox', idempotency: 'receipts', controls: 'controls', trades: 'trades', settlements: 'settlements',
   fees: 'fees', decisionFacts: 'facts', stages: 'stages', proposalFacts: 'proposals', order: 'order', stageId: 'stage', baseFeeId: 'old' };
 const fixtures = ['trades/T', 'settlements/T', 'controls/applicant', 'controls/owner', 'fees/old', 'fees/new',
@@ -23,6 +24,8 @@ const update = { action: 'database.modifyDocument', collectionName: 'trades', qu
 test('FR00-115 rejects missing scope, non-singleton, foreign keys, upsert, unexpected actions and read writes before dispatch', async t => {
   assert.throws(() => rowGuard({}));
   assert.throws(() => rowGuard({ ...config, fixtures: fixtures.slice(1) }));
+  assert.throws(() => rowGuard({ ...config, manifest: { ...manifest, decisionDigest: undefined } }), /decision digest/);
+  assert.notEqual(rowGuard(config).digest, rowGuard({ ...config, manifest: { ...manifest, decisionDigest: 'b'.repeat(64) } }).digest);
   assert.throws(() => rowGuard({ ...config, manifest: { ...manifest, publisherId: 'applicant' } }));
   const send = t.mock.fn();
   for (const [entry, params] of [

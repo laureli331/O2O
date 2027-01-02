@@ -136,8 +136,10 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   const singleRequestScan = mode.startsWith('triple single-request scan');
   const hostScan = mode.startsWith('trial native bound scan');
   const hostScanFault = hostScan && !mode.includes(' accepted ');
+  // Fixed approved fixture, independent of the command submitted to the gateway.
   const manifest = trial || singleRequestScan ? { tradeId, feeId: request.objectId, publisherId: ctx.owner, applicantId: 'applicant',
-    requestId: request.requestId, operationKey: request.operationKey } : undefined;
+    requestId: request.requestId, operationKey: request.operationKey,
+    decisionDigest: f.gatewayConfig.sha256(JSON.stringify([1, '同意', null, null])) } : undefined;
   let directory = mkdtempSync(join(tmpdir(), 'fr00-110-'));
   let anchor = trial ? controlledAnchor() : syntheticAnchor();
   const capacityCase = mode.startsWith('trial native capacity');
@@ -371,6 +373,28 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   });
   const a = write(request.requestId, 'applicant', 'fee.decide', request.operationKey,
     () => s.send('fee', request, applicant, confirmation), unknown ? 'unknown' : missingReceipt ? 'rejected' : 'succeeded');
+  if (mode === 'trial native SDK guard' || mode === 'trial native unknown SDK guard') {
+    a.invoke = async () => {
+      const before = f.calls.length;
+      const state = f.businessState();
+      for (const change of [
+        { payload: { decision: '拒绝' } },
+        { expectedVersion: 2 },
+        { payload: { ...request.payload, reason: '改动理由' } },
+        { payload: { ...request.payload, linkedChangeVersion: 2 } },
+      ]) {
+        const result = await s.send('fee', { ...request, ...change }, applicant, confirmation);
+        assert.equal(observed, 0, 'unexpected admission for ' + JSON.stringify(change));
+        assert.equal(f.calls.length, before);
+        assert.deepEqual(f.businessState(), state);
+        assert.equal(result.status, 'rejected');
+      }
+      const submitted = { ...request, payload: { ...request.payload } };
+      const pending = s.send('fee', submitted, applicant, confirmation);
+      submitted.payload.decision = '拒绝';
+      return pending;
+    };
+  }
   const b = (id, expected) => write(id, 'scheduler', 'job.formCommission', id,
     () => other.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: id }), expected);
   const checkOverlap = mode === 'triple B-1 overlap SDK guard';
@@ -832,6 +856,11 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
     return;
   }
   if (mode === 'trial native configuration SDK guard') {
+    for (const decisionDigest of [undefined, '', 'a'.repeat(63), 'G'.repeat(64)]) {
+      assert.throws(() => s.bindSupplement({ ...manifest, decisionDigest }, ledger), /decision digest/);
+    }
+    const changedDecision = s.bindSupplement({ ...manifest, decisionDigest: 'a'.repeat(64) }, ledger);
+    await assert.rejects(changedDecision.runTrial([a], assert.fail), /row manifest mismatch/);
     assert.throws(() => s.bindSupplement(manifest, { ...ledger, rows: undefined }), /ROWS_REQUIRED/);
     assert.throws(() => s.bindSupplement(undefined, ledger), /INVALID_CONFIGURATION/);
     assert.throws(() => s.bindSupplement(manifest, { ...ledger, rows: { ...ledger.rows, fixtures: [...initialKeys, 'new/id'] } }));
@@ -1116,6 +1145,7 @@ async function verifySingleTrade(ctx, s, host, other, mode) {
   assert.equal(f.read(ctx.settlements, tradeId).serviceFen, revoked ? 1010 : 2010);
   const admission = f.all(s.mapping.admissions).find(row => row.requestId === request.requestId);
   assert.equal(admission.state, revoked ? 'received' : 'processed');
+  if (trial && !revoked) assert.equal(f.read(collections.idempotency, admission._id).digest, manifest.decisionDigest);
   if (hostScan) {
     const { frozen, unknownIds } = singleTrade.readLedger(directory, anchor);
     assert.equal(frozen, hostScanFault);

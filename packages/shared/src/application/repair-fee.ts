@@ -46,6 +46,21 @@ export interface SingleRepairTradeTrial {
   readonly applicantId: string;
   readonly operationKey: string;
   readonly requestId: string;
+  readonly decisionDigest: string;
+}
+
+// Keep the historical receipt encoding, including null array entries for omitted fields.
+export function repairFeeDecisionDigest(command: Decide, sha256: IdempotencySha256Utf8Hex) {
+  return sha256(JSON.stringify([command.expectedVersion, command.decision, command.reason, command.linkedChangeVersion]));
+}
+
+export function trialDecisionSnapshot(trial: SingleRepairTradeTrial, command: Decide, sha256: IdempotencySha256Utf8Hex) {
+  if (trial.requestId !== command.requestId || trial.feeId !== command.objectId || trial.operationKey !== command.operationKey
+    || trial.decisionDigest !== repairFeeDecisionDigest(command, sha256)) return null;
+  const { decision, reason, linkedChangeVersion, ...envelope } = command;
+  return Object.freeze({ protocolVersion: 1, ...envelope, payload: Object.freeze({ decision,
+    ...(reason === undefined ? {} : { reason }),
+    ...(linkedChangeVersion === undefined ? {} : { linkedChangeVersion }) }) });
 }
 
 interface Ports<T> extends RepairFeePorts<T>, AccountWriteControlStore<T> {
@@ -204,8 +219,9 @@ export function createRepairFeeService<T>(p: Ports<T>) {
   }
 
   async function decide(tx: T, account: string, objectId: string, requestId: string, key: string, command?: Decide, admit = false) {
+    const digest = command && repairFeeDecisionDigest(command, p.sha256);
     if (trial && (trial.applicantId !== account || trial.feeId !== objectId || trial.operationKey !== key
-      || (command && trial.requestId !== requestId))) return rejected(requestId, 'FEE_NOT_VISIBLE');
+      || (command && (trial.requestId !== requestId || trial.decisionDigest !== digest)))) return rejected(requestId, 'FEE_NOT_VISIBLE');
     const fee = await p.readFee(tx, objectId);
     if (!row(fee) || fee._id !== objectId || !id(fee.stageId) || !id(fee.tradeId) || fee.approverId !== account
       || (trial && fee.tradeId !== trial.tradeId)) {
@@ -222,12 +238,11 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     }
     const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([account, objectId]), operation: 'public.fee.decide', operationKey: key }, p.sha256);
     if (!claim.ok) throw new Error('FEE_KEY_UNCONFIRMED');
-    const digest = command && p.sha256(JSON.stringify([command.expectedVersion, command.decision, command.reason, command.linkedChangeVersion]));
     const prior = await p.readReceipt(tx, claim.documentId);
     if (prior !== null) {
       if (!row(prior) || prior._id !== claim.documentId || prior.operation !== 'fee.decide' || prior.accountId !== account
         || prior.objectId !== objectId || prior.tradeId !== fee.tradeId || prior.stageId !== fee.stageId || !id(prior.requestId)
-        || (trial && prior.requestId !== trial.requestId)
+        || (trial && (prior.requestId !== trial.requestId || prior.digest !== trial.decisionDigest))
         || typeof prior.digest !== 'string' || !/^[a-f0-9]{64}$/.test(prior.digest) || !row(prior.value)
         || !positive(prior.value.version) || !positive(fee.version) || fee.version < prior.value.version
         || (prior.value.state !== '已生效' && prior.value.state !== '拒绝')) return rejected(requestId, 'FEE_NOT_VISIBLE');

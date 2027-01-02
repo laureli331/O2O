@@ -16,7 +16,7 @@ import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } f
 import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, insertRepairProposalNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
-import { createRepairFeeService, type RepairFeePorts, type SingleRepairTradeTrial } from '../../../../packages/shared/src/application/repair-fee';
+import { createRepairFeeService, trialDecisionSnapshot, type RepairFeePorts, type SingleRepairTradeTrial } from '../../../../packages/shared/src/application/repair-fee';
 import { createLinkedRepairProposal, createRepairProposalWithdrawal, RepairProofRejected, type LinkedProposalPorts } from '../../../../packages/shared/src/application/repair-linked-proposal';
 import { createCloudBaseSp09AccountAccess, sp09IdentityCollections } from './identity-withdrawal-cloudbase';
 import { createCloudBasePrivateAddressBookTransactionRunner, CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN, type CloudBaseF09TransactionDatabase } from './private-address-book-cloudbase-transaction-runner';
@@ -75,6 +75,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const trial = trusted.singleTradeTrial && { ...trusted.singleTradeTrial };
   if (trial !== undefined && (!trial || !fee || !trusted.supplement || !lifecycle
     || ![trial.tradeId, trial.feeId, trial.publisherId, trial.applicantId, trial.operationKey, trial.requestId].every(supplementId)
+    || typeof trial.decisionDigest !== 'string' || !/^[a-f0-9]{64}$/.test(trial.decisionDigest)
     || trial.publisherId === trial.applicantId)) throw new Error('REPAIR_TRIAL_INVALID_CONFIGURATION');
   const files = trusted.proofFiles;
   const upload = files?.upload;
@@ -447,7 +448,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         const service = feeService(resolveAccount);
         const command = !lookup && supplement ? parseRepairFeeRequest(input) : null;
         if (command?.operation === 'decide') {
-          if (trial && (trial.requestId !== requestId || trial.operationKey !== command.operationKey)) {
+          const decision = trial ? trialDecisionSnapshot(trial, command, config.sha256) : input;
+          if (!decision || (trial && command.requestId !== requestId)) {
             return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
           }
           const target = await runAtomic(async tx => {
@@ -463,11 +465,12 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
               return supplementRow(trade) && trade.state === 'ended';
             });
             if (!ended && trial) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
-            if (!ended) return service.execute(input, false);
-            const accepted = await service.execute(input, false, true);
-            return accepted?.status === 'admitted' ? service.execute(input, false) : accepted;
+            if (!ended) return service.execute(decision, false);
+            const accepted = await service.execute(decision, false, true);
+            return accepted?.status === 'admitted' ? service.execute(decision, false) : accepted;
           });
         }
+        if (trial && !lookup) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         return await service.execute(input, lookup) ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {

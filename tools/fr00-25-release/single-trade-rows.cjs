@@ -6,7 +6,8 @@ const { insertLimits } = require('../fr00-115-repair-budget.cjs');
 
 // Synthetic requester only. Bind one fixed manifest before any business invocation.
 function rowGuard({ manifest, fixtures, receiptId, mapping, names, sha256 }) {
-  const { requestId, tradeId, feeId, applicantId, publisherId } = manifest;
+  const { requestId, tradeId, feeId, applicantId, publisherId, decisionDigest } = manifest;
+  assert.ok(typeof decisionDigest === 'string' && /^[a-f0-9]{64}$/.test(decisionDigest), 'invalid decision digest');
   assert.ok([requestId, tradeId, feeId, applicantId, publisherId].every(value =>
     typeof value === 'string' && value.length), 'missing manifest');
   assert.ok(!['B1', 'B2', 'B3'].includes(requestId), 'reserved request');
@@ -81,7 +82,7 @@ function rowGuard({ manifest, fixtures, receiptId, mapping, names, sha256 }) {
   }
   const approved = new Set([...initial, ...inserts.keys()]);
   const digest = createHash('sha256').update(JSON.stringify([requestId, tradeId, feeId, applicantId, publisherId,
-    manifest.operationKey, [...initial].sort(), [...inserts], [...updates].map(([id, keys]) => [id, [...keys]])])).digest('hex');
+    manifest.operationKey, decisionDigest, [...initial].sort(), [...inserts], [...updates].map(([id, keys]) => [id, [...keys]])])).digest('hex');
   function assertCleanupKeys(actual, attempts = [...attempted]) {
     try {
       assert.ok(!stopped && attempts.length === inserts.size, 'incomplete row manifest');

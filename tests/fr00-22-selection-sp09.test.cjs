@@ -5925,7 +5925,7 @@ test('Single-trade commission requires sealed ingress before any business write'
     ...runtime, orders: notifications, expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
     trusted: { ...runtime.publicRepair, fee: scene.fee, supplement: { ...s.supplement, batch },
       singleTradeTrial: { tradeId, feeId: request.objectId, publisherId: owner, applicantId: 'applicant',
-        requestId: request.requestId, operationKey: request.operationKey } },
+        requestId: request.requestId, operationKey: request.operationKey, decisionDigest: fixtureHash([1, '同意', null, null]) } },
   });
   const scan = (target, tradeId) => target.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: 'B3' });
   const readOnly = async (target, id = tradeId) => {
@@ -5939,6 +5939,10 @@ test('Single-trade commission requires sealed ingress before any business write'
   f.setClock(until + 1);
   const missing = bind(request, tradeId);
   const ordered = bind(request, tradeId, host.batch);
+  const before = f.calls.length;
+  const changed = await ordered.fee({ ...request, payload: { decision: '拒绝' } }, scene.applicant);
+  assert.equal(changed.status, 'rejected');
+  assert.equal(f.calls.length, before);
   assert.deepEqual(await readOnly(missing), { status: 'deferred' });
   assert.deepEqual(await readOnly(ordered), { status: 'deferred' });
   await host.seal(tradeId, until - 1);
