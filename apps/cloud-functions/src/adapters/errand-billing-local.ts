@@ -3,6 +3,8 @@ import { createAccountCursor, readAccountRowIds } from './notification-inbox-clo
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 import { verifyCommissionAdjustments } from '../../../../packages/shared/src/application/commission-adjustment-evidence';
+import { createErrandCaseCreditApproval } from '../../../../packages/shared/src/application/errand-case-credit-approval';
+import type { ErrandPublicationPorts } from '../../../../packages/shared/src/application/errand-rating-publication';
 import type { SelectionTransaction } from './request-selection-cloudbase-submit';
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
 
@@ -23,6 +25,7 @@ export function createLocalErrandBilling(p: {
   readonly readBinding: ErrandBillingPorts<SelectionTransaction>['readBinding'];
   readonly now: () => number;
   readonly hash: (text: string) => string;
+  readonly admin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'readReceipt' | 'createReceipt' | 'appendAudit'>;
 }) {
   const c = p.mapping;
   const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, c.allocations, c.cases, c.caseActions, c.adminAccess, c.settlements, p.commissions];
@@ -78,24 +81,28 @@ export function createLocalErrandBilling(p: {
     }
     return result;
   }
+  const readApprovals = async (tx: SelectionTransaction, caseId: string) =>
+    (await rows(tx, c.caseActions, 'caseId', caseId)).filter(a => a.action === 'credit.approved');
+  const hasAdjustment = async (tx: SelectionTransaction, caseId: string) =>
+    (await rows(tx, c.adjustments, 'caseId', caseId)).length > 0;
+  const readAccess = (tx: SelectionTransaction, actorId: string) => unique(tx, c.adminAccess, 'accountId', actorId);
   async function caseApprovals(tx: SelectionTransaction, account: string) {
     const proofs = [];
     for (const action of await rows(tx, c.caseActions, 'ownerId', account)) {
       if (action.action !== 'credit.approved') continue;
       if (typeof action.caseId !== 'string' || !action.caseId || typeof action.actorId !== 'string' || !action.actorId)
         throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
-      const actions = await rows(tx, c.caseActions, 'caseId', action.caseId);
-      if (actions.filter(a => a.action === 'credit.approved').length !== 1)
+      if ((await readApprovals(tx, action.caseId)).length !== 1)
         throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
       proofs.push({ action, case: await read(tx, c.cases, action.caseId),
-        access: await unique(tx, c.adminAccess, 'accountId', action.actorId),
-        hasAdjustment: (await rows(tx, c.adjustments, 'caseId', action.caseId)).length > 0 });
+        access: await readAccess(tx, action.actorId), hasAdjustment: await hasAdjustment(tx, action.caseId) });
     }
     return proofs;
   }
+  const readCommission = (tx: SelectionTransaction, key: string) => read(tx, p.commissions, key);
   const service = createErrandBilling<SelectionTransaction>({
     ...p.controls, atomic: p.atomic, now: p.now, hash: p.hash, readTrade: p.readTrade, readBinding: p.readBinding,
-    readCommission: (tx, key) => read(tx, p.commissions, key),
+    readCommission,
     readBill: (tx, key) => read(tx, c.bills, key),
     readSettlement: (tx, key) => read(tx, c.settlements, key),
     readCredit: (tx, key) => read(tx, c.credits, key),
@@ -151,5 +158,15 @@ export function createLocalErrandBilling(p: {
       if (!record(receipt) || receipt.updated !== 1 || receipt.code) throw Error('BILL_WRITE_UNCONFIRMED');
     },
   });
-  return { ...service, codec, pageSize: c.pageSize };
+  const approveCaseCredit = p.admin && createErrandCaseCreditApproval<SelectionTransaction>({
+    ...p.admin, ...p.controls, atomic: p.atomic, now: p.now, hash: p.hash,
+    readCase: (tx, key) => read(tx, c.cases, key), readAccess, readApprovals, hasAdjustment,
+    readCommission, checkedCommission: service.checkedCommission, approvedAdjustments,
+    async insertAction(tx, key, value) {
+      const receipt = requireSingleDocumentAddReceipt(await tx.collection(c.caseActions).add(value), 'transaction');
+      if (receipt.documentId !== key) throw Error('BILL_WRITE_UNCONFIRMED');
+    },
+  });
+  return { issue: service.issue, lookup: service.lookup, list: service.list, detail: service.detail,
+    approveCaseCredit, codec, pageSize: c.pageSize };
 }

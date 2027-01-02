@@ -7097,7 +7097,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
         publication: {
           appendAudit: async (tx, value) => {
             const receipt = await tx.collection('synthetic_errand_rating_audit').add(value);
-            requireSingleDocumentAddReceipt(receipt, 'transaction');
+            assert.equal(requireSingleDocumentAddReceipt(receipt, 'transaction').documentId, value._id);
           },
           readReviewer: async (_tx, context) => context === reviewerContext ? { id: 'reviewer', permissions: ['review.rating.decide'] }
             : context === replyReviewerContext ? { id: 'reply-reviewer', permissions: ['review.reply.decide'] } : null,
@@ -7136,6 +7136,10 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
           .every(a => a.community === community.name),
       } : null;
     } };
+  if (trusted.errandBilling) {
+    const { readReviewer, appendAudit } = trusted.errandRatings.publication;
+    trusted.errandBillingAdmin = { readReviewer, appendAudit };
+  }
   let wx;
   const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...config, time: { ...config.time, nowMilliseconds: () => clock },
     publicRepair: trusted, getWXContext: () => wx });
@@ -8235,7 +8239,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
     assert.equal(nextDetail.value.bill.dueFen, originalCommission.commissionFen);
     assert.equal(nextDetail.value.allocations.reduce((sum, a) => sum + a.amountFen, 0), originalCommission.commissionFen);
     assert.deepEqual(f.read('synthetic_bill_bills', bill.billId), oldSnapshot);
-    await t.test('FR00-152 case approvals settle old debt in an empty month and recover without a bill', async () => {
+    await t.test('FR00-152 case approvals settle old debt in an empty month and recover without a bill', async t => {
       const { cases, caseActions, adminAccess, settlements, credits, allocations, bills, dues, adjustments } = trusted.errandBilling;
       const boundary = Date.UTC(year, m + 2, 1) - 28800000;
       const emptyMonth = new Date(boundary - 1 + 28800000).toISOString().slice(0, 7);
@@ -8244,14 +8248,132 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
         account, { month }, { ...job, objectId: account, month, requestId: '152-issue' }, lookupOnly);
       const target = { type: 'commission', id: newTrade._id };
       const closedAt = boundary - 86400000;
-      const closedCase = { kind: 'investigation', target, reporterId: owner, state: 'closed', closedAt, conclusion: 'verified' };
-      const actorId = '152-reviewer';
-      const action = { caseId: '152-case', target, ownerId: 'applicant', actorId, amountFen: 38,
-        action: 'credit.approved', afterState: 'closed', reason: 'verified', createdAt: boundary - 1 };
+      const closedCase = { kind: 'investigation', target, reporterId: owner, state: 'closed', closedAt, conclusion: 'verified', version: 3 };
+      const actorId = 'reply-reviewer';
       const grant = { accountId: actorId, permissions: ['credit.approve'], commissionIds: [target.id],
         state: 'active', grantedAt: closedAt, revokedAt: boundary };
-      f.seed(cases, action.caseId, closedCase);
-      f.seed(caseActions, '152-action', action);
+      const caseId = '152-case';
+      f.seed(cases, caseId, closedCase);
+      await t.test('FR00-153 independently approves a closed case and recovers the original command', async () => {
+        const command = { protocolVersion: 1, operation: 'credit.approved', objectId: caseId,
+          requestId: '153-request', operationKey: '153-key', expectedVersion: 3,
+          payload: { commissionId: target.id, amountFen: 38, reason: 'verified' } };
+        const lookup = { protocolVersion: 1, operation: 'getResult', objectId: caseId, requestId: '153-query',
+          payload: { module: 'admin', originalOperation: command.operation, originalOperationKey: command.operationKey } };
+        const approve = (input = command, context = replyReviewerContext) => gateway.approveErrandCaseCredit(input, context);
+        const receipts = config.collections.idempotency, audits = 'synthetic_errand_rating_audit';
+        const snapshot = () => [cases, caseActions, receipts, audits, tables.controls, credits, allocations].map(name => f.all(name));
+        clock = boundary - 1;
+        assert.equal((await approve()).status, 'forbidden');
+        f.seed(adminAccess, actorId, grant);
+        const before = snapshot();
+        assert.equal((await cloud('admin', command, provider)).transportError, 'ROUTE_NOT_FOUND');
+        assert.equal((await cloud('operation', lookup, provider)).transportError, 'ROUTE_NOT_FOUND');
+        assert.equal((await gateway.http('POST', '/api/v1/admin/credit.approved', JSON.stringify(command), provider)).statusCode, 404);
+        assert.equal((await wechat('admin', command, provider)).transportError, 'ACCESS_DENIED');
+        for (const context of [provider, invocation, { id: actorId, permissions: grant.permissions }, reviewerContext])
+          assert.equal((await approve(command, context)).status, 'forbidden');
+        for (const patch of [{ state: 'paused' }, { permissions: ['case.handle'] }, { commissionIds: [buyTrade] },
+          { grantedAt: boundary }, { revokedAt: clock }]) {
+          f.seed(adminAccess, actorId, { ...grant, ...patch });
+          assert.equal((await approve()).status, 'forbidden');
+        }
+        f.seed(adminAccess, actorId, grant);
+        for (const patch of [{ state: 'pending' }, { kind: 'correction' }, { closedAt: boundary }, { conclusion: '' }]) {
+          f.seed(cases, caseId, { ...closedCase, ...patch });
+          assert.equal((await approve()).status, 'invalid');
+        }
+        f.seed(cases, caseId, closedCase);
+        assert.equal((await approve({ ...command, expectedVersion: 2 })).status, 'stale');
+        for (const patch of [{ amountFen: 39 }, { amountFen: 0 }, { amountFen: 1.5 }, { reason: '' },
+          { reason: 'a'.repeat(1001) }, { ownerId: owner }, { actorId }, { approvedAt: clock }, { permissions: grant.permissions }])
+          assert.equal((await approve({ ...command, payload: { ...command.payload, ...patch } })).status, 'invalid');
+        assert.equal((await approve({ ...command, payload: { ...command.payload, commissionId: buyTrade } })).status, 'conflict');
+        f.seed(adjustments, '153-conflict', { caseId, commissionId: target.id, state: 'pending' });
+        assert.equal((await approve()).status, 'conflict');
+        f.removeFixture(adjustments, '153-conflict');
+        // The verified correction chain temporarily reduces the ceiling from 38 fen to zero.
+        const restored = f.read(adjustments, '151-up');
+        f.seed(adjustments, restored._id, { ...restored, approvedAt: boundary,
+          month: followingMonth });
+        const restoredCase = f.read(cases, restored.caseId);
+        const restoredAction = f.read(caseActions, restored.caseId + '-action');
+        f.seed(cases, restored.caseId, { ...restoredCase, closedAt: boundary });
+        f.seed(caseActions, restoredAction._id, { ...restoredAction, createdAt: boundary });
+        assert.equal((await approve({ ...command, payload: { ...command.payload, amountFen: 1 } })).status, 'invalid');
+        f.seed(adjustments, restored._id, restored);
+        f.seed(cases, restored.caseId, restoredCase);
+        f.seed(caseActions, restoredAction._id, restoredAction);
+        f.seed(commissions, target.id, { ...originalCommission, debtorId: owner });
+        assert.equal((await approve()).status, 'conflict');
+        f.seed(commissions, target.id, originalCommission);
+        assert.deepEqual(snapshot(), before);
+        for (const name of [caseActions, receipts, audits]) {
+          f.failInsert(name);
+          assert.equal((await approve()).status, 'unknown');
+          f.failInsert(undefined);
+          assert.deepEqual(snapshot(), before);
+          assert.equal((await approve(lookup)).status, 'unknown');
+        }
+        f.seed(adminAccess, 'reviewer', { ...grant, accountId: 'reviewer' });
+        const paused = latch(), resume = latch();
+        f.onCommit(async ({ writes }) => {
+          if (![...writes.keys()].some(key => key.startsWith(caseActions + '/'))) return false;
+          f.onCommit(() => { f.onCommit(undefined); return true; });
+          paused.release();
+          await resume.waiting;
+          return true;
+        });
+        const first = approve(command, reviewerContext);
+        await Promise.race([paused.waiting, first.then(value => assert.fail(JSON.stringify(value)))]);
+        const winning = { ...command, operationKey: '153-other', requestId: '153-other-request' };
+        const second = secondGateway.approveErrandCaseCredit(winning, replyReviewerContext);
+        assert.equal((await second).status, 'unknown');
+        resume.release();
+        assert.equal((await first).status, 'unknown');
+        const winningQuery = { ...lookup, payload: { ...lookup.payload, originalOperationKey: winning.operationKey } };
+        const offset = f.calls.length;
+        assert.equal((await approve(lookup, reviewerContext)).status, 'unknown');
+        assert.equal((await approve(winningQuery, reviewerContext)).status, 'unknown');
+        const queryResult = await approve(winningQuery, replyReviewerContext);
+        assert.equal(queryResult.status, 'succeeded');
+        assert.equal(queryResult.requestId, lookup.requestId);
+        const recovered = queryResult.value.original;
+        assert.equal(recovered.status, 'succeeded');
+        assert.equal(recovered.requestId, winning.requestId);
+        assert.deepEqual(recovered.value, { actionId: recovered.value.actionId, caseId, commissionId: target.id,
+          ownerId: 'applicant', amountFen: 38, approvedAt: clock });
+        assert.equal(f.all(caseActions).filter(a => a.caseId === caseId).length, 1);
+        assert.equal(f.all(receipts).filter(r => r.operation === command.operation).length, 1);
+        const audit = f.all(audits).filter(a => a.operation === command.operation);
+        assert.equal(audit.length, 1);
+        assert.equal(audit[0].actorId, actorId);
+        assert.equal(audit[0].requestId, winning.requestId);
+        assert.equal(audit[0].reason, undefined);
+        assert.equal(f.read(tables.controls, 'applicant').revision, before[4].find(c => c.accountId === 'applicant').revision + 1);
+        assert.deepEqual(f.all(cases), before[0]);
+        assert.deepEqual([f.all(credits), f.all(allocations)], before.slice(5));
+        assert.equal((await approve()).status, 'conflict');
+        assert.deepEqual(await approve({ ...winning, requestId: '153-replay' }, replyReviewerContext), recovered);
+        for (const patch of [{ amountFen: 37 }, { reason: 'changed' }, { commissionId: buyTrade }])
+          assert.equal((await approve({ ...winning, payload: { ...winning.payload, ...patch } }, replyReviewerContext)).status, 'conflict');
+        assert.equal((await approve({ ...winning, expectedVersion: 4 }, replyReviewerContext)).status, 'conflict');
+        f.seed(commissions, target.id, { ...originalCommission, debtorId: owner, accountId: owner });
+        assert.equal((await approve(winningQuery)).status, 'conflict');
+        assert.equal((await approve(winning)).status, 'conflict');
+        f.seed(commissions, target.id, originalCommission);
+        f.seed(cases, caseId, { ...closedCase, version: 4 });
+        assert.deepEqual(await approve(winning), recovered);
+        f.seed(cases, caseId, closedCase);
+        f.seed(adminAccess, actorId, { ...grant, commissionIds: [buyTrade] });
+        assert.equal((await approve(winningQuery)).status, 'forbidden');
+        f.seed(adminAccess, actorId, { ...grant, revokedAt: clock });
+        assert.equal((await approve(winningQuery, replyReviewerContext)).status, 'forbidden');
+        f.seed(adminAccess, actorId, grant);
+        assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+      });
+      const action = f.all(caseActions).find(a => a.caseId === caseId);
+      f.removeFixture(adminAccess, actorId);
       clock = boundary + 600000;
       const run = () => issueMonth(emptyMonth);
       const snapshot = () => [bills, dues, allocations, credits, settlements, tables.controls].map(name => f.all(name));
@@ -8267,31 +8389,31 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
       f.seed(cases, action.caseId, closedCase);
       for (const patch of [{ amountFen: 39 }, { amountFen: 0 }, { amountFen: 1.5 }, { createdAt: closedAt - 1 },
         { target: { type: 'commission', id: buyTrade } }, { reason: '' }]) {
-        f.seed(caseActions, '152-action', { ...action, ...patch });
+        f.seed(caseActions, action._id, { ...action, ...patch });
         assert.equal((await run()).status, 'unknown');
         assert.deepEqual(snapshot(), before);
       }
-      f.seed(caseActions, '152-action', action);
+      f.seed(caseActions, action._id, action);
       for (const patch of [{ permissions: ['case.handle'] }, { commissionIds: [buyTrade] },
         { grantedAt: boundary }, { revokedAt: action.createdAt }]) {
         f.seed(adminAccess, actorId, { ...grant, ...patch });
         assert.equal((await run()).status, 'unknown');
       }
       f.seed(adminAccess, actorId, grant);
-      f.seed(caseActions, '152-duplicate', action);
+      f.seed(caseActions, '152-duplicate', { ...action, _id: '152-duplicate' });
       assert.equal((await run()).status, 'unknown');
-      f.seed(caseActions, '152-duplicate', { ...action, ownerId: owner });
+      f.seed(caseActions, '152-duplicate', { ...action, _id: '152-duplicate', ownerId: owner });
       assert.equal((await run()).status, 'unknown');
       assert.equal((await issueMonth(emptyMonth, false, owner)).status, 'unknown');
       f.removeFixture(caseActions, '152-duplicate');
-      f.seed(caseActions, '152-action', { ...action, ownerId: owner });
+      f.seed(caseActions, action._id, { ...action, ownerId: owner });
       assert.equal((await issueMonth(emptyMonth, false, owner)).status, 'unknown');
-      f.seed(caseActions, '152-action', action);
+      f.seed(caseActions, action._id, action);
       f.seed(adjustments, '152-conflict', { caseId: action.caseId, commissionId: target.id, state: 'pending' });
       assert.equal((await run()).status, 'unknown');
       f.removeFixture(adjustments, '152-conflict');
       f.seed(cases, '152-next', closedCase);
-      f.seed(caseActions, '152-next-action', { ...action, caseId: '152-next', createdAt: boundary, amountFen: 37 });
+      f.seed(caseActions, '152-next-action', { ...action, _id: '152-next-action', caseId: '152-next', createdAt: boundary, amountFen: 37 });
       for (const name of [credits, allocations, settlements]) {
         f.failInsert(name);
         assert.equal((await run()).status, 'unknown');
@@ -8316,14 +8438,14 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
       assert.equal((await issueMonth(emptyMonth, true, owner)).status, 'unknown');
       assert.deepEqual(await run(), recovered);
       for (const patch of [{ amountFen: 37 }, { ownerId: owner }]) {
-        f.seed(caseActions, '152-action', { ...action, ...patch });
+        f.seed(caseActions, action._id, { ...action, ...patch });
         assert.equal((await run()).status, 'unknown');
         assert.deepEqual(await issueMonth(emptyMonth, true), recovered);
       }
-      f.seed(caseActions, '152-action', action);
-      f.removeFixture(caseActions, '152-action');
+      f.seed(caseActions, action._id, action);
+      f.removeFixture(caseActions, action._id);
       assert.equal((await run()).status, 'unknown');
-      f.seed(caseActions, '152-action', action);
+      f.seed(caseActions, action._id, action);
       assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
       assert.deepEqual(f.all(bills), before[0]);
       assert.equal(f.all(dues).length, before[1].length);
@@ -8331,6 +8453,9 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
       const first = f.read(credits, recovered.value.creditIds[0]);
       assert.equal(first.source.id, action.caseId);
       assert.equal(first.ownerId, 'applicant');
+      assert.equal(first.amountFen, action.amountFen);
+      assert.equal(first.usedFen, action.amountFen);
+      assert.equal(first.approvedAt, action.createdAt);
       const applied = recovered.value.allocationIds.map(id => f.read(allocations, id));
       assert.deepEqual(applied.map(a => [a.billId, a.amountFen]), [[bill.billId, 37], [nextBill.value.billId, 1]]);
       for (const id of [bill.billId, nextBill.value.billId]) {

@@ -459,5 +459,5 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
         amountFen: a.amountFen, appliedAt: a.appliedAt })) };
     });
   }
-  return { issue, lookup, list, detail };
+  return { issue, lookup, list, detail, checkedCommission };
 }

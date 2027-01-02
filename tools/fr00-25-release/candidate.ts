@@ -192,6 +192,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     reviewErrandRating: publicRepair?.reviewErrandRating,
     expireTrade: publicRepair?.expireTrade, formErrandCommission: publicRepair?.formErrandCommission,
     issueErrandBill: publicRepair?.issueErrandBill,
+    approveErrandCaseCredit: publicRepair?.approveErrandCaseCredit,
     scanRepairSupplement: publicRepair?.scanRepairSupplement, scanDue: publicRepair?.scanDue, readRepairProof: publicRepair?.readRepairProof,
     uploadRepairProof: publicRepair?.uploadRepairProof, checkRepairProof: publicRepair?.checkRepairProof };
 }

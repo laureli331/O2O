@@ -65,6 +65,8 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     };
     /** Explicit local-only billing collections. Production mappings remain unverified. */
     readonly errandBilling?: LocalBillingMapping;
+    /** Explicit local admin session and transactional audit ports for case credit approval. */
+    readonly errandBillingAdmin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'appendAudit'>;
     /** Explicit local mappings for first ratings. No production collection mapping is implied. */
     readonly errandRatings?: {
       readonly ratings: string; readonly versions: string; readonly summaries: string; readonly outbox: string;
@@ -267,6 +269,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   };
   const errandCommission = errandAccountingPorts && createErrandCommissionService(errandAccountingPorts);
   const billingMapping = trusted.errandBilling;
+  const billingAdmin = trusted.errandBillingAdmin;
+  if (billingAdmin && (!billingMapping || typeof billingAdmin.readReviewer !== 'function'
+    || typeof billingAdmin.appendAudit !== 'function')) throw Error('BILL_ADMIN_MAPPING_INVALID');
   if (billingMapping) {
     const names = [billingMapping.bills, billingMapping.items, billingMapping.dues, billingMapping.adjustments, billingMapping.credits,
       billingMapping.allocations, billingMapping.cases, billingMapping.caseActions, billingMapping.adminAccess, billingMapping.settlements];
@@ -282,6 +287,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   }
   const billing = billingMapping && errandAccounting ? createLocalErrandBilling({
     mapping: billingMapping, commissions: errandAccounting.commissions, atomic: runAtomic,
+    admin: billingAdmin && !trial ? { ...billingAdmin, readReceipt: common.readReceipt, createReceipt: common.createReceipt } : undefined,
     controls: accounts.writeControl, readTrade: common.readTrade, now: config.time.nowMilliseconds, hash: config.sha256,
     readBinding: (tx, id, account) => readErrandTradeBinding({ ...common, readPrivate: (view, key) => read(view, c.applicationPrivate, key) }, tx, id, account, true),
   }) : undefined;
@@ -1052,6 +1058,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     } catch { return { status: 'unknown', requestId: typeof requestId === 'string' ? requestId : '' } as const; }
   }
   return { issueErrandBill, readErrandBills: billing ? readErrandBills : undefined,
+    approveErrandCaseCredit: billing?.approveCaseCredit,
     reviewErrandRating: publication ? reviewErrandRating : undefined, publicErrandRatings: publication ? publicErrandRatings : undefined,
     rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup' | 'reply' | 'mine') => rating(input, context, mode) : undefined,
     readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
