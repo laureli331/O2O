@@ -1,3 +1,4 @@
+import { parseErrandRatingLookup } from '../../../../packages/shared/src/contracts/errand-rating-command';
 import { parseCommandEnvelope } from '../../../../packages/shared/src/contracts/command';
 import { parseOperationResultQuery } from '../../../../packages/shared/src/contracts/operation-result-query';
 import { parseRepairWithdrawalCommand } from '../../../../packages/shared/src/application/repair-application-withdrawal';
@@ -15,6 +16,7 @@ interface RepairHandlers {
     readonly legacySelectionAllowed?: (input: unknown, context: unknown) => Promise<boolean>;
     readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler;
     readonly objection?: Handler; readonly objectionQuery?: Handler;
+    readonly rating?: (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') => Promise<unknown>;
     readonly file: Handler };
 }
 const publicRoutes: Readonly<Record<string, { readonly module: string; readonly operation: string }>> = Object.freeze({
@@ -50,12 +52,13 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
     if (publicRoutes[path]?.module === 'file') return true;
     if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/trade/requestCancel' || path === '/api/v1/account/bindPhone'
       || (path.startsWith('/api/v1/job/') && internalRepairJob(path.slice('/api/v1/job/'.length)))) return true;
+    if (handlers.publicRepair?.rating && ['/api/v1/rating/eligibility','/api/v1/rating/submit'].includes(path)) return true;
     if (handlers.publicRepair?.objection && path === '/api/v1/trade/raiseObjection') return true;
     if (handlers.publicRepair?.fee && feeOperation(path)) return true;
     if (handlers.publicRepair && Object.hasOwn(publicRoutes, path)) return true;
     if (path === '/api/v1/application/withdraw' || Object.hasOwn(localRoutes, path)) return true;
     if (path !== '/api/v1/operation/getResult') return false;
-    try { const input: unknown = JSON.parse(body); return withdrawalQuery(input) || lifecycleQuery(input) || fileQuery(input)
+    try { const input: unknown = JSON.parse(body); return (!!handlers.publicRepair?.rating && !!parseErrandRatingLookup(input)) || withdrawalQuery(input) || lifecycleQuery(input) || fileQuery(input)
       || (!!handlers.publicRepair?.objectionQuery && objectionQuery(input))
       || (!!handlers.publicRepair?.feeQuery && feeQuery(input)) || (!!handlers.publicRepair && publicQuery(input)); } catch { return false; }
   }
@@ -66,6 +69,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (module === 'repairCandidate' || module === 'repairCandidateQuery') return true;
       const request = own(event, 'request');
       if (fileRoute(module, request)) return true;
+      if (handlers.publicRepair?.rating && ((module === 'rating' && record(request) && ['eligibility','submit'].some(op => own(request, 'operation') === op))
+        || (module === 'operation' && !!parseErrandRatingLookup(request)))) return true;
       return (module === 'application' && record(request) && own(request, 'operation') === 'withdraw')
         || lifecycleRoute(module, request) || (module === 'operation' && lifecycleQuery(request))
         || (!!handlers.publicRepair?.objection && objectionRoute(module, request))
@@ -111,6 +116,15 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
       let input: unknown;
       try { input = JSON.parse(body); } catch { return transport(400, 'INVALID_REQUEST_ENVELOPE'); }
+      const ratingMode = path === '/api/v1/rating/eligibility' ? 'eligibility' : path === '/api/v1/rating/submit' ? 'submit'
+        : path === '/api/v1/operation/getResult' && parseErrandRatingLookup(input) ? 'lookup' : null;
+      if (ratingMode && handlers.publicRepair?.rating) {
+        if (!record(input) || (ratingMode !== 'lookup' && own(input, 'operation') !== ratingMode)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
+        const result = await handlers.publicRepair.rating(input, context, ratingMode);
+        if (!result) return transport(400, 'INVALID_REQUEST_ENVELOPE');
+        const response = httpResult(result as CommandResult<unknown>);
+        return { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } };
+      }
       const feeAction = path === '/api/v1/trade/raiseObjection' ? 'raiseObjection' : feeOperation(path);
       const feeHandler = feeAction === 'raiseObjection' ? handlers.publicRepair?.objection
         : path === '/api/v1/operation/getResult' && objectionQuery(input) ? handlers.publicRepair?.objectionQuery
@@ -156,6 +170,12 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       try {
         if (!record(event) || Object.keys(event).some(k => k !== 'module' && k !== 'request')) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
         const module = own(event, 'module'); const request = own(event, 'request');
+        if (handlers.publicRepair?.rating && module === 'rating' && record(request)) {
+          const op = own(request, 'operation');
+          if (op === 'eligibility' || op === 'submit') return await handlers.publicRepair.rating(request, context, op) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
+        }
+        if (handlers.publicRepair?.rating && module === 'operation' && parseErrandRatingLookup(request))
+          return await handlers.publicRepair.rating(request, context, 'lookup') ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         if (fileRoute(module, request)) {
           if (!handlers.publicRepair) return { transportError: 'ACCESS_DENIED' };
           return await handlers.publicRepair.file(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };

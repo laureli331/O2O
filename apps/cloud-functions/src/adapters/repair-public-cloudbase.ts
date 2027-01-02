@@ -1,3 +1,4 @@
+import { createErrandRatingService } from '../../../../packages/shared/src/application/errand-rating';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createRepairProofUpload, type RepairProofUpload } from '../../../../packages/shared/src/application/repair-proof-upload';
 import { createBoundedPrivateFileReader } from './bounded-private-file-reader';
@@ -55,6 +56,12 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
       readonly reviews: string;
       readonly readPerson: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
     };
+    /** Explicit local mappings for first ratings. No production collection mapping is implied. */
+    readonly errandRatings?: {
+      readonly ratings: string; readonly versions: string; readonly summaries: string; readonly outbox: string;
+      readonly readForEligibility: (tx: SelectionTransaction, id: string) => Promise<unknown>;
+      readonly verifyImages?: (tx: SelectionTransaction, author: string, ids: readonly string[]) => Promise<boolean>;
+    };
     /** Local-only mappings for independent objection records and immutable notes. */
     readonly errandObjections?: { readonly objections: string; readonly notes: string;
       /** Complete unique lookup by eligibility ID, including unpublished submitted ratings. */
@@ -96,6 +103,17 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const fee = trusted.fee;
   const errandAccounting = trusted.errandAccounting;
   const errandObjections = trusted.errandObjections;
+  const errandRatings = trusted.errandRatings;
+  if (errandRatings) {
+    const names = [errandRatings.ratings, errandRatings.versions, errandRatings.summaries, errandRatings.outbox];
+    const used = [...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
+      ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections),
+      ...(errandAccounting ? [errandAccounting.commissions, errandAccounting.reviews] : []),
+      ...(errandObjections ? [errandObjections.objections, errandObjections.notes] : [])];
+    if (!errandAccounting || typeof errandRatings.readForEligibility !== 'function' || !names.every(supplementId)
+      || new Set(names).size !== names.length || names.some(name => used.includes(name)))
+      throw Error('ERRAND_RATING_INVALID_CONFIGURATION');
+  }
   if (errandObjections && (!lifecycle || !errandAccounting || typeof errandObjections.readRatingForEligibility !== 'function'
     || ![errandObjections.objections, errandObjections.notes].every(supplementId)
     || errandObjections.objections === errandObjections.notes || [errandObjections.objections, errandObjections.notes].some(name =>
@@ -857,7 +875,29 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  return { readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  async function rating(input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') {
+    const actor = accountResolver(context);
+    const requestId = data(input, 'requestId');
+    if (!actor || trial || !errandRatings || !errandAccounting || !errandAccountingPorts)
+      return rejectRepairPublic(typeof requestId === 'string' ? requestId : '', 'forbidden', 'ACCESS_DENIED');
+    try {
+      const service = createErrandRatingService({ binding: { ...common, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id) },
+        ...accounts.writeControl, runAtomic, resolveAccount: actor.resolveAccount, readPerson: errandAccounting.readPerson,
+        readQualification: (tx, id) => accounts.readQualification(tx, id, true),
+        readReview: errandAccountingPorts.readReview, updateReview: (tx, id, patch) => update(tx, errandAccounting.reviews, id, patch),
+        readRating: (tx, id) => read(tx, errandRatings.ratings, id), insertRating: (tx, id, value) => insert(tx, errandRatings.ratings, id, value),
+        readForEligibility: errandRatings.readForEligibility,
+        readVersion: (tx, id) => read(tx, errandRatings.versions, id), insertVersion: (tx, id, value) => insert(tx, errandRatings.versions, id, value),
+        readSummary: (tx, id) => read(tx, errandRatings.summaries, id),
+        writeSummary: (tx, id, value, exists) => exists ? update(tx, errandRatings.summaries, id, value) : insert(tx, errandRatings.summaries, id, value),
+        readReceipt: common.readReceipt, createReceipt: common.createReceipt,
+        notify: (tx, event) => insert(tx, errandRatings.outbox, String(event._id), event),
+        verifyImages: errandRatings.verifyImages });
+      return await service(input, mode) ?? rejectRepairPublic(typeof requestId === 'string' ? requestId : '', 'invalid-input', 'INVALID_FIELD');
+    } catch { return { status: 'unknown', requestId: typeof requestId === 'string' ? requestId : '' } as const; }
+  }
+  return { rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') => rating(input, context, mode) : undefined,
+    readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),

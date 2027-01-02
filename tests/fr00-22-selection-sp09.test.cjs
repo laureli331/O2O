@@ -7016,7 +7016,7 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
 });
 
-for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connects public errand selection, lifecycle and ${accountingPath} accounting`, async t => {
+for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 connects public errand selection, lifecycle, rating and ${accountingPath} accounting`, async t => {
   const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog, output } = publicRepairFixture(t, { noInitialApplication: true });
   const provider = { ...invocation, openId: 'provider' };
   f.qualify('applicant');
@@ -7059,8 +7059,16 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     f.seed(personKeys, personId, { _id: personId, state: 'active' });
   }
   const objectionCollection = 'synthetic_errand_objections', noteCollection = 'synthetic_errand_objection_notes';
+  const ratings = 'synthetic_errand_ratings', scores = 'synthetic_errand_scores',
+    summaries = 'synthetic_errand_summaries', ratingOutbox = 'synthetic_errand_rating_outbox';
+  const ratingKey = eligibilityId => 'rating_' + require('node:crypto').createHash('sha256')
+    .update(JSON.stringify(['o2o.errand.rating.v1', eligibilityId])).digest('hex');
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
-    errandObjections: { objections: objectionCollection, notes: noteCollection, readRatingForEligibility: async () => null },
+    errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
+      readForEligibility: (tx, key) => readCloudBaseTransactionDocument(tx, ratings, ratingKey(key)),
+      verifyImages: async (_tx, author, ids) => author === 'applicant' && ids.length === 1 && ids[0] === 'verified-image' },
+    errandObjections: { objections: objectionCollection, notes: noteCollection,
+      readRatingForEligibility: (tx, key) => readCloudBaseTransactionDocument(tx, ratings, ratingKey(key)) },
     errandAccounting: { commissions, reviews, async readPerson(tx, accountId) {
       const check = await readCloudBaseTransactionDocument(tx, identityChecks, accountId);
       const person = check?.personId && await readCloudBaseTransactionDocument(tx, personKeys, check.personId);
@@ -7685,6 +7693,99 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     [['发布方评对方', '服务方'], ['对方评发布方', '客户']].sort());
   assert.equal(new Set(eligibility.map(r => r._id)).size, 2);
   assert.ok(eligibility.every(r => r.source.id === newTrade._id && r.firstEligibleAt === clock && r.expiresAt === clock + 604800000));
+  const eligibilityQuery = (trade, caller) => post('rating/eligibility', { protocolVersion: 1,
+    requestId: '145-eligibility', objectId: trade, operation: 'eligibility', payload: {} }, caller);
+  const submitRating = (cmd, caller) => post('rating/submit', cmd, caller);
+  const publisherReview = eligibility.find(r => r.authorId === owner);
+  const applicantReview = eligibility.find(r => r.authorId === 'applicant');
+  const ratingCommand = { protocolVersion: 1, requestId: '145-first', operationKey: '145-first',
+    objectId: publisherReview._id, operation: 'submit', expectedVersion: 1,
+    payload: { rating: { attitude: 5, efficiency: 3, communication: 1 } } };
+  assert.deepEqual((await eligibilityQuery(newTrade._id, invocation)).value,
+    { eligibilityId: publisherReview._id, version: 1, allowed: true, firstEligibleAt: clock, expiresAt: clock + 604800000 });
+  assert.equal((await eligibilityQuery(newTrade._id, provider)).value.eligibilityId, applicantReview._id);
+  assert.equal((await eligibilityQuery(tradeId, invocation)).value.allowed, false);
+  assert.equal((await eligibilityQuery(newTrade._id, other)).status, 'rejected');
+  assert.equal((await submitRating(ratingCommand, provider)).status, 'rejected');
+  for (const patch of [{ attitude: 0 }, { efficiency: 2.5 }, { communication: 6 }, { body: '字'.repeat(301) },
+    { imageIds: ['a','b','c','d'] }, { imageIds: ['unverified'] }]) {
+    assert.equal((await submitRating({ ...ratingCommand, payload: { rating: { ...ratingCommand.payload.rating, ...patch } } }, invocation)).status, 'rejected');
+  }
+  const check = f.read(identityChecks, owner);
+  f.seed(identityChecks, owner, { ...check, personId: 'person-applicant' });
+  assert.equal((await eligibilityQuery(newTrade._id, invocation)).value.allowed, false);
+  assert.equal((await submitRating(ratingCommand, invocation)).status, 'rejected');
+  f.seed(identityChecks, owner, check);
+  const savedReview = f.read(reviews, publisherReview._id);
+  f.seed(reviews, publisherReview._id, { ...savedReview, state: 'paused', version: 2 });
+  assert.equal((await eligibilityQuery(newTrade._id, invocation)).value.allowed, false);
+  assert.equal((await submitRating(ratingCommand, invocation)).status, 'rejected');
+  f.seed(reviews, publisherReview._id, { ...savedReview, resumedAt: clock, expiresAt: clock + 604800000 });
+  clock += 604800000;
+  assert.equal((await eligibilityQuery(newTrade._id, invocation)).value.allowed, false);
+  assert.equal((await submitRating(ratingCommand, invocation)).status, 'rejected');
+  clock -= 604800000;
+  f.seed(reviews, publisherReview._id, savedReview);
+  const beforeRating = f.businessState();
+  f.failInsert(scores);
+  assert.equal((await submitRating(ratingCommand, invocation)).status, 'unknown');
+  f.failInsert(undefined);
+  assert.deepEqual(f.businessState(), beforeRating);
+  assert.equal(f.all(ratings).length, 0);
+  assert.equal(f.all(scores).length, 0);
+  assert.equal(f.all(summaries).length, 0);
+  assert.equal(f.all(ratingOutbox).length, 0);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await submitRating(ratingCommand, invocation)).status, 'unknown');
+  const ratingLookup = (key, caller) => lookup(ratingCommand.objectId, 'rating', 'submit', key, caller);
+  const offsetRating = f.calls.length;
+  const originalRating = (await ratingLookup(ratingCommand.operationKey, invocation)).value.original;
+  assert.equal(originalRating.status, 'succeeded');
+  assert.equal(originalRating.value.reviewState, '无图文');
+  assert.deepEqual(Object.keys(originalRating.value).sort(), ['ratingId','version','scoreVersionId','reviewState','editUntil'].sort());
+  assert.equal((await ratingLookup(ratingCommand.operationKey, provider)).status, 'unknown');
+  assert.equal((await ratingLookup('missing-key', invocation)).status, 'unknown');
+  assert.equal(f.calls.slice(offsetRating).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  assert.deepEqual(await submitRating({ ...ratingCommand, requestId: 'retry' }, invocation), originalRating);
+  assert.equal((await submitRating({ ...ratingCommand, payload: { rating: { attitude: 4, efficiency: 3, communication: 1 } } }, invocation)).status, 'rejected');
+  assert.equal((await submitRating({ ...ratingCommand, operationKey: 'different' }, invocation)).status, 'rejected');
+  assert.equal((await eligibilityQuery(newTrade._id, invocation)).value.allowed, false);
+  const second = { ...ratingCommand, requestId: '145-second', operationKey: '145-second',
+    objectId: applicantReview._id, payload: { rating: { attitude: 1, efficiency: 2, communication: 4,
+      body: '合成文字', imageIds: ['verified-image'] } } };
+  for (const collection of [summaries, ratingOutbox]) {
+    const before = f.businessState();
+    f.failInsert(collection);
+    assert.equal((await submitRating(second, provider)).status, 'unknown');
+    f.failInsert(undefined);
+    assert.deepEqual(f.businessState(), before);
+    assert.equal(f.all(ratings).length, 1);
+    assert.equal(f.all(scores).length, 1);
+    assert.equal(f.all(summaries).length, 1);
+    assert.equal(f.all(ratingOutbox).length, 1);
+  }
+  const parallel = await Promise.all([submitRating(second, provider), submitRating(second, provider),
+    submitRating({ ...second, operationKey: '145-competing' }, provider)]);
+  assert.equal(parallel.filter(r => r.status === 'succeeded').length, 1, JSON.stringify(parallel));
+  assert.equal(f.all(ratings).length, 2);
+  assert.equal(f.all(scores).length, 2);
+  assert.equal(f.all(summaries).length, 2);
+  assert.equal(f.all(ratingOutbox).length, 2);
+  assert.equal(f.all(scores).find(s => s.body)?.reviewState, '待检');
+  assert.ok(f.all(summaries).every(s => s.count === 1));
+  assert.equal((await eligibilityQuery(newTrade._id, provider)).value.allowed, false);
+  const secondIndex = parallel.findIndex(r => r.status === 'succeeded');
+  const secondSuccess = parallel[secondIndex];
+  const successfulKey = secondIndex === 2 ? '145-competing' : second.operationKey;
+  clock += 604800001;
+  assert.deepEqual((await lookup(second.objectId, 'rating', 'submit', successfulKey, provider)).value.original, secondSuccess);
+  assert.equal((await eligibilityQuery(newTrade._id, provider)).value.allowed, false);
+  clock -= 604800001;
+  assert.ok(f.all(scores).some(s => s.imageIds?.[0] === 'verified-image'));
+  const qualificationBefore = f.read(tables.qualifications, owner);
+  f.seed(tables.qualifications, owner, { ...qualificationBefore, identity: { state: 'expired' } });
+  assert.equal((await eligibilityQuery(newTrade._id, invocation)).value.allowed, false);
+  f.seed(tables.qualifications, owner, qualificationBefore);
   assert.equal(f.all(commissions).length, 0);
   const { canSubmitErrandReview } = loaded.exports;
   for (const r of eligibility) {
