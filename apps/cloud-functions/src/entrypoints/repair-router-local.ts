@@ -16,7 +16,7 @@ interface RepairHandlers {
     readonly legacySelectionAllowed?: (input: unknown, context: unknown) => Promise<boolean>;
     readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler;
     readonly objection?: Handler; readonly objectionQuery?: Handler;
-    readonly rating?: (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') => Promise<unknown>;
+    readonly rating?: (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') => Promise<unknown>;
     readonly file: Handler };
 }
 const publicRoutes: Readonly<Record<string, { readonly module: string; readonly operation: string }>> = Object.freeze({
@@ -52,7 +52,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
     if (publicRoutes[path]?.module === 'file') return true;
     if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/trade/requestCancel' || path === '/api/v1/account/bindPhone'
       || (path.startsWith('/api/v1/job/') && internalRepairJob(path.slice('/api/v1/job/'.length)))) return true;
-    if (handlers.publicRepair?.rating && ['/api/v1/rating/eligibility','/api/v1/rating/submit'].includes(path)) return true;
+    if (handlers.publicRepair?.rating && ['/api/v1/rating/eligibility','/api/v1/rating/submit','/api/v1/rating/edit'].includes(path)) return true;
     if (handlers.publicRepair?.objection && path === '/api/v1/trade/raiseObjection') return true;
     if (handlers.publicRepair?.fee && feeOperation(path)) return true;
     if (handlers.publicRepair && Object.hasOwn(publicRoutes, path)) return true;
@@ -69,7 +69,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (module === 'repairCandidate' || module === 'repairCandidateQuery') return true;
       const request = own(event, 'request');
       if (fileRoute(module, request)) return true;
-      if (handlers.publicRepair?.rating && ((module === 'rating' && record(request) && ['eligibility','submit'].some(op => own(request, 'operation') === op))
+      if (handlers.publicRepair?.rating && ((module === 'rating' && record(request) && ['eligibility','submit','edit'].some(op => own(request, 'operation') === op))
         || (module === 'operation' && !!parseErrandRatingLookup(request)))) return true;
       return (module === 'application' && record(request) && own(request, 'operation') === 'withdraw')
         || lifecycleRoute(module, request) || (module === 'operation' && lifecycleQuery(request))
@@ -116,7 +116,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
       let input: unknown;
       try { input = JSON.parse(body); } catch { return transport(400, 'INVALID_REQUEST_ENVELOPE'); }
-      const ratingMode = path === '/api/v1/rating/eligibility' ? 'eligibility' : path === '/api/v1/rating/submit' ? 'submit'
+      const ratingMode = path === '/api/v1/rating/eligibility' ? 'eligibility' : path === '/api/v1/rating/submit' ? 'submit' : path === '/api/v1/rating/edit' ? 'edit'
         : path === '/api/v1/operation/getResult' && parseErrandRatingLookup(input) ? 'lookup' : null;
       if (ratingMode && handlers.publicRepair?.rating) {
         if (!record(input) || (ratingMode !== 'lookup' && own(input, 'operation') !== ratingMode)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
@@ -172,7 +172,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
         const module = own(event, 'module'); const request = own(event, 'request');
         if (handlers.publicRepair?.rating && module === 'rating' && record(request)) {
           const op = own(request, 'operation');
-          if (op === 'eligibility' || op === 'submit') return await handlers.publicRepair.rating(request, context, op) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
+          if (op === 'eligibility' || op === 'submit' || op === 'edit') return await handlers.publicRepair.rating(request, context, op) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         }
         if (handlers.publicRepair?.rating && module === 'operation' && parseErrandRatingLookup(request))
           return await handlers.publicRepair.rating(request, context, 'lookup') ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };

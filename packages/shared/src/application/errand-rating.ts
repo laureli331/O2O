@@ -11,6 +11,14 @@ const id = (v: unknown): v is string => typeof v === 'string' && !!v && v.trim()
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 const same = (expected: Row, actual: unknown) => row(actual) && Object.entries(expected).every(([k,v]) => JSON.stringify(actual[k]) === JSON.stringify(v));
 
+/** Pointer guard for a separately authorized content-review transaction. No review authority is granted here. */
+export function isCurrentErrandRatingContentCandidate(rating: unknown, version: unknown) {
+  return row(rating) && row(version) && rating.state === 'active' && id(rating._id) && id(version._id)
+    && rating.pendingContentId === version._id && rating.activeScoreId === version._id
+    && version.ratingId === rating._id && (version.reviewState === '待检' || version.reviewState === '待审')
+    && (version.revision === 1 || version.revision === 2);
+}
+
 export interface ErrandRatingPorts<T> extends AccountWriteControlStore<T> {
   readonly binding: Parameters<typeof readErrandTradeBinding<T>>[0];
   readonly runAtomic: <R>(work: (tx: T) => Promise<R>) => Promise<R>;
@@ -21,6 +29,7 @@ export interface ErrandRatingPorts<T> extends AccountWriteControlStore<T> {
   readonly updateReview: (tx: T, id: string, patch: Row) => Promise<void>;
   readonly readRating: (tx: T, id: string) => Promise<unknown>;
   readonly insertRating: (tx: T, id: string, value: Row) => Promise<void>;
+  readonly updateRating: (tx: T, id: string, patch: Row) => Promise<void>;
   readonly readForEligibility: (tx: T, id: string) => Promise<unknown>;
   readonly readVersion: (tx: T, id: string) => Promise<unknown>;
   readonly insertVersion: (tx: T, id: string, value: Row) => Promise<void>;
@@ -43,6 +52,108 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
   const scoreIdFor = (rating: string) => 'score_' + hash(['o2o.errand.score.v1', rating, 1]);
   const reject = (requestId: string, code: string, category: 'forbidden' | 'business-rejected' | 'version-conflict' = 'business-rejected') =>
     ({ status: 'rejected', requestId, error: { requestId, code, category } } as const);
+
+  async function edit(tx: T, actor: string, envelope: { requestId: string; objectId: string },
+    command: Exclude<NonNullable<ReturnType<typeof parseErrandRating>>, { kind: 'eligibility' }> | null,
+    lookupKey: string | undefined, lookup: boolean) {
+    const key = command?.operationKey ?? lookupKey;
+    if (!key) return undefined;
+    const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([actor, envelope.objectId]),
+      operation: 'public.rating.edit', operationKey: key }, p.binding.sha256);
+    if (!claim.ok) throw Error('ERRAND_RATING_KEY_INVALID');
+    const rating = await p.readRating(tx, envelope.objectId);
+    const bound = row(rating) && id(rating.eligibilityId) ? await eligibility(tx, rating.eligibilityId, actor) : null;
+    if (!row(rating) || rating._id !== envelope.objectId || !bound
+      || ratingIdFor(String(rating.eligibilityId)) !== envelope.objectId
+      || bound.review.ratingId !== envelope.objectId || rating.subjectPersonId !== bound.review.subjectPersonId
+      || rating.kind !== 'errand' || rating.subjectRole !== bound.review.subjectRole
+      || !same(rating, await p.readForEligibility(tx, String(rating.eligibilityId))))
+      return lookup ? { status: 'unknown', requestId: envelope.requestId } as const
+        : reject(envelope.requestId, 'ACCESS_DENIED', 'forbidden');
+    const rid = envelope.objectId;
+    const sid = 'score_' + hash(['o2o.errand.score.v1', rid, 2]);
+    const prior = await p.readReceipt(tx, claim.documentId);
+    if (prior !== null) {
+      const version = await p.readVersion(tx, sid);
+      if (!row(prior) || prior._id !== claim.documentId || prior.accountId !== actor || prior.objectId !== rid
+        || prior.operation !== 'rating.edit' || !id(prior.requestId) || !id(prior.digest) || !row(prior.value)
+        || prior.value.version !== 2 || prior.value.scoreVersionId !== sid || prior.value.editCount !== 1
+        || typeof prior.value.reviewState !== 'string' || !['待检', '无图文', '清空'].includes(prior.value.reviewState)
+        || !row(version) || version._id !== sid || version.ratingId !== rid || version.revision !== 2
+        || rating.activeScoreId !== sid || rating.editCount !== 1)
+        return reject(envelope.requestId, 'RESULT_NOT_VISIBLE', 'forbidden');
+      if (command && prior.digest !== hash([command.expectedVersion, command.rating]))
+        return reject(envelope.requestId, 'OPERATION_KEY_CONFLICT');
+      const original = { status: 'succeeded', requestId: prior.requestId,
+        value: { version: 2, scoreVersionId: sid, editCount: 1, reviewState: prior.value.reviewState } } as const;
+      return lookup ? { status: 'succeeded', requestId: envelope.requestId, value: { original } } as const : original;
+    }
+    if (lookup) return { status: 'unknown', requestId: envelope.requestId } as const;
+    if (!command) return undefined;
+    if (!evaluateAccountQualification(actor, await p.readQualification(tx, actor)).qualified)
+      return reject(envelope.requestId, 'ACCESS_DENIED', 'forbidden');
+    if (rating.version !== command.expectedVersion) return reject(envelope.requestId, 'VERSION_CONFLICT', 'version-conflict');
+    const at = p.binding.nowMilliseconds();
+    if (rating.state !== 'active' || bound.review.state !== 'active' || !positive(rating.firstSubmittedAt)
+      || rating.editUntil !== rating.firstSubmittedAt + errandReviewWindow || !positive(at)
+      || at < rating.firstSubmittedAt || at >= Number(rating.editUntil))
+      return reject(envelope.requestId, 'EDIT_WINDOW_CLOSED');
+    if (rating.editCount !== 0) return reject(envelope.requestId, 'EDIT_ALREADY_USED');
+    if (rating.version !== 1 || rating.activeScoreId !== 'score_' + hash(['o2o.errand.score.v1', rid, 1]))
+      throw Error('ERRAND_RATING_SOURCE_INVALID');
+    const oldVersion = await p.readVersion(tx, String(rating.activeScoreId));
+    const validScore = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
+    if (!row(oldVersion) || oldVersion._id !== rating.activeScoreId || oldVersion.ratingId !== rid || oldVersion.revision !== 1
+      || !validScore(oldVersion.attitude) || !validScore(oldVersion.efficiency) || !validScore(oldVersion.communication))
+      throw Error('ERRAND_RATING_SOURCE_INVALID');
+    if (rating.pendingContentId != null && !isCurrentErrandRatingContentCandidate(rating, oldVersion))
+      throw Error('ERRAND_RATING_CONTENT_INVALID');
+    if (rating.publicContentId != null) {
+      const published = await p.readVersion(tx, String(rating.publicContentId));
+      if (rating.publicContentId !== oldVersion._id || !row(published) || published.ratingId !== rid || published.reviewState !== '通过')
+        throw Error('ERRAND_RATING_CONTENT_INVALID');
+    }
+    if (command.rating.imageIds.length && (!p.verifyImages || !await p.verifyImages(tx, actor, command.rating.imageIds)))
+      return reject(envelope.requestId, 'RATING_IMAGES_UNVERIFIED');
+    const summaryId = 'rating_summary_' + hash(['o2o.rating.summary.v1', bound.review.subjectPersonId, 'errand', bound.review.subjectRole]);
+    const old = await p.readSummary(tx, summaryId);
+    if (!row(old) || old._id !== summaryId || old.personId !== bound.review.subjectPersonId || old.kind !== 'errand'
+      || old.subjectRole !== bound.review.subjectRole || !positive(old.count) || !positive(old.version)
+      || !positive(old.sourceVersion) || !positive(old.createdAt)
+      || !['attitudeTotal','efficiencyTotal','communicationTotal'].every(k => positive(old[k])
+        && Number(old[k]) >= Number(old.count) && Number(old[k]) <= Number(old.count) * 5))
+      throw Error('ERRAND_RATING_SUMMARY_INVALID');
+    const hasContent = !!command.rating.body || command.rating.imageIds.length > 0;
+    const reviewState = hasContent ? '待检' : rating.publicContentId != null || rating.pendingContentId != null ? '清空' : '无图文';
+    const version = { _id: sid, createdAt: at, updatedAt: at, version: 1, ratingId: rid, revision: 2,
+      attitude: command.rating.attitude, efficiency: command.rating.efficiency, communication: command.rating.communication,
+      ...(command.rating.body === undefined ? {} : { body: command.rating.body }),
+      ...(command.rating.imageIds.length ? { imageIds: command.rating.imageIds } : {}), submittedAt: at, reviewState };
+    const patch = { activeScoreId: sid, version: 2, editCount: 1, updatedAt: at,
+      pendingContentId: hasContent ? sid : null, ...(hasContent ? {} : { publicContentId: null }) };
+    const summary = { createdAt: old.createdAt, personId: old.personId, kind: old.kind, subjectRole: old.subjectRole,
+      count: old.count, updatedAt: at, version: Number(old.version) + 1, sourceVersion: Number(old.sourceVersion) + 1,
+      cutoffAt: at, attitudeTotal: Number(old.attitudeTotal) - oldVersion.attitude + command.rating.attitude,
+      efficiencyTotal: Number(old.efficiencyTotal) - oldVersion.efficiency + command.rating.efficiency,
+      communicationTotal: Number(old.communicationTotal) - oldVersion.communication + command.rating.communication };
+    if (![summary.version, summary.sourceVersion, summary.attitudeTotal, summary.efficiencyTotal, summary.communicationTotal]
+      .every(Number.isSafeInteger) || ![summary.attitudeTotal, summary.efficiencyTotal, summary.communicationTotal]
+      .every(v => v >= Number(old.count) && v <= Number(old.count) * 5)) throw Error('ERRAND_RATING_SUMMARY_INVALID');
+    const value = { version: 2, scoreVersionId: sid, editCount: 1, reviewState };
+    const receipt = { _id: claim.documentId, accountId: actor, objectId: rid, operation: 'rating.edit',
+      requestId: envelope.requestId, digest: hash([command.expectedVersion, command.rating]), value };
+    await claimAccountWriteControl(tx, actor, p);
+    await p.insertVersion(tx, sid, version);
+    await p.updateRating(tx, rid, patch);
+    await p.writeSummary(tx, summaryId, summary, true);
+    await p.createReceipt(tx, claim.documentId, receipt);
+    await p.notify(tx, { _id: 'rating_notice_' + hash([rid, 'edited']), type: 'rating-edited',
+      ratingId: rid, recipientId: bound.subject, createdAt: at, state: 'pending' });
+    if (!same(patch, await p.readRating(tx, rid)) || !same(version, await p.readVersion(tx, sid))
+      || !same(summary, await p.readSummary(tx, summaryId)) || !same(receipt, await p.readReceipt(tx, claim.documentId)))
+      throw Error('ERRAND_RATING_UNCONFIRMED');
+    return { status: 'succeeded', requestId: envelope.requestId, value } as const;
+  }
 
   async function eligibility(tx: T, reviewId: string, actor: string) {
     const review = await p.readReview(tx, reviewId);
@@ -69,8 +180,8 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
     return { review, person, trade, subject };
   }
 
-  async function execute(input: unknown, mode: 'eligibility' | 'submit' | 'lookup') {
-    const command = mode === 'lookup' ? null : parseErrandRating(input);
+  async function execute(input: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') {
+    const command = mode === 'lookup' ? null : parseErrandRating(input, mode === 'edit' ? 'edit' : 'submit');
     const query = mode === 'lookup' ? parseErrandRatingLookup(input) : null;
     const envelope = command ?? query;
     if (!envelope || (mode !== 'lookup' && command?.kind !== mode)) return undefined;
@@ -95,6 +206,10 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
           allowed, firstEligibleAt: review.firstEligibleAt, expiresAt: review.expiresAt,
           ...(row(rating) && id(rating._id) ? { ratingId: rating._id } : {}) } } as const;
       }
+      if (mode === 'edit' || query?.payload.originalOperation === 'edit') {
+        return edit(tx, actor, envelope, command?.kind === 'edit' ? command : null,
+          query?.payload.originalOperationKey, mode === 'lookup');
+      }
       const key = command?.kind === 'submit' ? command.operationKey : query?.payload.originalOperationKey;
       if (!key) return undefined;
       const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([actor, envelope.objectId]),
@@ -112,10 +227,11 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
         const rid = ratingIdFor(envelope.objectId), sid = scoreIdFor(rid);
         const rating = await p.readRating(tx, rid), version = await p.readVersion(tx, sid);
         if (v.ratingId !== rid || v.scoreVersionId !== sid || v.version !== 1 || !positive(v.editUntil)
-          || !['无图文','待检'].includes(String(v.reviewState)) || !row(rating) || rating.eligibilityId !== envelope.objectId
-          || rating.subjectPersonId !== bound.review.subjectPersonId || rating.activeScoreId !== sid
+          || typeof v.reviewState !== 'string' || !['无图文','待检'].includes(v.reviewState) || !row(rating)
+          || rating._id !== rid || bound.review.ratingId !== rid || rating.eligibilityId !== envelope.objectId
+          || rating.subjectPersonId !== bound.review.subjectPersonId || rating.eligibilityId !== envelope.objectId
           || rating.firstSubmittedAt !== v.editUntil - errandReviewWindow || !row(version) || version.ratingId !== rid
-          || version.revision !== 1 || version.reviewState !== v.reviewState) return reject(envelope.requestId, 'RESULT_NOT_VISIBLE', 'forbidden');
+          || version._id !== sid || version.revision !== 1) return reject(envelope.requestId, 'RESULT_NOT_VISIBLE', 'forbidden');
         if (command?.kind === 'submit' && prior.digest !== hash([command.expectedVersion, command.rating]))
           return reject(envelope.requestId, 'OPERATION_KEY_CONFLICT');
         const value = { ratingId: rid, version: 1, scoreVersionId: sid, reviewState: v.reviewState, editUntil: v.editUntil };

@@ -25,6 +25,7 @@ const { outputFiles: [bundle] } = buildSync({
     export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
     export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
     export { canSubmitErrandReview, createErrandReviewEligibility } from './packages/shared/src/application/errand-accounting.ts';
+    export { isCurrentErrandRatingContentCandidate } from './packages/shared/src/application/errand-rating.ts';
     export { errandReviewId } from './packages/shared/src/application/errand-accounting.ts';
     export { updateErrandReviewDisputeState } from './packages/shared/src/application/errand-objection.ts';
     export { createCloudBaseRepairPublicGateway } from './apps/cloud-functions/src/adapters/repair-public-cloudbase.ts';
@@ -7777,6 +7778,98 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   const secondIndex = parallel.findIndex(r => r.status === 'succeeded');
   const secondSuccess = parallel[secondIndex];
   const successfulKey = secondIndex === 2 ? '145-competing' : second.operationKey;
+  // Synthetic trusted moderation evidence. No production review service is invoked.
+  const providerRatingId = secondSuccess.value.ratingId;
+  const providerRating = f.read(ratings, providerRatingId);
+  const firstScore = f.read(scores, providerRating.activeScoreId);
+  const { isCurrentErrandRatingContentCandidate } = loaded.exports;
+  assert.equal(isCurrentErrandRatingContentCandidate(providerRating, firstScore), true);
+  f.seed(scores, firstScore._id, { ...firstScore, reviewState: '通过', reviewedAt: clock });
+  f.seed(ratings, providerRatingId, { ...providerRating, publicContentId: firstScore._id, pendingContentId: null });
+  assert.deepEqual((await lookup(second.objectId, 'rating', 'submit', successfulKey, provider)).value.original, secondSuccess);
+  const editRating = (cmd, caller) => post('rating/edit', cmd, caller);
+  const edit = { ...second, requestId: '146-edit', operationKey: '146-edit', objectId: providerRatingId,
+    expectedVersion: 1, operation: 'edit', payload: { rating: { attitude: 5, efficiency: 4, communication: 2,
+      body: '合成修改', imageIds: ['verified-image'] } } };
+  assert.equal((await editRating(edit, invocation)).status, 'rejected');
+  assert.equal((await editRating({ ...edit, expectedVersion: 8 }, provider)).status, 'rejected');
+  assert.equal((await editRating({ ...edit, objectId: second.objectId }, provider)).status, 'rejected');
+  assert.equal((await post('rating/submit', edit, provider)).error.code, 'INVALID_REQUEST_ENVELOPE');
+  assert.equal((await editRating({ ...edit, operation: 'submit' }, provider)).error.code, 'INVALID_REQUEST_ENVELOPE');
+  assert.equal((await editRating({ ...edit, payload: { rating: { ...edit.payload.rating, imageIds: ['unverified'] } } }, provider)).status, 'rejected');
+  const qBefore = f.read(tables.qualifications, 'applicant');
+  f.seed(tables.qualifications, 'applicant', { ...qBefore, identity: { state: 'expired' } });
+  assert.equal((await editRating(edit, provider)).status, 'rejected');
+  f.seed(tables.qualifications, 'applicant', qBefore);
+  clock += 604800000;
+  assert.equal((await editRating(edit, provider)).error.code, 'EDIT_WINDOW_CLOSED');
+  clock -= 604800000;
+  const beforeEdit = f.businessState();
+  for (const collection of [scores, ratingOutbox]) {
+    f.failInsert(collection);
+    assert.equal((await editRating(edit, provider)).status, 'unknown');
+    f.failInsert(undefined);
+    assert.deepEqual(f.businessState(), beforeEdit);
+  }
+  for (const collection of [ratings, summaries]) {
+    f.failUpdate(collection, 0);
+    assert.equal((await editRating(edit, provider)).status, 'unknown');
+    f.failUpdate(undefined);
+    assert.deepEqual(f.businessState(), beforeEdit);
+  }
+  clock += 604800000 - 1;
+  f.onCommit(({ writes }) => { if (!writes.size) return false; f.onCommit(undefined); return true; });
+  assert.equal((await editRating(edit, provider)).status, 'unknown');
+  clock -= 604800000 - 1;
+  assert.equal(f.read(ratings, providerRatingId).editCount, 1, JSON.stringify(f.read(ratings, providerRatingId)));
+  const editReadOffset = f.calls.length;
+  const editLookup = await lookup(providerRatingId, 'rating', 'edit', edit.operationKey, provider);
+  assert.equal(editLookup.status, 'succeeded', JSON.stringify(editLookup));
+  const editResult = editLookup.value.original;
+  assert.equal(editResult.status, 'succeeded');
+  assert.deepEqual(Object.keys(editResult.value).sort(), ['version','scoreVersionId','editCount','reviewState'].sort());
+  assert.equal((await lookup(providerRatingId, 'rating', 'edit', edit.operationKey, invocation)).status, 'unknown');
+  assert.equal((await lookup(providerRatingId, 'rating', 'edit', 'missing', provider)).status, 'unknown');
+  assert.equal(f.calls.slice(editReadOffset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  assert.deepEqual(await editRating(edit, provider), editResult);
+  assert.equal((await editRating({ ...edit, payload: { rating: { ...edit.payload.rating, attitude: 3 } } }, provider)).status, 'rejected');
+  const edited = f.read(ratings, providerRatingId);
+  assert.equal(edited.publicContentId, firstScore._id);
+  assert.equal(edited.pendingContentId, editResult.value.scoreVersionId);
+  assert.equal(edited.activeScoreId, editResult.value.scoreVersionId);
+  assert.equal(edited.editCount, 1);
+  assert.equal(isCurrentErrandRatingContentCandidate(edited, f.read(scores, firstScore._id)), false);
+  assert.equal(isCurrentErrandRatingContentCandidate(edited, f.read(scores, edited.pendingContentId)), true);
+  const editedSummary = f.all(summaries).find(s => s.personId === 'person-publisher');
+  assert.deepEqual([editedSummary.count, editedSummary.attitudeTotal, editedSummary.efficiencyTotal, editedSummary.communicationTotal], [1,5,4,2]);
+  assert.deepEqual((await lookup(second.objectId, 'rating', 'submit', successfulKey, provider)).value.original, secondSuccess);
+  assert.equal((await editRating({ ...edit, expectedVersion: 2, operationKey: '146-again' }, provider)).status, 'rejected');
+  // A separately trusted synthetic result advances the review state without changing the receipt.
+  const secondScore = f.read(scores, edited.activeScoreId);
+  f.seed(scores, secondScore._id, { ...secondScore, reviewState: '通过', reviewedAt: clock });
+  f.seed(ratings, providerRatingId, { ...edited, publicContentId: secondScore._id, pendingContentId: null });
+  clock += 604800001;
+  const afterReviewOffset = f.calls.length;
+  assert.deepEqual((await lookup(providerRatingId, 'rating', 'edit', edit.operationKey, provider)).value.original, editResult);
+  assert.equal(f.calls.slice(afterReviewOffset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  clock -= 604800001;
+  // Explicit clearing withdraws previously approved content immediately.
+  const publisherRatingId = originalRating.value.ratingId;
+  const publisherRating = f.read(ratings, publisherRatingId);
+  const publisherScore = f.read(scores, publisherRating.activeScoreId);
+  f.seed(scores, publisherScore._id, { ...publisherScore, body: '合成旧稿', reviewState: '通过', reviewedAt: clock });
+  f.seed(ratings, publisherRatingId, { ...publisherRating, publicContentId: publisherScore._id });
+  const clear = { ...edit, objectId: publisherRatingId, operationKey: '146-clear', requestId: '146-clear',
+    payload: { rating: { attitude: 2, efficiency: 4, communication: 5, imageIds: [] } } };
+  const cleared = await Promise.all([editRating(clear, invocation),
+    editRating({ ...clear, operationKey: '146-clear-race' }, invocation)]);
+  assert.equal(cleared.filter(r => r.status === 'succeeded').length, 1);
+  assert.equal(cleared.find(r => r.status === 'succeeded').value.reviewState, '清空');
+  const clearedRating = f.read(ratings, publisherRatingId);
+  assert.equal(clearedRating.publicContentId, null);
+  assert.equal(clearedRating.pendingContentId, null);
+  assert.equal(isCurrentErrandRatingContentCandidate(clearedRating, f.read(scores, publisherScore._id)), false);
+  assert.deepEqual((await lookup(ratingCommand.objectId, 'rating', 'submit', ratingCommand.operationKey, invocation)).value.original, originalRating);
   clock += 604800001;
   assert.deepEqual((await lookup(second.objectId, 'rating', 'submit', successfulKey, provider)).value.original, secondSuccess);
   assert.equal((await eligibilityQuery(newTrade._id, provider)).value.allowed, false);

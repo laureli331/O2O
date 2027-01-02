@@ -875,7 +875,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  async function rating(input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') {
+  async function rating(input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') {
     const actor = accountResolver(context);
     const requestId = data(input, 'requestId');
     if (!actor || trial || !errandRatings || !errandAccounting || !errandAccountingPorts)
@@ -886,6 +886,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         readQualification: (tx, id) => accounts.readQualification(tx, id, true),
         readReview: errandAccountingPorts.readReview, updateReview: (tx, id, patch) => update(tx, errandAccounting.reviews, id, patch),
         readRating: (tx, id) => read(tx, errandRatings.ratings, id), insertRating: (tx, id, value) => insert(tx, errandRatings.ratings, id, value),
+        updateRating: (tx, id, patch) => update(tx, errandRatings.ratings, id, patch),
         readForEligibility: errandRatings.readForEligibility,
         readVersion: (tx, id) => read(tx, errandRatings.versions, id), insertVersion: (tx, id, value) => insert(tx, errandRatings.versions, id, value),
         readSummary: (tx, id) => read(tx, errandRatings.summaries, id),
@@ -896,7 +897,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return await service(input, mode) ?? rejectRepairPublic(typeof requestId === 'string' ? requestId : '', 'invalid-input', 'INVALID_FIELD');
     } catch { return { status: 'unknown', requestId: typeof requestId === 'string' ? requestId : '' } as const; }
   }
-  return { rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'lookup') => rating(input, context, mode) : undefined,
+  return { rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') => rating(input, context, mode) : undefined,
     readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),

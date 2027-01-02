@@ -7,7 +7,7 @@ const record = (v: unknown): v is Row => typeof v === 'object' && v !== null && 
 const id = (v: unknown): v is string => typeof v === 'string' && !!v && v.trim() === v;
 const score = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
 
-export function parseErrandRating(input: unknown) {
+export function parseErrandRating(input: unknown, requested: 'submit' | 'edit' = 'submit') {
   try {
     const data = copyData(input);
     if (!record(data)) return null;
@@ -20,7 +20,7 @@ export function parseErrandRating(input: unknown) {
     const parsed = parseCommandEnvelope(data);
     if (!parsed.ok) return null;
     const c = parsed.value;
-    if (c.operation !== 'submit' || !id(c.requestId) || !id(c.objectId)
+    if (c.operation !== requested || !id(c.requestId) || !id(c.objectId)
       || typeof c.expectedVersion !== 'number' || !Number.isSafeInteger(c.expectedVersion) || c.expectedVersion < 1
       || !record(c.payload) || Object.keys(c.payload).some(k => k !== 'rating') || !record(c.payload.rating)) return null;
     const r = c.payload.rating;
@@ -29,7 +29,7 @@ export function parseErrandRating(input: unknown) {
       || (r.body !== undefined && (typeof r.body !== 'string' || [...r.body].length < 1 || [...r.body].length > 300 || !r.body.trim()))
       || (r.imageIds !== undefined && (!Array.isArray(r.imageIds) || r.imageIds.length > 3
         || !r.imageIds.every(id) || new Set(r.imageIds).size !== r.imageIds.length))) return null;
-    return { kind: 'submit', requestId: c.requestId, objectId: c.objectId, operationKey: c.operationKey,
+    return { kind: requested, requestId: c.requestId, objectId: c.objectId, operationKey: c.operationKey,
       expectedVersion: c.expectedVersion, rating: { attitude: r.attitude, efficiency: r.efficiency,
         communication: r.communication, ...(typeof r.body === 'string' ? { body: r.body } : {}),
         imageIds: Array.isArray(r.imageIds) ? r.imageIds as string[] : [] } } as const;
@@ -38,5 +38,5 @@ export function parseErrandRating(input: unknown) {
 
 export function parseErrandRatingLookup(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return q && q.payload.module === 'rating' && q.payload.originalOperation === 'submit' ? q : null;
+  return q && q.payload.module === 'rating' && ['submit', 'edit'].includes(q.payload.originalOperation) ? q : null;
 }
