@@ -3,6 +3,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+test('reuse candidates stay linked from dispatch and their development tasks', () => {
+  const readDoc = name => fs.readFileSync(path.join(__dirname, '..', 'docs', name), 'utf8');
+  const plan = readDoc('first-release-plan-20261123.md');
+  const heading = '开源复用候选与验证';
+  const section = plan.split(`### ${heading}`)[1]?.split(/^#{1,3} /m)[0];
+  assert.ok(section);
+  for (const repo of ['yudaocode/yudao-mall-uniapp', 'moodyawhvh/same-city-wall', 'mcdssssss/ddapp']) {
+    assert.ok(section.includes(`https://github.com/${repo}`), repo);
+  }
+  assert.match(section, /实际运行和节省的工作量均待验证/);
+  assert.match(section, /关键依赖、架构、费用或难回退的选择须先取得用户确认/);
+  assert.match(plan, /后续交付保留闲置、其它业务、AI、优惠券/);
+  const link = `first-release-plan-20261123.md#${heading}`;
+  assert.ok(readDoc('fr00-dispatch-handoff.md').includes(link));
+  const development = readDoc('v1-executable-development-plan-20261027.md');
+  for (const id of ['SP18', 'SP25']) {
+    const task = development.split(`### ${id} `)[1]?.split(/^#{1,3} /m)[0];
+    assert.ok(task?.includes(link), id);
+  }
+});
+
 test('FR00-126 reconciles the approval evidence, recovery stop and extra request limits', () => {
   const readDoc = name => fs.readFileSync(path.join(root, 'docs', name), 'utf8');
   const filename = 'fr00-126-repair-single-trade-readiness.md';
