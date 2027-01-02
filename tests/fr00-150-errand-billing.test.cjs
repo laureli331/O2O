@@ -35,13 +35,16 @@ test('FR00-150 Beijing formation month and independent payer bills preserve prio
     readCommission: async (_tx, key) => commissions[key] ?? null,
     readTrade: async (_tx, key) => trades[key] ?? null,
     readBinding: async (_tx, key, account) => trades[key]?.applicantAccountId === account ? bindings[key] : null,
-    inventory: async (_tx, account, month) => ({ complete: true, hasAdjustments: false, hasCredits: false,
+    inventory: async (_tx, account, month) => ({ complete: true, adjustments: [],
       items: Object.keys(commissions).filter(key => commissions[key].debtorId === account && commissions[key].month === month) }),
+    ledger: async (tx, account) => ({ complete: true, bills: Object.values(tx.bills).filter(b => b.debtorId === account),
+      credits: [], dues: [], allocations: [], approvedAdjustments: [] }),
+    update: async () => { throw Error('unexpected update'); },
     findBill: async (tx, account, month) => Object.values(tx.bills).find(b => b.debtorId === account && b.month === month) ?? null,
     readBill: async (tx, key) => tx.bills[key] ?? null,
     listBills: async (tx, account) => ({ complete: true, items: Object.values(tx.bills).filter(b => b.debtorId === account) }),
     listItems: async (tx, bill) => ({ complete: true, items: Object.values(tx.items).filter(i => i.billId === bill) }),
-    readDue: async (tx, item) => Object.values(tx.dues).find(d => d.itemId === item) ?? null,
+    listDues: async (tx, item) => ({ complete: true, items: Object.values(tx.dues).filter(d => d.itemId === item) }),
     readAccountControl: async (tx, account) => ({ accountId: account, revision: tx.controls[account] }),
     updateAccountControlIfCurrent: async (tx, account, revision, next) => {
       if (tx.controls[account] !== revision) return 0;

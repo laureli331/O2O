@@ -2,12 +2,14 @@ import { beijingBillingMonth, billingMonth, createErrandBilling, type ErrandBill
 import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
+import { verifyCommissionAdjustments } from '../../../../packages/shared/src/application/commission-adjustment-evidence';
 import type { SelectionTransaction } from './request-selection-cloudbase-submit';
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
 
 export interface LocalBillingMapping {
   readonly bills: string; readonly items: string; readonly dues: string;
   readonly adjustments: string; readonly credits: string;
+  readonly allocations: string; readonly cases: string; readonly caseActions: string; readonly adminAccess: string;
   readonly pageSize: number; readonly scanLimit: number; readonly cursorKey: string;
 }
 
@@ -22,7 +24,7 @@ export function createLocalErrandBilling(p: {
   readonly hash: (text: string) => string;
 }) {
   const c = p.mapping;
-  const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, p.commissions];
+  const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, c.allocations, c.cases, c.caseActions, c.adminAccess, p.commissions];
   if (names.some(n => typeof n !== 'string' || !/^[A-Za-z0-9_]+$/.test(n)) || new Set(names).size !== names.length
     || !Number.isSafeInteger(c.pageSize) || c.pageSize < 1 || !Number.isSafeInteger(c.scanLimit)
     || c.scanLimit < c.pageSize || Buffer.byteLength(c.cursorKey) < 32) throw Error('BILL_MAPPING_INVALID');
@@ -53,6 +55,28 @@ export function createLocalErrandBilling(p: {
     if (values.length > 1) throw Error('BILL_KEY_CONFLICT');
     return values[0] ?? null;
   }
+  async function approvedAdjustments(tx: SelectionTransaction, account: string) {
+    const result: Record<string, unknown>[] = [];
+    for (const commission of await rows(tx, p.commissions, 'debtorId', account)) {
+      if (typeof commission._id !== 'string') throw Error('BILL_SOURCE_INVALID');
+      const adjustments = await rows(tx, c.adjustments, 'commissionId', commission._id);
+      const proofs = new Map<string, unknown>();
+      for (const a of adjustments) {
+        if (a.state !== 'approved') continue;
+        if (typeof a.caseId !== 'string' || typeof a.approvedAt !== 'number' || !billingMonth(a.month)
+          || beijingBillingMonth(a.approvedAt) !== a.month || a.approvedAt < Number(commission.formedAt))
+          throw Error('BILL_ADJUSTMENT_INVALID');
+        const caseRow = await read(tx, c.cases, a.caseId);
+        const actions = (await rows(tx, c.caseActions, 'caseId', a.caseId))
+          .filter(v => v.action === 'commission.approved' && v.createdAt === a.approvedAt);
+        if (actions.length !== 1 || typeof actions[0].actorId !== 'string') throw Error('BILL_ADJUSTMENT_PROOF_REQUIRED');
+        const access = await unique(tx, c.adminAccess, 'accountId', actions[0].actorId);
+        proofs.set(a.caseId, { case: caseRow, action: actions[0], access });
+      }
+      result.push(...verifyCommissionAdjustments(commission, adjustments, proofs));
+    }
+    return result;
+  }
   const service = createErrandBilling<SelectionTransaction>({
     ...p.controls, atomic: p.atomic, now: p.now, hash: p.hash, readTrade: p.readTrade, readBinding: p.readBinding,
     readCommission: (tx, key) => read(tx, p.commissions, key),
@@ -65,27 +89,48 @@ export function createLocalErrandBilling(p: {
     async inventory(tx, account, month) {
       const commissions = await rows(tx, p.commissions, 'debtorId', account);
       const items: string[] = [];
-      let hasAdjustments = false;
       for (const commission of commissions) {
         if (typeof commission._id !== 'string' || typeof commission.formedAt !== 'number'
           || !billingMonth(commission.month) || beijingBillingMonth(commission.formedAt) !== commission.month) throw Error('BILL_SOURCE_INVALID');
-        const adjustments = await rows(tx, c.adjustments, 'commissionId', commission._id);
-        if (adjustments.some(a => a.state === 'approved' && a.month === month)) hasAdjustments = true;
         if (commission.month !== month) continue;
         const trade = await p.readTrade(tx, commission._id);
         if (!record(trade)) throw Error('BILL_SOURCE_INVALID');
         if (trade.state === 'cancelled' || trade.feeObjectionId != null || trade.openObjectionId != null || trade.pendingFeeId != null) continue;
         items.push(commission._id);
       }
-      const credits = await rows(tx, c.credits, 'ownerId', account);
-      return { complete: true, items, hasAdjustments, hasCredits: credits.some(v => v.state === 'approved' && v.usedFen !== v.amountFen) };
+      const adjustments = (await approvedAdjustments(tx, account)).filter(a => a.month === month);
+      return { complete: true, items, adjustments };
+    },
+    async ledger(tx, account) {
+      const bills = await rows(tx, c.bills, 'debtorId', account);
+      const dues = await rows(tx, c.dues, 'debtorId', account);
+      const allocations: Record<string, unknown>[] = [];
+      for (const b of bills) {
+        const found = await rows(tx, c.allocations, 'billId', String(b._id));
+        allocations.push(...found);
+      }
+      const billIds = new Set(bills.map(b => b._id));
+      for (const d of dues) {
+        if (!billIds.has(d.billId) || typeof d.itemId !== 'string') throw Error('BILL_DUE_INVALID');
+        const item = await read(tx, c.items, d.itemId);
+        if (!record(item) || item.billId !== d.billId || (d.parentId == null && item.amountFen !== d.originalFen)) throw Error('BILL_DUE_INVALID');
+      }
+      const dueMap = new Map(dues.map(d => [d._id, d]));
+      if (allocations.some(a => !dueMap.has(a.dueId) || dueMap.get(a.dueId)?.billId !== a.billId))
+        throw Error('BILL_ALLOCATION_INVALID');
+      return { complete: true, bills, dues, allocations, credits: await rows(tx, c.credits, 'ownerId', account),
+        approvedAdjustments: await approvedAdjustments(tx, account) };
     },
     listBills: async (tx, account) => ({ complete: true, items: await rows(tx, c.bills, 'debtorId', account) }),
     listItems: async (tx, bill) => ({ complete: true, items: await rows(tx, c.items, 'billId', bill) }),
-    readDue: (tx, item) => unique(tx, c.dues, 'itemId', item),
+    listDues: async (tx, item) => ({ complete: true, items: await rows(tx, c.dues, 'itemId', item) }),
     async insert(tx, collection, key, value) {
       const receipt = requireSingleDocumentAddReceipt(await tx.collection(c[collection]).add({ ...value, _id: key }), 'transaction');
       if (receipt.documentId !== key) throw Error('BILL_WRITE_UNCONFIRMED');
+    },
+    async update(tx, collection, key, value) {
+      const receipt: unknown = await tx.collection(c[collection]).doc(key).update(value);
+      if (!record(receipt) || receipt.updated !== 1 || receipt.code) throw Error('BILL_WRITE_UNCONFIRMED');
     },
   });
   return { ...service, codec, pageSize: c.pageSize };

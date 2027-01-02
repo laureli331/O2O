@@ -494,6 +494,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 获准调整用原锁定比例/封顶重算最终佣金，取新最终佣金减旧最终佣金的差额，不能直接对降价额乘比例忽略封顶。已出账保留原账单，下月记差额；核准抵扣超本月应缴继续结转，不自动退现金或跨账号转赠。抵扣可跨本人同账号业务，先抵更早到期应缴，核实结余与使用记录，不造钱包。
 
+经确认，账单同时保留有符号的来源净额与实际分配结果。核准负差额先抵同账号较早到期的可缴应缴段，暂缓段跳过，余量抵本期，未用余额结转。负差额只形成一次抵扣来源。例如历史未缴80分、本期正项60分、获准负差额100分，来源净额为−40分，抵历史80分、本期20分，本期应缴40分。历史账单发布快照保留，历史应缴余额和当前状态随实际分配更新。
+
 ### 8.3 账单与缴款
 
 计划Asia/Shanghai次月1日00:10生成上月账单；计划执行不等于成功出账，失败/未知不能启动缴款期限。实际出账成功起连续72小时缴清；达到截止且未核实缴清即逾期，无自动宽限/罚金。支付请求、截图、通知送达不等于实际缴清；用实际通道可核对事实。佣金由服务者或闲置卖家主动缴纳，只收平台自身费用。
@@ -2558,6 +2560,10 @@ F21 · TX05、TX12。交易确认时锁定标准，首次计佣时锁定基数�
 | `itemCount` | Int | 是 | 明细数量 |
 | `grossFen` | Int · ±合计分 | 是 | 含更正的净额 |
 | `creditUsedFen` | Int · 合计 | 是 | 本期用掉的既有抵扣额 |
+| `positiveFen` | Int · 合计 | 是 | 本期正来源项合计 |
+| `currentCreditUsedFen` | Int · 合计 | 是 | 本期负差额抵本期金额 |
+| `creditToEarlierFen` | Int · 合计 | 是 | 本期负差额实际抵历史应缴金额 |
+| `creditCarryFen` | Int · 合计 | 是 | 本期负差额出账时未分配的结转额 |
 | `dueFen` | Int · 合计 | 是 | 出账时需缴金额，不小于0 |
 | `state` | Enum | 是 | 生成中／待缴／部分已缴／已清／零应缴 |
 | `issuedAt` | Date | 条件 | 实际生成成功时刻 |
@@ -4268,7 +4274,7 @@ F17、F18 · SP31–SP33。候选文本仅本次页面使用，主动保存才�
 | <a id="dto-stage"></a>**Stage** | `stageId:Id`、`stageNo:Int`、`name:Str`、[`active?:FeePlan`](#dto-feeplan) | 允许同名阶段，未生效时无 active。 |
 | <a id="dto-feesummary"></a>**FeeSummary** | `state:Str`、`serviceFen?:Fen`、`expenseFen?:Fen`、`saleFen?:Fen`、`firstEffectiveAt?:Time`、`supplementUntil?:Time` | 仅适用首次补费才有截止。未知费用保留为空。 |
 | <a id="dto-adjustment"></a>**Adjustment** | `adjustmentId:Id`、`seq:Int`、`oldFen:Fen`、`newFen:Fen`、`deltaFen:SignedFen`、`state:Str`、`month?:Month` | 当次旧值到新值的差额，拒绝记录不进入后续账单。 |
-| <a id="dto-bill"></a>**Bill** | `billId:Id`、`version:Ver`、`month:Month`、`grossFen:SignedFen`、`dueFen:Fen`、`paidFen:Fen`、`creditUsedFen:Fen`、`pausedFen:Fen`、`outstandingFen:Fen`、`payableFen:Fen`、`state:Str`、`issuedAt:Time`、`dueAt?:Time` | grossFen 含调整。outstandingFen 为未清含暂缓，payableFen 为当前可缴，paidFen 仅本账单已抵付的实际款。 |
+| <a id="dto-bill"></a>**Bill** | `billId:Id`、`version:Ver`、`month:Month`、`grossFen:SignedFen`、`positiveFen:Fen`、`dueFen:Fen`、`paidFen:Fen`、`creditUsedFen:Fen`、`currentCreditUsedFen:Fen`、`creditToEarlierFen:Fen`、`creditCarryFen:Fen`、`pausedFen:Fen`、`outstandingFen:Fen`、`payableFen:Fen`、`state:Str`、`issuedAt:Time`、`dueAt?:Time` | grossFen 含调整。dueFen 为出账时正项减抵本期金额。抵扣及结转字段为出账快照，当前余额由应缴与分配反映。outstandingFen 为未清含暂缓，payableFen 为当前可缴，paidFen 仅本账单已抵付的实际款。 |
 | <a id="dto-due"></a>**Due** | `dueId:Id`、`version:Ver`、`originalFen:Fen`、`appliedFen:Fen`、`creditFen:Fen`、`remainingFen:Fen`、`dueAt:Time`、`state:Str` | 仅叶子应缴段参与分配。未清＝原额减已分配和核准抵扣。 |
 | <a id="dto-billline"></a>**BillLine** | `itemId:Id`、`lineNo:Int`、[`source:Ref`](#dto-ref)、`amountFen:SignedFen`、[`dues:Due[]`](#dto-due) | 来源为主计佣或获准更正，负差额没有正应缴段。 |
 | <a id="dto-credit"></a>**Credit** | `creditId:Id`、`amountFen:Fen`、`usedFen:Fen`、`state:Str` | 核准抵扣仅限本人，不是可提现余额。 |

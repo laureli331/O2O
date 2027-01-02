@@ -192,7 +192,8 @@ function fixture(context, demandKind, settings = {}) {
       const field = name === notices ? 'recipientId' : name === applications ? 'applicantAccountId'
         : name === 'sp08_selection_trades' ? (filter?.publisherAccountId ? 'publisherAccountId' : 'applicantAccountId')
         : ['synthetic_errand_commissions', 'synthetic_bill_bills', 'synthetic_bill_items', 'synthetic_bill_dues',
-          'synthetic_bill_adjustments', 'synthetic_bill_credits'].includes(name) && filter
+          'synthetic_bill_adjustments', 'synthetic_bill_credits', 'synthetic_bill_allocations',
+          'synthetic_bill_cases', 'synthetic_bill_case_actions', 'synthetic_bill_admin_access'].includes(name) && filter
           ? Object.keys(filter).find(key => key !== '_id') : null;
       if (field && filter && typeof filter[field] === 'string') {
         assert.equal(typeof transactionId, 'string');
@@ -7076,6 +7077,8 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
     ...(accountingPath === 'form' ? { errandBilling: {
       bills: 'synthetic_bill_bills', items: 'synthetic_bill_items', dues: 'synthetic_bill_dues',
       adjustments: 'synthetic_bill_adjustments', credits: 'synthetic_bill_credits',
+      allocations: 'synthetic_bill_allocations', cases: 'synthetic_bill_cases',
+      caseActions: 'synthetic_bill_case_actions', adminAccess: 'synthetic_bill_admin_access',
       pageSize: 2, scanLimit: 50, cursorKey: 'synthetic-billing-cursor-key-32-bytes-or-more',
     } } : {}),
     errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
@@ -8187,6 +8190,50 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
     assert.deepEqual((await cloud('bill', query('list', 'me'), invocation)).value.items, []);
     assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
     assert.deepEqual(f.read(commissions, newTrade._id), originalCommission);
+    // Approved correction evidence is independently linked to the original commission.
+    const nextDate = new Date(Date.UTC(year, m, 1));
+    const nextMonth = nextDate.toISOString().slice(0, 7);
+    const approvedAt = nextDate.getTime() - 28800000 + 1;
+    const actionActor = 'synthetic-commission-reviewer';
+    const baseAdjustment = { commissionId: newTrade._id, state: 'approved', month: nextMonth, approvedAt };
+    const adjustments = [
+      { ...baseAdjustment, _id: '151-down', seq: 1, caseId: '151-case-down',
+        oldBasisFen: originalCommission.basisFen, newBasisFen: 0, oldFen: originalCommission.commissionFen,
+        newFen: 0, deltaFen: -originalCommission.commissionFen },
+      { ...baseAdjustment, _id: '151-up', seq: 2, caseId: '151-case-up',
+        oldBasisFen: 0, newBasisFen: originalCommission.basisFen, oldFen: 0,
+        newFen: originalCommission.commissionFen, deltaFen: originalCommission.commissionFen },
+    ];
+    for (const a of adjustments) {
+      f.seed('synthetic_bill_adjustments', a._id, a);
+      f.seed('synthetic_bill_cases', a.caseId, { _id: a.caseId, kind: 'correction', state: 'closed',
+        target: { type: 'commission', id: newTrade._id }, closedAt: approvedAt, conclusion: 'approved' });
+      f.seed('synthetic_bill_case_actions', a.caseId + '-action', { caseId: a.caseId, action: 'commission.approved',
+        adjustmentId: a._id, oldBasisFen: a.oldBasisFen, newBasisFen: a.newBasisFen,
+        afterState: 'closed', reason: 'verified', actorId: actionActor, createdAt: approvedAt });
+    }
+    f.seed('synthetic_bill_admin_access', actionActor, { accountId: actionActor, permissions: ['commission.adjust'],
+      state: 'active', grantedAt: approvedAt - 1 });
+    const nextJob = { ...job, month: nextMonth, requestId: '151-issue' };
+    const nextIssue = (lookupOnly = false) => gateway.issueErrandBill('applicant', { month: nextMonth }, nextJob, lookupOnly);
+    clock = Date.UTC(nextDate.getUTCFullYear(), nextDate.getUTCMonth() + 1, 1, 0, 10) - 28800000 + 1;
+    const oldDues = f.all('synthetic_bill_dues');
+    const oldSnapshot = f.read('synthetic_bill_bills', bill.billId);
+    f.failInsert('synthetic_bill_allocations');
+    assert.equal((await nextIssue()).status, 'unknown');
+    f.failInsert(undefined);
+    assert.deepEqual(f.all('synthetic_bill_dues'), oldDues);
+    assert.deepEqual(f.read('synthetic_bill_bills', bill.billId), oldSnapshot);
+    const nextBill = await nextIssue();
+    assert.equal(nextBill.status, 'succeeded', JSON.stringify(nextBill));
+    assert.deepEqual(await nextIssue(true), nextBill);
+    const nextDetail = await cloud('bill', query('get', nextBill.value.billId), provider);
+    assert.equal(nextDetail.status, 'succeeded', JSON.stringify(nextDetail));
+    assert.equal(nextDetail.value.bill.grossFen, 0);
+    assert.equal(nextDetail.value.bill.creditToEarlierFen, originalCommission.commissionFen);
+    assert.equal(nextDetail.value.bill.dueFen, originalCommission.commissionFen);
+    assert.equal(nextDetail.value.allocations.reduce((sum, a) => sum + a.amountFen, 0), originalCommission.commissionFen);
+    assert.deepEqual(f.read('synthetic_bill_bills', bill.billId), oldSnapshot);
     // A later source cannot silently alter an already published account-month bill.
     f.seed(commissions, '150-late', { ...originalCommission, _id: '150-late', tradeId: '150-late' });
     assert.deepEqual(await issue(), recovered);

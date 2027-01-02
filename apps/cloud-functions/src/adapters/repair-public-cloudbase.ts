@@ -268,7 +268,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const errandCommission = errandAccountingPorts && createErrandCommissionService(errandAccountingPorts);
   const billingMapping = trusted.errandBilling;
   if (billingMapping) {
-    const names = [billingMapping.bills, billingMapping.items, billingMapping.dues, billingMapping.adjustments, billingMapping.credits];
+    const names = [billingMapping.bills, billingMapping.items, billingMapping.dues, billingMapping.adjustments, billingMapping.credits,
+      billingMapping.allocations, billingMapping.cases, billingMapping.caseActions, billingMapping.adminAccess];
     const used = [...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
       ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections),
       ...(errandAccounting ? [errandAccounting.commissions, errandAccounting.reviews] : []),
