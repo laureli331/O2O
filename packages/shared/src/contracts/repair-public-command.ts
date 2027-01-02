@@ -1,3 +1,4 @@
+import { validateRepairApplicationNote } from './request-application-command';
 import { parseCommandEnvelope } from './command';
 import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
 import { validateRepairOtherPublicText } from './repair-other-public-text';
@@ -248,7 +249,7 @@ export function parseRepairFeeRequest(input: unknown) {
 }
 
 /** Repair-only subset. Validate the draft before projecting the four task fields. */
-export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | null {
+export function parseRepairPublicCommand(input: unknown, onLegacyNote?: (note: string) => void): RepairPublicCommand | null {
   try {
     const parsed = parseCommandEnvelope(copyData(input));
     if (!parsed.ok) return null;
@@ -287,11 +288,15 @@ export function parseRepairPublicCommand(input: unknown): RepairPublicCommand | 
     }
     if (e.operation === 'submit' || e.operation === 'update') {
       if (!id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !record(p.terms)
-        || !only(p.terms, ['note', 'estimateYuan']) || (p.terms.note !== undefined && (typeof p.terms.note !== 'string' || Array.from(p.terms.note).length > 300))
+        || !only(p.terms, ['note', 'estimateYuan'])
         || (p.terms.estimateYuan !== undefined && !parseCnyFen(p.terms.estimateYuan).ok)) return null;
+      const note = validateRepairApplicationNote(p.terms.note);
+      if (!note.ok) return null;
+      if (onLegacyNote && typeof p.terms.note === 'string' && p.terms.note !== (note.value || undefined)
+        && Array.from(p.terms.note).length <= 300) onLegacyNote(p.terms.note);
       const fields = {
         revisionId: p.revisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion,
-        terms: { ...(p.terms.note === undefined ? {} : { note: p.terms.note as string }),
+        terms: { ...(note.value ? { note: note.value } : {}),
           ...(p.terms.estimateYuan === undefined ? {} : { estimateYuan: p.terms.estimateYuan as string }) },
       };
       if (e.operation === 'update') {

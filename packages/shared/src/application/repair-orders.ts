@@ -1,6 +1,7 @@
 import type { parseRepairOrdersQuery } from '../contracts/repair-public-command';
 import type { CommandResult } from '../contracts/result';
 import { isCnyFen } from '../contracts/money';
+import { validateRepairApplicationNote } from '../contracts/request-application-command';
 import { matchesRepairApplicationRevision, repairApplicationRevisionId } from './repair-application-version';
 import { readRepairApplicationTerms, type DetailPorts } from './repair-detail';
 import { publicRepairRevision } from './repair-request-version';
@@ -35,14 +36,15 @@ export function projectRepairApplicant(value: unknown) {
     || !positive(value.rankAt) || value.rankAt > 8640000000000000 - 28800000 || !positive(value.timeVersion) || !positive(value.priceVersion)
     || (value.state !== '申请中' && value.state !== '待重新接受' && value.state !== '已失效'
       && value.state !== '已撤回' && value.state !== '未选中' && value.state !== '已选中')
-    || (value.note !== undefined && (!id(value.note) || Array.from(value.note).length > 300))
     || (value.estimateFen !== undefined && !isCnyFen(value.estimateFen))
     || (value.acknowledgedPolicyId !== undefined && !id(value.acknowledgedPolicyId))) return null;
+  const note = validateRepairApplicationNote(value.note);
+  if (!note.ok) return null;
   return {
     applicationId: value.applicationId, version: value.version, applicationRevisionId: value.applicationRevisionId,
     roundId: value.roundId, demandId: value.demandId, displayName: value.displayName, profileRef: value.profileRef,
     state: value.state, rankAt: value.rankAt, timeVersion: value.timeVersion, priceVersion: value.priceVersion,
-    ...(id(value.note) ? { note: value.note } : {}), ...(isCnyFen(value.estimateFen) ? { estimateFen: value.estimateFen } : {}),
+    ...(note.value ? { note: note.value } : {}), ...(isCnyFen(value.estimateFen) ? { estimateFen: value.estimateFen } : {}),
     ...(id(value.acknowledgedPolicyId) ? { acknowledgedPolicyId: value.acknowledgedPolicyId } : {}),
   } as const;
 }

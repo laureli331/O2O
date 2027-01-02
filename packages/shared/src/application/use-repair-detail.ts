@@ -1,4 +1,5 @@
 import { formatCnyFen, parseCnyFen } from '../contracts/money';
+import { validateRepairApplicationNote } from '../contracts/request-application-command';
 import { beijing, type RepairDetail, type RepairCandidate } from './repair-detail';
 import type { RepairTradeDetail } from './repair-trade-detail';
 import type { RepairSelectionClient } from './repair-selection-client';
@@ -55,7 +56,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const [trade, setTrade] = useState<RepairTradeDetail | null>(null);
   const [pending, setPending] = useState(() => ports?.client.readPending().status ?? 'none');
   const own = detail && !detail.owner ? detail.candidates[0] : undefined;
-  const changed = note !== (own?.note ?? '') || estimate !== (own?.estimate ?? '');
+  const validatedNote = validateRepairApplicationNote(note);
+  const changed = !validatedNote.ok || validatedNote.value !== (own?.note ?? '') || estimate !== (own?.estimate ?? '');
   const dirty = step === 'application' && pending === 'none' && !completed && (changed || accepted !== !!own);
   const blocked = busy || pending !== 'none' || !!completed;
   const canAcknowledge = !blocked && !!own && !!detail?.policyId && detail.policyId !== own.policyId;
@@ -147,7 +149,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     const action = pending === 'pending' ? client.readPending() : null;
     const operation = action?.status === 'pending' ? action.request.operation : step === 'application' && own ? 'update' : step;
     if (!action && step === 'application' && (!accepted || !detail?.profileId || (estimate && !parseCnyFen(estimate).ok)
-      || Array.from(note).length > 300)) {
+      || !validatedNote.ok)) {
       setMessage('请核对服务时间、申请说明和预估服务费。');
       return;
     }
@@ -156,10 +158,10 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     try {
       let result;
       if (action) result = await client.getResult();
-      else if (step === 'application' && detail?.profileId) {
+      else if (step === 'application' && detail?.profileId && validatedNote.ok) {
         const fields = {
           revisionId: detail.revisionId, timeVersion: detail.timeVersion, priceVersion: detail.priceVersion,
-          terms: { ...(note.trim() ? { note: note.trim() } : {}), ...(estimate ? { estimateYuan: estimate } : {}) },
+          terms: { ...(validatedNote.value ? { note: validatedNote.value } : {}), ...(estimate ? { estimateYuan: estimate } : {}) },
         };
         if (own && !changed) return;
         result = own ? await client.updateApplication(own.applicationId, own.applicationVersion, fields)

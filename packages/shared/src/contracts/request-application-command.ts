@@ -2,6 +2,11 @@ import { parseCommandEnvelope, type CommandEnvelope } from './command';
 import { parseCnyFen, type CnyFen } from './money';
 import { parseErrandAdvanceTerms, type ErrandAdvanceTerms } from './errand-advance-terms';
 import { parseErrandServiceFee } from './errand-service-fee';
+import { validateTrimmedTextRange } from './trimmed-text-range';
+
+export function validateRepairApplicationNote(input: unknown = '') {
+  return validateTrimmedTextRange(input, 0, 300);
+}
 
 export interface RepairApplicationPayload {
   readonly explanation?: string;
@@ -20,7 +25,8 @@ export type RepairApplicationCommand = CommandEnvelope<RepairApplicationPayload,
 export type ErrandApplicationCommand = CommandEnvelope<ErrandApplicationPayload, 'errand.apply'>;
 
 export type ParsedRequestApplication =
-  | { readonly kind: 'repair'; readonly command: RepairApplicationCommand; readonly estimatedServiceFeeFen?: CnyFen }
+  | { readonly kind: 'repair'; readonly command: RepairApplicationCommand; readonly estimatedServiceFeeFen?: CnyFen;
+      readonly legacyExplanation?: string }
   | { readonly kind: 'errand'; readonly command: ErrandApplicationCommand; readonly acceptedServiceFeeFen: CnyFen; readonly advanceTerms: ErrandAdvanceTerms };
 
 export type ParseRequestApplicationResult =
@@ -55,8 +61,9 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
   }
   if (!isRecord(envelope.payload)) return { ok: false, reason: 'invalid-payload' };
   const payload = envelope.payload;
-  if (payload.explanation !== undefined && !validExplanation(payload.explanation)) return { ok: false, reason: 'invalid-explanation' };
   if (envelope.operation === 'repair.apply') {
+    const note = validateRepairApplicationNote(payload.explanation);
+    if (!note.ok) return { ok: false, reason: 'invalid-explanation' };
     if (Object.keys(payload).some((key) => !['explanation', 'estimatedServiceFeeYuan', 'acceptedTimeVersion'].includes(key))) return { ok: false, reason: 'unexpected-payload-field' };
     if (!Object.hasOwn(payload, 'acceptedTimeVersion') || !validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
     let estimatedServiceFeeFen: CnyFen | undefined;
@@ -66,13 +73,19 @@ export function parseRequestApplicationCommand(input: unknown): ParseRequestAppl
       estimatedServiceFeeFen = fee.value;
     }
     const command: RepairApplicationCommand = { ...envelope, operation: 'repair.apply', payload: {
-      ...(payload.explanation === undefined ? {} : { explanation: payload.explanation }),
+      ...(note.value ? { explanation: note.value } : {}),
       ...(payload.estimatedServiceFeeYuan === undefined ? {} : { estimatedServiceFeeYuan: payload.estimatedServiceFeeYuan as string }),
       acceptedTimeVersion: payload.acceptedTimeVersion,
     } };
-    return { ok: true, value: { kind: 'repair', command, ...(estimatedServiceFeeFen === undefined ? {} : { estimatedServiceFeeFen }) } };
+    // Preserve the original spelling only for comparing pre-normalization receipts.
+    const legacyExplanation = validExplanation(payload.explanation) && payload.explanation !== command.payload.explanation
+      ? payload.explanation : undefined;
+    return { ok: true, value: { kind: 'repair', command,
+      ...(legacyExplanation === undefined ? {} : { legacyExplanation }),
+      ...(estimatedServiceFeeFen === undefined ? {} : { estimatedServiceFeeFen }) } };
   }
   if (envelope.operation === 'errand.apply') {
+    if (payload.explanation !== undefined && !validExplanation(payload.explanation)) return { ok: false, reason: 'invalid-explanation' };
     if (Object.keys(payload).some((key) => !['explanation', 'acceptedServiceFeeYuan', 'advanceTerms', 'acceptedTimeVersion'].includes(key))) return { ok: false, reason: 'unexpected-payload-field' };
     if (!Object.hasOwn(payload, 'acceptedTimeVersion') || !validTimeVersion(payload.acceptedTimeVersion)) return { ok: false, reason: 'invalid-time-version' };
     const fee = parseErrandServiceFee(Object.hasOwn(payload, 'acceptedServiceFeeYuan') ? payload.acceptedServiceFeeYuan : undefined);

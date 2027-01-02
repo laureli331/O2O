@@ -51,8 +51,12 @@ function receiptKey(accountId: string, objectId: string, operation: string, oper
   const key = createIdempotencyDocumentId({ trustedScope: JSON.stringify([accountId, objectId]), operation: 'public.' + operation, operationKey }, sha);
   if (!key.ok) throw new Error('REPAIR_INVALID_KEY'); return key.documentId;
 }
-function digest(command: RepairPublicCommand, sha: IdempotencySha256Utf8Hex) {
-  return hash(JSON.stringify([command.operation, command.objectId, 'expectedVersion' in command ? command.expectedVersion : null, command.payload]), sha);
+function digest(command: RepairPublicCommand, sha: IdempotencySha256Utf8Hex, legacyNote?: string) {
+  const payload = legacyNote !== undefined && (command.operation === 'application.submit' || command.operation === 'application.update')
+    ? { ...command.payload, terms: { note: legacyNote,
+      ...(command.payload.terms.estimateYuan === undefined ? {} : { estimateYuan: command.payload.terms.estimateYuan }) } }
+    : command.payload;
+  return hash(JSON.stringify([command.operation, command.objectId, 'expectedVersion' in command ? command.expectedVersion : null, payload]), sha);
 }
 export function policyMatches(v: unknown, account: string, policyId: string, now: number): v is { revision: number } {
   return record(v) && v.accountId === account && v.policyId === policyId && v.kind === 'repair' && v.active === true
@@ -138,7 +142,8 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
     return { requestId: row.requestId, digest: row.digest, value };
   }
   async function submit(input: unknown): Promise<CommandResult<unknown> | null> {
-    const c = parseRepairPublicCommand(input);
+    let legacyNote: string | undefined;
+    const c = parseRepairPublicCommand(input, note => { legacyNote = note; });
     if (!c) return null;
     return ports.runAtomic(async tx => {
       const account = await ports.resolveAccount(tx);
@@ -150,7 +155,12 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
       if (prior !== null) {
         const original = await authorizedReceipt(tx, account, key, c.objectId, c.operation);
         if (!original) return reject(c.requestId, 'forbidden', 'RESULT_NOT_VISIBLE');
-        if (original.digest !== fingerprint) return reject(c.requestId, 'business-rejected', 'OPERATION_KEY_CONFLICT');
+        if (original.digest !== fingerprint) {
+          // Older application receipts hashed the untrimmed note. Match only the exact original payload.
+          if (legacyNote === undefined || original.digest !== digest(c, ports.sha256, legacyNote)) {
+            return reject(c.requestId, 'business-rejected', 'OPERATION_KEY_CONFLICT');
+          }
+        }
         return { status: 'succeeded', requestId: original.requestId, value: original.value };
       }
       let value: PublicResult;

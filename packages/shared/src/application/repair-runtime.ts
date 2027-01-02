@@ -1,6 +1,7 @@
 import { parseCommandResult } from '../contracts/result';
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
 import { parseCnyFen } from '../contracts/money';
+import { validateRepairApplicationNote } from '../contracts/request-application-command';
 import { createRepairPublicationClient, type RepairPublicationRequest } from './repair-publication-client';
 import { createRepairSelectionClient, type RepairSelectionRequest } from './repair-selection-client';
 import type { RepairCandidate, RepairDetail } from './repair-detail';
@@ -30,13 +31,15 @@ function positive(value: unknown): value is number {
 
 function readCandidate(value: unknown): RepairCandidate | null {
   if (!record(value) || !id(value.applicationId) || !id(value.applicationRevisionId) || !positive(value.applicationVersion)
-    || !id(value.name) || typeof value.note !== 'string' || Array.from(value.note).length > 300
+    || !id(value.name) || typeof value.note !== 'string'
     || typeof value.estimate !== 'string' || (value.estimate && !parseCnyFen(value.estimate).ok)
     || !positive(value.rankAt) || !id(value.appliedAt) || typeof value.edited !== 'boolean'
     || (value.policyId !== undefined && !id(value.policyId))) return null;
+  const note = validateRepairApplicationNote(value.note);
+  if (!note.ok) return null;
   return {
     applicationId: value.applicationId, applicationRevisionId: value.applicationRevisionId, applicationVersion: value.applicationVersion,
-    name: value.name, note: value.note, estimate: value.estimate, rankAt: value.rankAt, appliedAt: value.appliedAt,
+    name: value.name, note: note.value, estimate: value.estimate, rankAt: value.rankAt, appliedAt: value.appliedAt,
     edited: value.edited, policyId: value.policyId,
   };
 }

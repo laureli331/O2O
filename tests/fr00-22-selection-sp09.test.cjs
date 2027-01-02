@@ -2804,6 +2804,77 @@ function publicRepairFixture(t) {
     bundle, notifications, config, contactVersions, contacts, objections };
 }
 
+test('Repair application notes use trimmed Unicode length in submit, update, detail and mine', async t => {
+  const { f, post, publish, lookup, gateway } = lifecycleFixture(t);
+  f.seed(applications, command.payload.applicationId, { ...f.read(applications, command.payload.applicationId), applicantAccountId: 'legacy' });
+  const { applicationPrivate, idempotency } = f.gatewayConfig.collections;
+  const provider = { ...invocation, openId: 'provider' };
+  const visitor = { ...invocation, openId: 'visitor' };
+  const { demandId, revisionId, roundId, roundVersion } = (await post('demand/publish', publish)).value;
+  const fields = { revisionId, timeVersion: 1, priceVersion: 1 };
+  const submit = { protocolVersion: 1, requestId: 'first', operationKey: 'first', operation: 'submit',
+    objectId: roundId, expectedVersion: roundVersion, payload: { ...fields, terms: { note: ' 说明 ' }, profileId: 'profile-1' } };
+  const send = (command, caller = provider) => post('application/' + command.operation, command, caller);
+  const withNote = (command, note) => ({ ...command, payload: { ...command.payload, terms: { note } } });
+  const mine = caller => post('application/mine',
+    { protocolVersion: 1, requestId: 'mine', objectId: 'me', operation: 'mine', payload: {} }, caller);
+  const detail = (caller, action = 'detail') => gateway.readLocalDetail(demandId, action, caller);
+  const limit = '🛠'.repeat(300);
+  for (const note of [null, 0, {}, limit + '字']) {
+    assert.equal((await send(withNote(submit, note))).status, 'rejected');
+  }
+  const initial = await send(submit);
+  assert.equal(initial.status, 'succeeded');
+  const { applicationId, applicationRevisionId } = initial.value;
+  const firstPage = await mine(provider);
+  assert.equal(firstPage.status, 'succeeded', JSON.stringify(firstPage));
+  assert.equal(firstPage.value.items[0].note, '说明');
+  const stored = f.read(applicationPrivate, applicationRevisionId);
+  assert.equal(stored.explanation, '说明');
+  assert.deepEqual(await send(withNote(submit, '说明')), initial);
+  assert.equal((await send(withNote(submit, '另一条'))).error.code, 'OPERATION_KEY_CONFLICT');
+  assert.deepEqual((await mine(visitor)).value.items, []);
+  assert.deepEqual((await detail(visitor)).candidates, []);
+  assert.equal(await detail(visitor, 'candidates'), null);
+  assert.equal((await lookup(roundId, 'application', 'submit', 'first', visitor)).status, 'unknown');
+  const receipt = f.all(idempotency).find(row => row.operation === 'application.submit');
+  f.seed(idempotency, receipt._id, { ...receipt,
+    digest: fixtureHash(['application.submit', roundId, roundVersion, submit.payload]) });
+  assert.deepEqual(await send(submit), initial);
+  assert.equal((await send(withNote(submit, '另一条'))).error.code, 'OPERATION_KEY_CONFLICT');
+  assert.deepEqual((await lookup(roundId, 'application', 'submit', 'first', provider)).value.original, initial);
+  for (const explanation of [' 说明 ', ' \n\t　', ' ' + limit]) {
+    f.seed(applicationPrivate, applicationRevisionId, { ...stored, explanation });
+    assert.equal((await mine(provider)).value.items[0].note, explanation.trim() || undefined);
+    assert.equal((await detail(provider)).candidates[0].note, explanation.trim());
+    assert.equal((await detail(invocation, 'candidates')).candidates[0].note, explanation.trim());
+    assert.equal(f.read(applicationPrivate, applicationRevisionId).explanation, explanation);
+  }
+  const update = { protocolVersion: 1, requestId: 'edit', operationKey: 'edit', operation: 'update',
+    objectId: applicationId, expectedVersion: 1, payload: { ...fields, terms: { note: ' ' + limit } } };
+  assert.equal((await send(withNote(update, limit + '字'))).status, 'rejected');
+  assert.equal((await send(update, visitor)).error.code, 'ACCESS_DENIED');
+  const edited = await send(update);
+  assert.equal(edited.status, 'succeeded');
+  assert.equal(f.read(applicationPrivate, edited.value.applicationRevisionId).explanation, limit);
+  assert.deepEqual(await send(withNote(update, limit)), edited);
+  const cleared = await send(withNote({ ...update, requestId: 'clear', operationKey: 'clear', expectedVersion: 2 }, '　\t '));
+  assert.equal(cleared.status, 'succeeded');
+  assert.equal(f.read(applicationPrivate, cleared.value.applicationRevisionId).explanation, null);
+  assert.equal((await mine(provider)).value.items[0].note, undefined);
+  assert.equal((await detail(provider)).candidates[0].note, '');
+  const omitted = withNote({ ...update, requestId: 'clear', operationKey: 'clear', expectedVersion: 2 }, undefined);
+  assert.deepEqual(await send(omitted), cleared);
+  const legacyBlankUpdate = { ...omitted, requestId: 'legacy-blank', operationKey: 'legacy-blank', expectedVersion: 3,
+    payload: { ...fields, terms: { note: '　\t ', estimateYuan: '12' } } };
+  const legacyBlankResult = await send(legacyBlankUpdate);
+  assert.equal(legacyBlankResult.status, 'succeeded');
+  const legacyBlankReceipt = f.all(idempotency).find(row => row.requestId === legacyBlankUpdate.requestId);
+  f.seed(idempotency, legacyBlankReceipt._id, { ...legacyBlankReceipt,
+    digest: fixtureHash(['application.update', applicationId, 3, legacyBlankUpdate.payload]) });
+  assert.deepEqual(await send(legacyBlankUpdate), legacyBlankResult);
+});
+
 for (const firstCommit of ['update', 'select']) test('FR00-72 application update and selection overlap: ' + firstCommit + ' commits first', async t => {
   const { f, post, publish, lookup } = publicRepairFixture(t);
   const provider = { ...invocation, openId: 'provider' };
@@ -3117,7 +3188,12 @@ test('FR00-72 page flow requires consent, preserves the original command and res
   assert.equal(editor().canSave, true);
   editor().setEstimate('');
   assert.equal(editor().dirty, false);
-  editor().setNote('更换水龙头');
+  editor().setNote(' 上门检查 ');
+  assert.equal(editor().dirty, false);
+  editor().setNote(' ' + '🛠'.repeat(301));
+  await editor().submit();
+  assert.equal(editor().message, '请核对服务时间、申请说明和预估服务费。');
+  editor().setNote(' ' + '🛠'.repeat(300));
   assert.equal(editor().back(), 'confirm-exit');
   f.setClock(original.rankAt + 1000);
   f.onCommit(session => { if (session.writes.size) { f.onCommit(undefined); return true; } return false; });
@@ -3132,7 +3208,7 @@ test('FR00-72 page flow requires consent, preserves the original command and res
   assert.equal(row.applicationId, original.applicationId);
   assert.equal(row.applicationVersion, 3);
   assert.equal(row.rankAt, original.rankAt);
-  assert.equal(row.note, '更换水龙头');
+  assert.equal(row.note, '🛠'.repeat(300));
   assert.equal(row.edited, true);
   publisher().choose(row);
   publisher().trackScroll(175);

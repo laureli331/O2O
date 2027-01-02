@@ -48,7 +48,7 @@ export async function queryNewRequestCommand<T>(input: unknown, ports: Pick<Reso
     if (prior === null) return { kind: 'unknown' } as const;
     if (!isRecord(prior) || prior.accountId !== identity.accountId || prior.objectId !== command.objectId
       || prior.operation !== command.operation || typeof prior.resultId !== 'string' || !prior.resultId) return { kind: 'forbidden' } as const;
-    if (prior.digest !== digest) return { kind: 'payload-mismatch' } as const;
+    if (prior.digest !== digest && !matchesLegacyExplanation(parsed, prior.digest, ports.sha256Utf8Hex)) return { kind: 'payload-mismatch' } as const;
     return { kind: 'replayed', result: { kind: command.operation.endsWith('.apply') ? 'application' : 'publication', resultId: prior.resultId } } as const;
   });
 }
@@ -93,7 +93,8 @@ export async function persistNewRequestCommand<T>(
   const prior = await ports.readIdempotency(transaction, key);
   if (prior !== null) {
     if (!isRecord(prior) || prior.accountId !== accountId || prior.operation !== envelope.operation
-      || prior.objectId !== envelope.objectId || prior.digest !== digest || typeof prior.resultId !== 'string') {
+      || prior.objectId !== envelope.objectId || typeof prior.resultId !== 'string'
+      || (prior.digest !== digest && !matchesLegacyExplanation(parsed, prior.digest, ports.sha256Utf8Hex))) {
       throw new Error('REQUEST_WRITE_IDEMPOTENCY_CONFLICT');
     }
     return { kind: envelope.operation.endsWith('.apply') ? 'application' : 'publication', resultId: prior.resultId };
@@ -224,6 +225,13 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
   await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,
     digest, resultId: command.objectId, createdAtMs: now });
   return { kind: 'publication', resultId: command.objectId };
+}
+
+function matchesLegacyExplanation(parsed: NewWorkRequestCommand, digest: unknown, sha: IdempotencySha256Utf8Hex) {
+  if (parsed.kind !== 'application' || parsed.value.kind !== 'repair' || parsed.value.legacyExplanation === undefined) return false;
+  const normalized = normalizeCommand(parsed);
+  const payload = { ...normalized.payload, explanation: parsed.value.legacyExplanation };
+  return digest === sha(stableJson({ ...normalized, payload }));
 }
 
 function normalizeCommand(parsed: NewWorkRequestCommand) {

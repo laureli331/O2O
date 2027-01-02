@@ -1,5 +1,6 @@
 import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { formatCnyFen, isCnyFen } from '../contracts/money';
+import { validateRepairApplicationNote } from '../contracts/request-application-command';
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
 import { matchesRepairApplicationRevision, repairApplicationId } from './repair-application-version';
 import { policyMatches, type RepairPublicGatewayPorts } from './repair-public-gateway';
@@ -35,7 +36,9 @@ export async function readRepairApplicationTerms<T>(tx: T, ports: Pick<DetailPor
   if (!record(details) || details._id !== revisionId || details.accountId !== account || details.applicationId !== applicationId
     || details.revisionId !== revisionId || (details.explanation !== null && typeof details.explanation !== 'string')
     || (details.estimatedServiceFeeFen !== null && !isCnyFen(details.estimatedServiceFeeFen))) throw Error('INVALID_TERMS');
-  return { profile, details: { explanation: details.explanation, estimatedServiceFeeFen: details.estimatedServiceFeeFen } };
+  const note = validateRepairApplicationNote(details.explanation ?? '');
+  if (!note.ok) throw Error('INVALID_TERMS');
+  return { profile, details: { explanation: note.value || null, estimatedServiceFeeFen: details.estimatedServiceFeeFen } };
 }
 
 async function readCandidate<T>(tx: T, ports: DetailPorts<T>, applicationId: string, demandId: string, roundId: string,

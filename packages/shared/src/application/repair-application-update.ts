@@ -1,5 +1,6 @@
 import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { isCnyFen, parseCnyFen } from '../contracts/money';
+import { validateRepairApplicationNote } from '../contracts/request-application-command';
 import type { RepairPublicCommand } from '../contracts/repair-public-command';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { matchesRepairApplicationRevision, repairApplicationRevisionId, type RepairApplicationVersionPorts } from './repair-application-version';
@@ -67,15 +68,18 @@ export async function updateRepairApplication<T>(tx: T, account: string, command
     const source = await ports.readPrivate(tx, main.activeRevisionId);
     if (!record(source) || source._id !== main.activeRevisionId || source.revisionId !== main.activeRevisionId
       || source.applicationId !== objectId || source.accountId !== account || source.version !== 1
-      || (source.explanation !== null && (typeof source.explanation !== 'string' || Array.from(source.explanation).length > 300))
+      || (source.explanation !== null && typeof source.explanation !== 'string')
       || (source.estimatedServiceFeeFen !== null && !isCnyFen(source.estimatedServiceFeeFen))) return 'APPLICATION_STALE';
-    terms = { explanation: source.explanation, estimatedServiceFeeFen: source.estimatedServiceFeeFen };
+    const note = validateRepairApplicationNote(source.explanation ?? '');
+    if (!note.ok) return 'APPLICATION_STALE';
+    terms = { explanation: note.value || null, estimatedServiceFeeFen: source.estimatedServiceFeeFen };
     evidence = { acknowledgedPolicyId: policyId, policyRevision: policy.revision, policyAcknowledgedBy: account, policyAcknowledgedAt: now };
   } else {
     const input = command.payload.terms;
     const estimate = input.estimateYuan === undefined ? null : parseCnyFen(input.estimateYuan);
-    if (estimate && !estimate.ok) return 'APPLICATION_STALE';
-    terms = { explanation: input.note ?? null, estimatedServiceFeeFen: estimate?.value ?? null };
+    const note = validateRepairApplicationNote(input.note);
+    if (!note.ok || (estimate && !estimate.ok)) return 'APPLICATION_STALE';
+    terms = { explanation: note.value || null, estimatedServiceFeeFen: estimate?.value ?? null };
   }
   const version = expectedVersion + 1;
   const applicationRevisionId = repairApplicationRevisionId(objectId, version, ports.sha256);

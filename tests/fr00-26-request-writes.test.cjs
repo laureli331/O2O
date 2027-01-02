@@ -276,7 +276,9 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'), serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'),
       serviceFeeFen: 1000,
     });
-    const firstRun = await run(command);
+    const input = command.operation.endsWith('.apply')
+      ? { ...command, payload: { ...command.payload, explanation: ' 说明 ' } } : command;
+    const firstRun = await run(input);
     assert.equal(firstRun.kind, 'handled', `${command.operation}: ${JSON.stringify(firstRun)}`);
     const first = firstRun.result;
     assert.equal(typeof first.resultId, 'string');
@@ -287,8 +289,26 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       assert.equal(app.acceptedTimeVersion, 1);
       if (command.operation === 'errand.apply') assert.equal(app.acceptedServiceFeeFen, 1000);
     } else assert.equal(state.has(`demand/${command.objectId}`), true);
-    const replay = await run({ ...command, requestId: `${command.requestId}-new` });
+    const replay = await run({ ...input, requestId: `${command.requestId}-new` });
     assert.deepEqual(replay.result, first);
+    if (command.operation === 'repair.apply') {
+      assert.equal(state.get('applicationPrivate/' + savedApplication.activeRevisionId).explanation, '说明');
+      const trimmed = { ...input, payload: { ...input.payload, explanation: '说明' } };
+      assert.deepEqual((await run(trimmed)).result, first);
+      const key = [...state.keys()].find(k => k.startsWith('idem/'));
+      const legacy = JSON.stringify({ expectedVersion: 1, objectId: 'd1', operation: 'repair.apply', payload: input.payload });
+      state.set(key, { ...state.get(key), digest: ports.sha256Utf8Hex(legacy) });
+      const lookup = request => queryNewRequestCommand(request, {
+        expectedWechatAppId: 'wx1234567890abcdef', readVerifiedWechatIdentity: async () => ({ appId: 'wx1234567890abcdef', openId: 'openid' }),
+        runReadOnly: async work => work(tx), findBindingsForRead: async (_view, identity) => [{ ...identity, accountId: 'account-a' }],
+        readIdempotency: ports.readIdempotency, sha256Utf8Hex: ports.sha256Utf8Hex,
+      });
+      assert.deepEqual(await lookup(input), { kind: 'replayed', result: first });
+      assert.deepEqual((await run(input)).result, first);
+      assert.equal((await lookup(command)).kind, 'payload-mismatch');
+    } else if (command.operation === 'errand.apply') {
+      assert.equal(state.get('applicationPrivate/' + first.resultId).explanation, ' 说明 ');
+    }
     const before = new Map(state);
     const altered = structuredClone(command);
     if (altered.payload.title) altered.payload.title += '变更'; else altered.payload.explanation = 'changed';

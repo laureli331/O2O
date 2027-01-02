@@ -110,7 +110,7 @@ export function RepairDetailScreen({ ports, onExit }: { readonly ports?: RepairD
         </View>}
         {step === 'application' && <View className="repair-card">
           <Text className="repair-label">申请说明（选填）</Text>
-          <Textarea className="repair-textarea" maxlength={300} value={flow.note} placeholder="说明服务安排"
+          <Textarea className="repair-textarea" maxlength={-1} value={flow.note} placeholder="说明服务安排"
             onInput={event => flow.setNote(event.detail.value)} />
           <Text className="repair-label">预估服务费（元，选填）</Text>
           <Input className="repair-input" type="digit" value={flow.estimate} placeholder="未填为待协商"
