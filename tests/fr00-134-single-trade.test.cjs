@@ -305,6 +305,21 @@ test('FR00-134 shared PG backup limits keep the two environment decisions separa
   assert.match(reply, /暂缓采购、升级和试跑.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，FR01 暂不放行/);
 });
 
+test('FR00-134 distinguishes direct SQL replay after restore from a fenced receiver', () => {
+  const review = readDoc('fr00-134-command-admission-local-validation.md')
+    .split('### 恢复后旧许可直达 PostgreSQL')[1].split('## 需要独立证据的项目')[0];
+  assert.match(review, /直接恢复旧快照.*旧许可再次成功.*1、1、2、0/);
+  assert.match(review, /关闭入口并将世代从 1 改为 2.*首条业务写入前被拒.*0、0、0、0/);
+  assert.match(review, /只关闭恢复库.*预先 .*仍能提交/);
+  assert.match(review, /首次关闭恢复库的事务中断.*旧许可在恢复库提交/);
+  assert.match(review, /禁写顺序回归通过.*原库先.*恢复副本.*独立文件账本.*重新打开账本回读/);
+  assert.match(review, /更新事务中断、缺少批准或批准指向原库时.*恢复库均保持禁写/);
+  assert.match(review, /128 槽.*原交易保持未结.*新增发送和退额均为 0/);
+  assert.match(review, /未证明可信身份或实际许可发放/);
+  assert.match(review, /恢复后直接开放旧库不通过.*先隔离所有业务入口.*两个真实连接、在途事务、旧网络连接自动重连/);
+  assert.match(review, /暂缓升级和采购.*原现场重叠验收保留.*B-1、A3-03 继续 HOLD，OPPO B 保持挂起，FR01 暂不放行/);
+});
+
 test('FR00-134 B-1 contract proposal is linked without authorizing a cloud trial', () => {
   for (const file of ['fr00-dispatch-handoff.md', 'first-release-plan-20261123.md']) {
     const record = readDoc(file);
