@@ -30,7 +30,8 @@ export interface SelectionPrivateRead {
 export function createLocalSelectionEffects(authorization?: RepairAuthorization) {
   return {
     async insertAuthorization(tx, tradeId, trade, context) {
-      if (authorization && (context.kind !== 'repair' || (authorization.initialSourceId && authorization.initialSourceId !== trade.demandRevisionId))) {
+      if (authorization && ((context.kind !== 'repair' && authorization.initialSourceId !== undefined)
+        || (authorization.initialSourceId && authorization.initialSourceId !== trade.demandRevisionId))) {
         throw new Error('SELECTION_AUTHORIZATION_MISMATCH');
       }
       for (const grant of selectionAccessGrants(context.kind, trade, !!authorization?.initialSourceId)) {

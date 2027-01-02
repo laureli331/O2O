@@ -34,7 +34,8 @@ export interface RepairPublicGatewayPorts<T> extends RepairContactPorts<T> {
   readonly select: (tx: T, accountId: string, command: unknown, authorization: RepairAuthorization) => Promise<unknown>;
   /** Create the real terms record in the same transaction and return its trusted projection. */
   readonly createTerms: (tx: T, input: { tradeId: string; demandId: string; demandRevisionId: string; policyId: string;
-    initialSourceId?: string; startAt: number; dueAt: number; content: string; rateBps: number; capFen: number | null; policyAcknowledgedBy: string; policyAcknowledgedAt: number }, confirmedAt: number) => Promise<unknown>;
+    initialSourceId?: string; startAt: number; dueAt: number; content: string; rateBps: number; capFen: number | null; policyAcknowledgedBy: string; policyAcknowledgedAt: number;
+    serviceFeeFen?: number; advanceAllowed?: boolean; advanceLimitFen?: number | null }, confirmedAt: number) => Promise<unknown>;
 }
 
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -58,13 +59,13 @@ function digest(command: RepairPublicCommand, sha: IdempotencySha256Utf8Hex, leg
     : command.payload;
   return hash(JSON.stringify([command.operation, command.objectId, 'expectedVersion' in command ? command.expectedVersion : null, payload]), sha);
 }
-export function policyMatches(v: unknown, account: string, policyId: string, now: number): v is { revision: number } {
-  return record(v) && v.accountId === account && v.policyId === policyId && v.kind === 'repair' && v.active === true
+export function policyMatches(v: unknown, account: string, policyId: string, now: number, kind: 'repair' | 'errand' = 'repair'): v is { revision: number } {
+  return record(v) && v.accountId === account && v.policyId === policyId && v.kind === kind && v.active === true
     && v.configurationVersion === CURRENT_COMMISSION_POLICY.version && ver(v.revision) && id(v.approvedBy) && v.basis === '服务费'
     && ver(now) && ver(v.effectiveAt) && v.effectiveAt <= now
     && (v.expiresAt === undefined || v.expiresAt === null || (ver(v.expiresAt) && v.expiresAt > now))
-    && v.rateBps === CURRENT_COMMISSION_POLICY.terms.repair.rateBasisPoints
-    && v.capFen === CURRENT_COMMISSION_POLICY.terms.repair.capFen;
+    && v.rateBps === CURRENT_COMMISSION_POLICY.terms[kind].rateBasisPoints
+    && v.capFen === CURRENT_COMMISSION_POLICY.terms[kind].capFen;
 }
 export function publicValue(operation: string, value: unknown): PublicResult | null {
   if (!record(value)) return null;

@@ -5,6 +5,7 @@ interface LocalRepairGateway {
   readonly cloud: (event: unknown, context: unknown) => Promise<unknown>;
   readonly readWechatSession: (context: unknown) => Promise<unknown>;
   readonly readWechatDetail: (objectId: string, action: 'detail' | 'candidates', context: unknown) => Promise<unknown>;
+  readonly roster?: (input: unknown, context: unknown) => Promise<unknown>;
 }
 
 interface Host {
@@ -66,6 +67,10 @@ export function createWechatRepairEntrypoint(gateway: LocalRepairGateway, host: 
       // The client supplies a precondition, never the identity used to resolve an account.
       const scoped = Object.freeze({ ...identity, expectedAccountId });
       host.bindContext(scoped);
+      if (module === 'application' && request.operation === 'list' && gateway.roster) {
+        const result = await gateway.roster(request, scoped);
+        if (result !== null && result !== undefined) return result;
+      }
       const action = module === 'demand' && request.operation === 'detail' ? 'detail'
         : module === 'application' && request.operation === 'list' ? 'candidates' : null;
       if (action) {

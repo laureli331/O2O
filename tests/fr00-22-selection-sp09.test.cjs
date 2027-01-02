@@ -6886,3 +6886,129 @@ test('FR00-138 overlaps first errand applications and preserves legacy receipt l
   f.seed(demands, demand._id, { ...legacyDemand, applicationIds: [legacyId] });
   assert.equal((await f.entrypoints.submit(legacySelection, invocation)).status, 'succeeded');
 });
+
+test('FR00-139 routes errand roster, acknowledgement and selection through the local gateway', async t => {
+  const x = lifecycleFixture(t);
+  const { f, bundle, config, notifications, profiles, policies, contactVersions, contacts } = x;
+  const provider = { ...invocation, openId: 'provider' }, visitor = { ...invocation, openId: 'visitor' };
+  f.seed(tables.bindings, bindingId('unrelated'), { appId, openId: 'unrelated', active: true, accountId: 'unrelated' });
+  for (const accountId of ['applicant', 'other']) {
+    f.qualify(accountId);
+    f.seed(tables.controls, accountId, { accountId, revision: 0 });
+    f.seed(profiles, 'errand-profile-' + accountId, { accountId, kind: 'errand', active: true, displayName: accountId });
+    f.seed(policies, accountId + ':errand-policy', { accountId, policyId: 'errand-policy', kind: 'errand', active: true,
+      configurationVersion: '2026-12-11', revision: 1, approvedBy: 'operator', basis: '服务费',
+      effectiveAt: 1, expiresAt: null, rateBps: 300, capFen: null });
+    f.seed(contactVersions, accountId, { accountId, contactVersion: 1, active: true, phoneVerification: 'verified' });
+    f.seed(contacts, accountId, { accountId, contactVersion: 1, phone: '00000000020' });
+  }
+  let wx;
+  const runtime = { ...config, getWXContext: () => wx, publicRepair: { ...config.publicRepair,
+    readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: 'errand-profile-' + accountId }) } };
+  const gateway = bundle.bindLocalRuntime(f.database, { ...notifications, pageSize: 1 }, runtime);
+  const cloud = (module, request, caller = invocation) => gateway.cloud({ module, request }, caller);
+  const publish = { protocolVersion: 1, requestId: '139-pub', objectId: '139-demand', operation: 'errand.publish',
+    operationKey: '139-pub', payload: { title: '社区服务', description: '请帮忙取送', community: '幸福社区',
+      taskType: '取送物品', serviceFeeYuan: '12.30', attachmentAssetIds: [], pickupAddress: '私密取件',
+      deliveryAddress: '私密送达', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  assert.equal((await f.writeEntrypoint(publish, invocation)).status, 'succeeded');
+  const roundId = f.read(demands, publish.objectId).currentRoundId;
+  const apply = { protocolVersion: 1, requestId: '139-apply', objectId: publish.objectId, operation: 'errand.apply',
+    operationKey: '139-apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30',
+      advanceTerms: { willingToAdvance: true, advanceLimitYuan: '50.00' } } };
+  const first = (await f.writeEntrypoint(apply, provider)).result.resultId;
+  const second = (await f.writeEntrypoint({ ...apply, requestId: '139-other', operationKey: '139-other',
+    payload: { ...apply.payload, advanceTerms: { willingToAdvance: false } } }, visitor)).result.resultId;
+  const list = (caller, cursor) => cloud('application', { protocolVersion: 1, requestId: '139-list', objectId: roundId,
+    operation: 'list', payload: cursor ? { cursor } : {} }, caller);
+  const listWechat = caller => {
+    wx = { APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' };
+    return gateway.wechat({ module: 'application', expectedAccountId: caller.openId === 'publisher' ? owner : caller.openId === 'provider' ? 'applicant' : 'other',
+      request: { protocolVersion: 1, requestId: '139-wx-list', objectId: roundId, operation: 'list', payload: {} } }, caller);
+  };
+  const page = await list(invocation);
+  assert.equal(page.status, 'succeeded', JSON.stringify(page));
+  assert.ok(page.value.nextCursor);
+  assert.equal((await list(invocation, page.value.nextCursor)).value.items.length, 1);
+  assert.equal((await list(provider, page.value.nextCursor)).status, 'rejected');
+  assert.deepEqual((await list(provider)).value.items.map(i => i.applicationId), [first]);
+  assert.deepEqual((await list(visitor)).value.items.map(i => i.applicationId), [second]);
+  assert.equal((await list({ ...invocation, openId: 'unbound' })).status, 'rejected');
+  assert.equal((await list({ ...invocation, openId: 'unrelated' })).status, 'rejected');
+  assert.doesNotMatch(JSON.stringify([page, await list(provider), await list(visitor)]),
+    /私密取件|私密送达|00000000020|phone|pickupAddress|deliveryAddress/);
+  assert.deepEqual((await listWechat(provider)).value.items.map(i => i.applicationId), [first]);
+  const initial = f.read(applications, first);
+  const withdraw = { protocolVersion: 1, requestId: '139-withdraw', objectId: first, operation: 'application.withdraw',
+    operationKey: '139-withdraw', expectedVersion: 1, payload: { roundId } };
+  assert.equal((await f.writeEntrypoint(withdraw, provider)).status, 'succeeded');
+  assert.deepEqual((await list(invocation)).value.items.map(i => i.applicationId), [second]);
+  assert.deepEqual((await list(provider)).value.items, []);
+  f.setClock(initial.rankAt + 1000);
+  assert.equal((await f.writeEntrypoint({ ...apply, requestId: '139-reapply', operationKey: '139-reapply',
+    payload: { ...apply.payload, advanceTerms: { willingToAdvance: true, advanceLimitYuan: '70.00' } } }, provider)).status, 'succeeded');
+  assert.equal((await list(invocation, page.value.nextCursor)).status, 'rejected');
+  assert.equal((await list(invocation)).value.items[0].applicationId, second);
+  const own = (await list(provider)).value.items[0];
+  assert.equal(own.version, 3);
+  assert.equal(own.advanceLimitFen, 7000);
+  const publisherPages = [await list(invocation)];
+  publisherPages.push(await list(invocation, publisherPages[0].value.nextCursor));
+  assert.equal(publisherPages[1].value.items[0].advanceLimitFen, 7000);
+  assert.deepEqual((await list(visitor)).value.items.map(i => i.applicationId), [second]);
+  const select = { protocolVersion: 1, requestId: '139-select', objectId: roundId, operation: 'selectApplicant',
+    operationKey: '139-select', expectedVersion: 1, payload: { demandVersion: 1, applicationId: first,
+      applicationVersion: own.version, applicationRevisionId: own.applicationRevisionId, timeVersion: 1, priceVersion: 1, policyId: 'errand-policy' } };
+  assert.equal((await cloud('trade', select)).status, 'rejected');
+  const legacy = { protocolVersion: 1, requestId: '139-legacy', objectId: publish.objectId, operation: 'request.select',
+    operationKey: '139-legacy', expectedVersion: 1, payload: { applicationId: first, acceptedTimeVersion: 1,
+      applicationVersion: own.version, applicationRevisionId: own.applicationRevisionId } };
+  assert.equal((await cloud('repairCandidate', legacy)).status, 'rejected');
+  const ack = { protocolVersion: 1, requestId: '139-ack', objectId: first, operation: 'ackPolicy', operationKey: '139-ack',
+    expectedVersion: 3, payload: { policyId: 'errand-policy', applicationRevisionId: own.applicationRevisionId, confirmed: true } };
+  assert.equal((await cloud('application', ack, invocation)).status, 'rejected');
+  const before = f.businessState();
+  f.failInsert(repair.collections.applicationRevisions);
+  assert.equal((await cloud('application', ack, provider)).status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  f.failInsert(undefined);
+  assert.equal((await cloud('application', ack, provider)).status, 'succeeded');
+  const current = (await list(provider)).value.items[0];
+  assert.equal(current.version, 4);
+  assert.equal(current.rankAt, own.rankAt);
+  assert.equal(current.advanceLimitFen, 7000);
+  assert.equal((await cloud('trade', select)).status, 'rejected');
+  const valid = { ...select, payload: { ...select.payload, applicationVersion: 4, applicationRevisionId: current.applicationRevisionId } };
+  assert.equal((await cloud('trade', valid, provider)).status, 'rejected');
+  const policy = f.read(policies, 'applicant:errand-policy');
+  f.seed(policies, policy._id, { ...policy, revision: 2 });
+  assert.equal((await cloud('trade', valid)).status, 'rejected');
+  f.seed(policies, policy._id, policy);
+  const round = f.read(repair.collections.rounds, roundId);
+  f.seed(repair.collections.rounds, roundId, { ...round, roundNo: 2 });
+  assert.equal((await cloud('trade', valid)).status, 'rejected');
+  f.seed(repair.collections.rounds, roundId, round);
+  f.failInsert(x.termsCollection);
+  const beforeSelection = f.businessState();
+  assert.equal((await cloud('trade', valid)).status, 'unknown');
+  assert.deepEqual(f.businessState(), beforeSelection);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await cloud('trade', valid)).status, 'unknown');
+  const offset = f.calls.length;
+  const lookup = { protocolVersion: 1, requestId: '139-lookup', objectId: roundId, operation: 'getResult',
+    payload: { module: 'trade', originalOperation: 'selectApplicant', originalOperationKey: valid.operationKey } };
+  const recovered = await cloud('operation', lookup);
+  assert.equal(recovered.status, 'succeeded', JSON.stringify(recovered));
+  assert.equal((await cloud('operation', lookup, provider)).status, 'unknown');
+  assert.equal(f.calls.slice(offset).some(({ action }) => /database\.(modify|insert|delete)Document/.test(action)), false);
+  const selected = await cloud('trade', valid);
+  assert.deepEqual(selected, recovered.value.original);
+  const receipt = f.all(x.config.collections.idempotency).find(r => r.operation === 'trade.selectApplicant');
+  f.seed(x.config.collections.idempotency, receipt._id, { ...receipt, value: { ...receipt.value, privatePhone: 'secret' } });
+  assert.deepEqual(await cloud('trade', valid), selected);
+  assert.deepEqual((await cloud('operation', lookup)).value.original, selected);
+  assert.equal((await cloud('trade', { ...valid, operationKey: '139-duplicate' })).status, 'rejected');
+  const terms = f.read(x.termsCollection, selected.value.termsId);
+  assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
+});

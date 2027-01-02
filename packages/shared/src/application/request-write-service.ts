@@ -219,10 +219,10 @@ export async function persistNewRequestCommand<T>(
     digest, ports, parsed.value);
   return persistPublication(transaction, accountId, parsed.kind, parsed.value.command,
     parsed.value.publicProjection.startDateTime, parsed.value.publicProjection.endDateTime, parsed.value.publicProjection.serviceFeeFen,
-    { accountId, ...parsed.value.privateProjection }, digest, ports);
+    { accountId, ...parsed.value.privateProjection }, digest, ports, undefined, parsed.value.publicProjection);
 }
 
-async function persistPublication<T>(transaction: T, accountId: string, kind: 'repair-publication' | 'errand-publication', command: { objectId: string; requestId: string; operationKey: string; operation: string }, startText: string, endText: string, fee: number | undefined, privateRecord: object, digest: string, ports: RequestWriteTransactionPorts<T>, repairPlan?: import('../contracts/repair-request-publication').RepairRequestPublicationPlan): Promise<RequestWriteProjection> {
+async function persistPublication<T>(transaction: T, accountId: string, kind: 'repair-publication' | 'errand-publication', command: { objectId: string; requestId: string; operationKey: string; operation: string }, startText: string, endText: string, fee: number | undefined, privateRecord: object, digest: string, ports: RequestWriteTransactionPorts<T>, repairPlan?: import('../contracts/repair-request-publication').RepairRequestPublicationPlan, errandProjection?: import('../contracts/errand-request-publication').ErrandRequestPublicationPlan['publicProjection']): Promise<RequestWriteProjection> {
   const claim = createIdempotencyDocumentId({ trustedScope: JSON.stringify([accountId, command.objectId]), operation: command.operation,
     operationKey: command.operationKey }, ports.sha256Utf8Hex);
   if (!claim.ok) throw new Error('REQUEST_WRITE_INVALID_IDEMPOTENCY_KEY');
@@ -248,7 +248,14 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
       revisionId: activeRevisionId, roundNo: 1, state: 'open', version: 1, openedAt: now, createdAt: now, updatedAt: now });
     privateRecord = { ...privateRecord, _id: activeRevisionId, revisionId: activeRevisionId, version: 1, createdAt: now, updatedAt: now };
   }
-  const publicDemand: RequestWritePublicDemand = { _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
+  if (kind === 'errand-publication') {
+    if (!ports.repairVersions) throw new Error('REQUEST_WRITE_ERRAND_ROUND_REQUIRED');
+    const roundId = errandRoundId(command.objectId, 1, ports.sha256Utf8Hex);
+    await ports.repairVersions.createRound(transaction, roundId, { _id: roundId, demandId: command.objectId,
+      revisionId: command.objectId, roundNo: 1, state: 'open', version: 1, openedAt: now, createdAt: now, updatedAt: now });
+    repairPointers = { activeRevisionId: command.objectId, currentRoundId: roundId };
+  }
+  const publicDemand: RequestWritePublicDemand = { ...errandProjection, _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
     serviceExpiresAtEpochMs: end, ownerAccountId: accountId, applicationIds: [],
     ...(fee === undefined ? {} : { serviceFeeFen: fee }), ...repairPointers,

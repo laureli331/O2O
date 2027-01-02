@@ -11,6 +11,8 @@ interface RepairHandlers {
   readonly publicRepair?: { readonly submit: Handler; readonly query: Handler; readonly contact: Handler;
     readonly tradeDetail: Handler;
     readonly orders: Handler;
+    readonly roster?: Handler;
+    readonly legacySelectionAllowed?: (input: unknown, context: unknown) => Promise<boolean>;
     readonly lifecycle: Handler; readonly lifecycleQuery: Handler; readonly fee?: Handler; readonly feeQuery?: Handler;
     readonly objection?: Handler; readonly objectionQuery?: Handler;
     readonly file: Handler };
@@ -22,6 +24,7 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
   '/api/v1/application/mine': { module: 'application', operation: 'mine' },
+  '/api/v1/application/list': { module: 'application', operation: 'list' },
   '/api/v1/trade/list': { module: 'trade', operation: 'list' },
   '/api/v1/application/update': { module: 'application', operation: 'update' },
   '/api/v1/application/ackPolicy': { module: 'application', operation: 'ackPolicy' },
@@ -94,6 +97,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (!parsed.ok || !['repair.publish', 'repair.apply', 'application.withdraw', 'request.select'].includes(parsed.value.operation)
         || (mode !== 'result' && parsed.value.operation !== mode)) return reject('invalid-input', 'INVALID_OBJECT');
       const select = parsed.value.operation === 'request.select';
+      if (select && handlers.publicRepair?.legacySelectionAllowed
+        && !await handlers.publicRepair.legacySelectionAllowed(input, context)) return reject('forbidden', 'ACCESS_DENIED');
       const handler = mode === 'result' ? (select ? handlers.selectionQuery : handlers.writeQuery) : (select ? handlers.select : handlers.write);
       return formatRepairCandidateOutcome(await handler(input, context), requestId);
     } catch { return { status: 'unknown', requestId }; }
@@ -124,13 +129,15 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
           return httpResult({ status: 'rejected', requestId, error: { category: 'invalid-input', code: 'INVALID_OBJECT', requestId } });
         }
         if (publicRoute?.module === 'demand' && otherForm(input)) return undefined;
-        const handler = publicRoute?.module === 'file' || fileResult ? handlers.publicRepair.file
+        const handler = publicRoute?.module === 'application' && publicRoute.operation === 'list' ? handlers.publicRepair.roster
+          : publicRoute?.module === 'file' || fileResult ? handlers.publicRepair.file
           : publicRoute && ordersRoute(publicRoute.module, input) ? handlers.publicRepair.orders
           : publicRoute?.operation === 'get' ? handlers.publicRepair.tradeDetail
           : publicRoute?.operation === 'getContact' ? handlers.publicRepair.contact
           : publicRoute && lifecycleRoute(publicRoute.module, input) ? handlers.publicRepair.lifecycle
           : !publicRoute && lifecycleQuery(input) ? handlers.publicRepair.lifecycleQuery
           : publicRoute ? handlers.publicRepair.submit : handlers.publicRepair.query;
+        if (!handler) return transport(403, 'ACCESS_DENIED');
         const result = await handler(input, context);
         if (result === undefined) return undefined;
         const response = result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
@@ -151,6 +158,10 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
           return await handlers.publicRepair.file(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         }
         if (module === 'job' && record(request) && internalRepairJob(own(request, 'operation'))) return { transportError: 'ACCESS_DENIED' };
+        if (module === 'application' && record(request) && own(request, 'operation') === 'list' && handlers.publicRepair?.roster) {
+          const result = await handlers.publicRepair.roster(request, context);
+          return result ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
+        }
         const feeHandler = objectionRoute(module, request) ? handlers.publicRepair?.objection
           : module === 'operation' && objectionQuery(request) ? handlers.publicRepair?.objectionQuery
           : feeRoute(module, request) ? handlers.publicRepair?.fee
@@ -202,7 +213,7 @@ function publicCloud(module: unknown, request: unknown) {
   if (!record(request)) return false;
   const operation = own(request, 'operation');
   return (module === 'demand' && operation === 'publish')
-    || (module === 'application' && (operation === 'submit' || operation === 'update' || operation === 'ackPolicy'))
+    || (module === 'application' && (operation === 'submit' || operation === 'update' || operation === 'ackPolicy' || operation === 'list'))
     || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact' || operation === 'get'));
 }
 function lifecycleRoute(module: unknown, request: unknown) {

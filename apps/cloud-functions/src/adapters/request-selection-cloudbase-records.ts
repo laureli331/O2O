@@ -149,6 +149,13 @@ export function createLocalCloudBaseSelectionRecords(
         const revision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, String(current.activeRevisionId));
         if (!matchesRepairApplicationRevision(current, revision, sha256Utf8Hex) || revision.action === 'withdraw'
           || revision.priceVersion !== demand.version) return 0;
+        const round = await readCloudBaseTransactionDocument(transaction, repairCollections.rounds, String(current.roundId));
+        if (round) {
+          if (round._id !== current.roundId || round.demandId !== demand.objectId || round.roundNo !== demand.round
+            || round.state !== 'open' || !positiveInteger(round.version)) return 0;
+          if (updatedRows(await transaction.collection(repairCollections.rounds).doc(String(current.roundId))
+            .update({ state: 'selected', selectedApplicationId: facts.applicationId, version: round.version + 1 })) !== 1) return 0;
+        }
       }
       if (facts.demandKind === 'repair') {
         if (!repairCollections?.applicationRevisions || !positiveInteger(current.version)

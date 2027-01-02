@@ -185,7 +185,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
     control: accounts.writeControl, readVerifiedInvocation,
     findBindingsForRead: query.findBindingsForRead }), fallback, repair);
   const wechat = publicRepair && config.getWXContext && createWechatRepairEntrypoint({
-    cloud: gateway.cloud, readWechatSession: publicRepair.readWechatSession, readWechatDetail: publicRepair.readWechatDetail,
+    cloud: gateway.cloud, readWechatSession: publicRepair.readWechatSession, readWechatDetail: publicRepair.readWechatDetail, roster: publicRepair.roster,
   }, { expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation: config.readVerifiedInvocation,
     getWXContext: config.getWXContext, bindContext: context => verifiedContexts.add(context) });
   return { ...gateway, wechat, readLocalDetail: publicRepair?.readLocalDetail,

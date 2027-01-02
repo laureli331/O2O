@@ -31,6 +31,8 @@ import { parseRepairOrdersQuery, parseRepairTradeQuery } from '../../../../packa
 import { readRepairTradeDetail } from '../../../../packages/shared/src/application/repair-trade-detail';
 import { readRepairOrders } from '../../../../packages/shared/src/application/repair-orders';
 import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
+import { readErrandRoster } from '../../../../packages/shared/src/application/errand-roster';
+import { createErrandRosterCommands } from '../../../../packages/shared/src/application/errand-roster-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
@@ -360,8 +362,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     const account = accountResolver(context);
     if (!account) return rejectRepairPublic(requestId, 'unauthenticated', 'ACCESS_DENIED');
     const { resolveAccount, identityPorts } = account;
-    const gateway = createRepairPublicGateway<SelectionTransaction>({
-      ...common, resolveAccount,
+    const selectionAndTerms: Pick<RepairPublicGatewayPorts<SelectionTransaction>, 'select' | 'createTerms'> = {
       async createTerms(tx, input, confirmedAt) {
         const terms = await trusted.createTerms(tx, input, confirmedAt);
         if (typeof terms !== 'object' || terms === null || !('_id' in terms) || typeof terms._id !== 'string' || !terms._id.trim()) {
@@ -371,22 +372,6 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           state: 'active', confirmedAt, dueAt: input.dueAt, contactAccessVersion: 1,
           policyAcknowledgedBy: input.policyAcknowledgedBy, policyAcknowledgedAt: input.policyAcknowledgedAt });
         return terms;
-      },
-      async write(tx, account, command, evidence) {
-        if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
-        const applicationPorts = storage.repairApplications;
-        const result = await runNewQualifiedRequestCommand(command, { ...identityPorts, ...accounts.writeControl,
-          runAtomic: sameTransaction(tx), findWechatAccountBindingsForWrite: binding,
-          readAccountQualificationForWrite: (view, id) => accounts.readQualification(view, id, true) },
-        (view, actor, parsed) => {
-          if (actor !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
-          const serviceAddress = evidence && 'serviceAddress' in evidence ? evidence.serviceAddress : undefined;
-          const applicationEvidence = evidence && 'profileId' in evidence ? evidence : undefined;
-          return persistNewRequestCommand(view, actor, parsed, { ...storage, repairApplications: { ...applicationPorts,
-            createRevision: (t, id, row) => applicationPorts.createRevision(t, id, { ...row, ...applicationEvidence }) } }, serviceAddress);
-        });
-        if (result.kind !== 'handled') throw new Error('REPAIR_QUALIFICATION_DENIED');
-        return result.result;
       },
       async select(tx, account, command, authorization) {
         const confirmedAt = config.time.nowMilliseconds();
@@ -404,8 +389,44 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         if (!demand || demand.ownerAccountId !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
         return { ...result, confirmedAt };
       },
+    };
+    const errand = !trial && storage.repairApplications && trusted.readApplicantContext ? createErrandRosterCommands({
+      ...common, ...selectionAndTerms, ...accounts.writeControl, resolveAccount,
+      applications: storage.repairApplications,
+      readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+      createPrivate: storage.createApplicationPrivate,
+      readQualification: (tx, id) => accounts.readQualification(tx, id, true),
+      applicantContext: trusted.readApplicantContext,
+    }) : null;
+    const gateway = createRepairPublicGateway<SelectionTransaction>({
+      ...common, resolveAccount,
+      ...selectionAndTerms,
+      async write(tx, account, command, evidence) {
+        if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
+        const applicationPorts = storage.repairApplications;
+        const result = await runNewQualifiedRequestCommand(command, { ...identityPorts, ...accounts.writeControl,
+          runAtomic: sameTransaction(tx), findWechatAccountBindingsForWrite: binding,
+          readAccountQualificationForWrite: (view, id) => accounts.readQualification(view, id, true) },
+        (view, actor, parsed) => {
+          if (actor !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
+          const serviceAddress = evidence && 'serviceAddress' in evidence ? evidence.serviceAddress : undefined;
+          const applicationEvidence = evidence && 'profileId' in evidence ? evidence : undefined;
+          return persistNewRequestCommand(view, actor, parsed, { ...storage, repairApplications: { ...applicationPorts,
+            createRevision: (t, id, row) => applicationPorts.createRevision(t, id, { ...row, ...applicationEvidence }) } }, serviceAddress);
+        });
+        if (result.kind !== 'handled') throw new Error('REPAIR_QUALIFICATION_DENIED');
+        return result.result;
+      },
     });
     try {
+      if (mode === 'submit' && errand) {
+        const result = await errand.submit(input);
+        if (result !== undefined) return result;
+      }
+      if (mode === 'query' && errand) {
+        const result = await errand.query(input);
+        if (result !== undefined) return result;
+      }
       if (mode === 'file') {
         const operation = data(input, 'operation');
         if (operation !== 'getAccess') {
@@ -498,7 +519,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           const demand = await storage.readDemand(tx, round.demandId);
           return typeof demand === 'object' && demand !== null && 'kind' in demand ? demand.kind : null;
         });
-        if (kind === 'errand') return undefined;
+        if (kind === 'errand') return { status: 'unknown', requestId } as const;
         if (kind !== 'repair') return { status: 'unknown', requestId } as const;
       }
       if (mode === 'submit' && !parseRepairPublicCommand(input)) return rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
@@ -514,6 +535,44 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     }
   }
   const cursorCodec = createAccountCursor(config.orders.cursorKey);
+  async function legacySelectionAllowed(input: unknown, context: unknown) {
+    const objectId = data(input, 'objectId');
+    const actor = accountResolver(context);
+    if (!actor || trial || typeof objectId !== 'string') return false;
+    try {
+      return await runAtomic(async tx => {
+        const account = await actor.resolveAccount(tx);
+        const demand = await common.readDemand(tx, objectId);
+        return !!account && data(demand, 'kind') === 'repair';
+      });
+    } catch { return false; }
+  }
+  async function roster(input: unknown, context: unknown) {
+    const requestId = data(input, 'requestId'), roundId = data(input, 'objectId'), payload = data(input, 'payload');
+    if (typeof requestId !== 'string' || !requestId || typeof roundId !== 'string' || !roundId || !payload
+      || typeof payload !== 'object' || Array.isArray(payload) || data(input, 'protocolVersion') !== 1
+      || data(input, 'operation') !== 'list' || Object.keys(input as object).some(k => !['protocolVersion', 'requestId', 'objectId', 'operation', 'payload'].includes(k))
+      || Object.keys(payload).some(k => k !== 'cursor')) return null;
+    const cursor = data(payload, 'cursor');
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 1024)) return rejectRepairPublic(requestId, 'invalid-input', 'CURSOR_INVALID');
+    const actor = accountResolver(context);
+    const applicantContext = trusted.readApplicantContext;
+    if (!actor || trial || !applicantContext) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+    try {
+      return await runAtomic(async tx => {
+        const round = await common.readRound(tx, roundId);
+        const demandId = data(round, 'demandId');
+        const demand = typeof demandId === 'string' ? await common.readDemand(tx, demandId) : null;
+        if (data(demand, 'kind') !== 'errand') return undefined;
+        const result = await readErrandRoster(tx, { ...common, resolveAccount: actor.resolveAccount,
+          cursor: cursorCodec, pageSize: config.orders.pageSize, readPrivate: (view, id) => read(view, c.applicationPrivate, id),
+          readRevision: common.readApplicationRevision, applicantContext,
+        }, roundId, cursor);
+        return result.kind === 'ok' ? { status: 'succeeded', requestId, value: result.value } as const
+          : rejectRepairPublic(requestId, 'forbidden', result.kind === 'cursor-invalid' ? 'CURSOR_INVALID' : 'ROUND_ACCESS_DENIED');
+      });
+    } catch { return { status: 'unknown', requestId } as const; }
+  }
   async function orders(input: unknown, context: unknown) {
     const query = parseRepairOrdersQuery(input);
     if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
@@ -590,7 +649,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }, demandId, action, profileId, policyId));
     } catch { return null; }
   }
-  return { readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, submit: (input: unknown, context: unknown) => handle('submit', input, context),
+  return { readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,
     query: (input: unknown, context: unknown) => handle('query', input, context),
     contact: (input: unknown, context: unknown) => handle('contact', input, context),
