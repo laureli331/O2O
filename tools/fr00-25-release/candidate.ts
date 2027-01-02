@@ -189,7 +189,8 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   }, { expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation: config.readVerifiedInvocation,
     getWXContext: config.getWXContext, bindContext: context => verifiedContexts.add(context) });
   return { ...gateway, wechat, readLocalDetail: publicRepair?.readLocalDetail,
-    expireTrade: publicRepair?.expireTrade, scanRepairSupplement: publicRepair?.scanRepairSupplement, scanDue: publicRepair?.scanDue, readRepairProof: publicRepair?.readRepairProof,
+    expireTrade: publicRepair?.expireTrade, formErrandCommission: publicRepair?.formErrandCommission,
+    scanRepairSupplement: publicRepair?.scanRepairSupplement, scanDue: publicRepair?.scanDue, readRepairProof: publicRepair?.readRepairProof,
     uploadRepairProof: publicRepair?.uploadRepairProof, checkRepairProof: publicRepair?.checkRepairProof };
 }
 

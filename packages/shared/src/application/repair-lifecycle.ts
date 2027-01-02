@@ -38,6 +38,7 @@ interface Ports<T> extends ContactReadPorts<T>, AccountWriteControlStore<T>, Rep
     readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
   };
   readonly captureFirstFeeAtEnd?: (tx: T, trade: Row, terminalVersion: number) => Promise<'unknown' | 'pending' | null>;
+  readonly recordErrandReviews?: (tx: T, trade: Row, at: number) => Promise<void>;
   readonly sha256: IdempotencySha256Utf8Hex;
   readonly readReceipt: (tx: T, id: string) => Promise<unknown>;
   readonly createReceipt: (tx: T, id: string, row: object) => Promise<void>;
@@ -175,6 +176,11 @@ export function createRepairLifecycle<T>(p: Ports<T>) {
     if (id(trade.roundId) && current.kind === 'errand') {
       if (!p.recordErrandTerminal) throw Error('ERRAND_TERMINAL_UNAVAILABLE');
       await p.recordErrandTerminal(tx, trade.roundId, tradeId, state);
+      if (!decision && p.recordErrandReviews) {
+        const ended = await p.readTrade(tx, tradeId);
+        if (!row(ended) || ended.state !== 'ended' || ended.endedAt !== now || ended.version !== tradeVersion) throw new Error('ERRAND_END_UNCONFIRMED');
+        await p.recordErrandReviews(tx, ended, now);
+      }
     }
     if (firstFeeAtEnd) {
       const ended = await p.readTrade(tx, tradeId);

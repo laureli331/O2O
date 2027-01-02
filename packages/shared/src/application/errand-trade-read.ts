@@ -12,13 +12,17 @@ type Ports<T> = ContactReadPorts<T> & Pick<RepairPublicGatewayPorts<T>, 'sha256'
   readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
   readonly lifecycle?: Pick<RepairLifecycleFacts<T>, 'readLifecycle' | 'readChange'>;
 };
+type BindingPorts<T> = Pick<RepairPublicGatewayPorts<T>, 'readTrade' | 'readDemand' | 'readRound' | 'readTerms' |
+  'readApplication' | 'readApplicationRevision' | 'sha256' | 'nowMilliseconds'> & {
+  readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
+};
 type Row = Record<string, unknown>;
 function row(v: unknown): v is Row { return typeof v === 'object' && v !== null && !Array.isArray(v); }
 function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.trim() === v; }
 function positive(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 
 /** Versioned local selections only. Legacy rows cannot establish the required bindings. */
-export async function readErrandTradeBinding<T>(p: Ports<T>, tx: T, tradeId: string, viewer: string,
+export async function readErrandTradeBinding<T>(p: BindingPorts<T>, tx: T, tradeId: string, viewer: string,
   lifecycle = false) {
   const trade = await p.readTrade(tx, tradeId);
   if (!row(trade) || trade._id !== tradeId || !id(trade.objectId) || !positive(trade.round)

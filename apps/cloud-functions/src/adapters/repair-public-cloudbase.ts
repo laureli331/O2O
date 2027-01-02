@@ -36,6 +36,8 @@ import { readErrandRoster } from '../../../../packages/shared/src/application/er
 import { createErrandRosterCommands } from '../../../../packages/shared/src/application/errand-roster-command';
 import { createErrandPublicEntry, type ErrandCatalogResolver } from '../../../../packages/shared/src/application/errand-public-entry';
 import { createErrandReopen } from '../../../../packages/shared/src/application/errand-reopen';
+import { createErrandCommissionService, createErrandReviewEligibility, verifiedErrandPerson,
+  type ErrandAccountingPorts } from '../../../../packages/shared/src/application/errand-accounting';
 import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
@@ -46,6 +48,12 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     readonly errandCatalog?: ErrandCatalogResolver<SelectionTransaction>;
     /** Local candidate source with stable, bounded cursor ordering for due errand trade IDs. */
     readonly errandScan?: (tx: SelectionTransaction, input: { cursor: string | null; batchSize: number; at: number }) => Promise<unknown>;
+    /** Local-only mappings. readPerson must verify the current identity check and protected person key. */
+    readonly errandAccounting?: {
+      readonly commissions: string;
+      readonly reviews: string;
+      readonly readPerson: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
+    };
     readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
@@ -81,6 +89,18 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const { collections: c, repair, trusted } = config;
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
+  const errandAccounting = trusted.errandAccounting;
+  if (errandAccounting && (typeof errandAccounting.readPerson !== 'function'
+    || ![errandAccounting.commissions, errandAccounting.reviews].every(supplementId)
+    || errandAccounting.commissions === errandAccounting.reviews
+    || [errandAccounting.commissions, errandAccounting.reviews].some(name =>
+      [...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
+        ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections),
+        ...(trusted.supplement ? [trusted.supplement.admissions, trusted.supplement.commissions,
+          trusted.supplement.objections, trusted.supplement.objectionNotes, trusted.supplement.batch?.checkpoints,
+          trusted.supplement.batch?.parked] : [])].includes(name)))) {
+    throw new Error('ERRAND_ACCOUNTING_INVALID_CONFIGURATION');
+  }
   const trial = trusted.singleTradeTrial && { ...trusted.singleTradeTrial };
   if (trial !== undefined && (!trial || !fee || !trusted.supplement || !lifecycle
     || ![trial.tradeId, trial.feeId, trial.publisherId, trial.applicantId, trial.operationKey, trial.requestId].every(supplementId)
@@ -188,6 +208,15 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       throw new Error('REPAIR_SUPPLEMENT_INSERT_UNCONFIRMED');
     }
   }
+  const errandAccountingPorts: ErrandAccountingPorts<SelectionTransaction> | undefined = errandAccounting && {
+    ...common, ...accounts.writeControl, runAtomic,
+    readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+    readCommission: (tx, id) => read(tx, errandAccounting.commissions, id),
+    insertCommission: (tx, id, value) => insert(tx, errandAccounting.commissions, id, value),
+    readReview: (tx, id) => read(tx, errandAccounting.reviews, id),
+    insertReview: (tx, id, value) => insert(tx, errandAccounting.reviews, id, value),
+  };
+  const errandCommission = errandAccountingPorts && createErrandCommissionService(errandAccountingPorts);
   const supplement: RepairSupplementStore<SelectionTransaction> | undefined = supplementConfig && {
     ordering: batch?.ordering,
     readAdmission: (tx, id) => read(tx, supplementConfig.admissions, id),
@@ -230,6 +259,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       updateTrade: (tx, id, fields) => update(tx, 'sp08_selection_trades', id, fields),
       updateGrant: (tx, id, fields) => update(tx, localTx02EffectsCollections.grants, id, fields),
       notify: insertRepairLifecycleNotice,
+      ...(errandAccountingPorts ? { recordErrandReviews: (tx: SelectionTransaction, trade: Record<string, unknown>, at: number) =>
+        createErrandReviewEligibility(errandAccountingPorts, tx, trade, at) } : {}),
       ...(supplement && fee && proposal && ordinary ? { captureFirstFeeAtEnd: (tx, trade, version) => captureRepairFirstFeeAtEnd({
         ...fee, readFacts: proposal.readFacts, updateScope: ordinary.updateScope, readCommission: supplement.readCommission,
       }, tx, trade, version) } : {}) });
@@ -264,6 +295,16 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         || !supplementId(requestId) || (trial && !['B1', 'B2', 'B3'].includes(requestId))) return { status: 'rejected' };
       return await ordered(tradeId, () => feeService(async () => null).scan(tradeId));
     } catch { return { status: 'unknown' }; }
+  }
+  async function formErrandCommission(tradeId: unknown, context: unknown) {
+    if (trial || !errandCommission || !lifecycle || !supplementId(tradeId)) return { status: 'rejected' } as const;
+    try {
+      const job = lifecycle.readVerifiedInternalInvocation(context);
+      if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.formCommission'
+        || data(job, 'environmentId') !== config.expectedEnvironmentId || data(job, 'tradeId') !== tradeId
+        || !supplementId(data(job, 'requestId'))) return { status: 'rejected' } as const;
+      return await errandCommission.form(tradeId);
+    } catch { return { status: 'unknown' } as const; }
   }
   const scanBatch = batch && supplement && fee ? createRepairSupplementScan<SelectionTransaction>({
     source: batch.source, atomic: runAtomic, now: config.time.nowMilliseconds, token: randomUUID,
@@ -334,7 +375,9 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           });
           if (!belongs) { deferred++; continue; }
           const result = await lifecycleService(async () => null).expire(id, requestId);
-          if (result.blocked) deferred++; else processed++;
+          if (result.blocked) deferred++;
+          else if (errandCommission && (await errandCommission.form(id)).status !== 'succeeded') deferred++;
+          else processed++;
         }
         return { processed, deferred, ...(typeof cursor === 'string' ? { nextCursor: cursor } : {}) };
       } catch { return { processed: 0, deferred: 0, error: 'SCAN_INCOMPLETE' } as const; }
@@ -425,6 +468,24 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         // Selection independently resolves the same verified invocation in the same transaction.
         const demand = await read(tx, c.demands, (command as { objectId: string }).objectId);
         if (!demand || demand.ownerAccountId !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
+        if (errandAccounting && data(result, 'kind') === 'selected' && data(result, 'transactionId')
+          && data(await storage.readDemand(tx, (command as { objectId: string }).objectId), 'kind') === 'errand') {
+          const tradeId = data(result, 'transactionId');
+          if (typeof tradeId !== 'string') throw new Error('ERRAND_SELECTION_UNCONFIRMED');
+          const trade = await common.readTrade(tx, tradeId);
+          const applicant = data(trade, 'applicantAccountId');
+          if (typeof applicant !== 'string') throw new Error('ERRAND_SELECTION_UNCONFIRMED');
+          const publisherPerson = verifiedErrandPerson(await errandAccounting.readPerson(tx, account), account);
+          const applicantPerson = verifiedErrandPerson(await errandAccounting.readPerson(tx, applicant), applicant);
+          if (publisherPerson && applicantPerson && publisherPerson.personId !== applicantPerson.personId) {
+            const snapshot = { publisherPersonId: publisherPerson.personId,
+              publisherIdentityCheckId: publisherPerson.identityCheckId, applicantPersonId: applicantPerson.personId,
+              applicantIdentityCheckId: applicantPerson.identityCheckId };
+            await update(tx, 'sp08_selection_trades', tradeId, snapshot);
+            const stored = await common.readTrade(tx, tradeId);
+            if (!supplementSnapshot(snapshot, stored)) throw new Error('ERRAND_PERSON_SNAPSHOT_UNCONFIRMED');
+          }
+        }
         return { ...result, confirmedAt };
       },
     };
@@ -762,7 +823,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     feeQuery: fee ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
     objection: supplement ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
     objectionQuery: supplement ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
-    expireTrade, scanRepairSupplement, scanDue };
+    expireTrade, scanRepairSupplement, scanDue, formErrandCommission };
 }
 function data(input: unknown, key: string): unknown {
   try {

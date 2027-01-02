@@ -24,6 +24,7 @@ const { outputFiles: [bundle] } = buildSync({
     export { standaloneProofs, proofGrants, matchesUploadedProofs } from './packages/shared/src/application/repair-linked-proposal.ts';
     export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
     export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
+    export { canSubmitErrandReview, createErrandReviewEligibility } from './packages/shared/src/application/errand-accounting.ts';
     export { createCloudBaseRepairPublicGateway } from './apps/cloud-functions/src/adapters/repair-public-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
@@ -7013,7 +7014,7 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
 });
 
-test('FR00-140/141/142 connects public errand selection, lifecycle and reopened rounds', async t => {
+for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connects public errand selection, lifecycle and ${accountingPath} accounting`, async t => {
   const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog, output } = publicRepairFixture(t, { noInitialApplication: true });
   const provider = { ...invocation, openId: 'provider' };
   f.qualify('applicant');
@@ -7048,7 +7049,19 @@ test('FR00-140/141/142 connects public errand selection, lifecycle and reopened 
     },
     readAccountScope: async () => null, verifyPhone: async () => null, updatePhone: async () => 0,
   };
+  const commissions = 'synthetic_errand_commissions', reviews = 'synthetic_errand_reviews';
+  const identityChecks = 'synthetic_errand_identity_checks', personKeys = 'synthetic_errand_person_keys';
+  for (const [accountId, personId] of [[owner, 'person-publisher'], ['applicant', 'person-applicant']]) {
+    f.seed(identityChecks, accountId, { _id: accountId, accountId, personId, state: 'verified' });
+    f.seed(personKeys, personId, { _id: personId, state: 'active' });
+  }
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
+    errandAccounting: { commissions, reviews, async readPerson(tx, accountId) {
+      const check = await readCloudBaseTransactionDocument(tx, identityChecks, accountId);
+      const person = check?.personId && await readCloudBaseTransactionDocument(tx, personKeys, check.personId);
+      return check && person && { accountId: check.accountId, identityCheckId: check._id, personId: person._id,
+        identityState: check.state, personState: person.state };
+    } },
     readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: accountId === 'other' ? 'errand-other-profile' : 'errand-profile' }),
     async errandCatalog(tx, account, publication) {
       const community = await readCloudBaseTransactionDocument(tx, catalog, publication.communityId);
@@ -7497,6 +7510,14 @@ test('FR00-140/141/142 connects public errand selection, lifecycle and reopened 
   const selectedNew = await post('trade/selectApplicant', newSelect);
   assert.equal(selectedNew.status, 'succeeded', JSON.stringify(selectedNew));
   assert.notEqual(selectedNew.value.tradeId, tradeId);
+  assert.equal(f.read('sp08_selection_trades', tradeId).state, 'cancelled');
+  assert.equal(f.all(commissions).length, 0);
+  assert.equal(f.all(reviews).length, 0);
+  const form = id => gateway.formErrandCommission(id, { source: 'internal-job', scope: 'job.formCommission',
+    environmentId, tradeId: id, requestId: '143-form' });
+  assert.equal((await form(tradeId)).status, 'deferred');
+  assert.equal((await gateway.formErrandCommission(selectedNew.value.tradeId, { source: 'public', scope: 'job.formCommission',
+    environmentId, tradeId: selectedNew.value.tradeId, requestId: '143-denied' })).status, 'rejected');
   assert.equal((await read('getContact', selectedNew.value.tradeId, { scope: '履约地址' }, provider)).value.destination.detailAddress, '新私密地址');
   const selectedDemand = f.read(demands, demandId);
   for (const privateRevisionId of [undefined, demandId, roundId]) {
@@ -7513,6 +7534,8 @@ test('FR00-140/141/142 connects public errand selection, lifecycle and reopened 
   }
   assert.ok(f.all(grants).filter(g => g.tradeId === tradeId).every(g => g.state === 'revoked'));
   const newTrade = f.read('sp08_selection_trades', selectedNew.value.tradeId);
+  assert.equal(newTrade.publisherPersonId, 'person-publisher');
+  assert.equal(newTrade.applicantPersonId, 'person-applicant');
   const expiry = () => gateway.expireTrade(newTrade._id, { source: 'internal-job', scope: 'job.expireTrade',
     environmentId, tradeId: newTrade._id, requestId: '142-expire' });
   clock = newTrade.dueAt;
@@ -7534,7 +7557,77 @@ test('FR00-140/141/142 connects public errand selection, lifecycle and reopened 
   assert.deepEqual(await scan(), { processed: 0, deferred: 0, error: 'SCAN_INCOMPLETE' });
   failSecondGrant = false;
   assert.deepEqual(f.businessState(), beforeExpiry);
+  f.failInsert(reviews);
+  assert.equal((await expiry()).status, 'unknown');
+  f.failInsert(undefined);
+  assert.deepEqual(f.businessState(), beforeExpiry);
+  // A fee objection does not block normal end or the two review directions.
+  f.seed('sp08_selection_trades', newTrade._id, { ...newTrade, feeObjectionId: 'fee-objection' });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await expiry()).status, 'unknown');
+  const ended = f.read('sp08_selection_trades', newTrade._id);
+  const { createErrandReviewEligibility } = loaded.exports;
+  for (const invalid of [{ ...ended, publisherPersonId: null }, { ...ended, publisherPersonId: ended.applicantPersonId }]) {
+    await createErrandReviewEligibility({ insertReview: async () => assert.fail('invalid person must not create a review') }, {}, invalid, clock);
+  }
+  const eligibility = f.all(reviews);
+  assert.equal(eligibility.length, 2);
+  assert.deepEqual(eligibility.map(r => r.authorPersonId).sort(), ['person-applicant', 'person-publisher']);
+  assert.deepEqual(eligibility.map(r => [r.direction, r.subjectRole]).sort(),
+    [['发布方评对方', '服务方'], ['对方评发布方', '客户']].sort());
+  assert.equal(new Set(eligibility.map(r => r._id)).size, 2);
+  assert.ok(eligibility.every(r => r.source.id === newTrade._id && r.firstEligibleAt === clock && r.expiresAt === clock + 604800000));
+  assert.equal(f.all(commissions).length, 0);
+  const { canSubmitErrandReview } = loaded.exports;
+  for (const r of eligibility) {
+    const evidence = { accountId: r.authorId, identityCheckId: 'verified-check', personId: r.authorPersonId,
+      identityState: 'verified', personState: 'active' };
+    assert.equal(canSubmitErrandReview(r, r.authorId, evidence, clock), true);
+    assert.equal(canSubmitErrandReview(r, r.authorId, evidence, r.expiresAt - 1), true);
+    assert.equal(canSubmitErrandReview(r, r.authorId, evidence, r.expiresAt), false);
+    assert.equal(canSubmitErrandReview(r, 'visitor', evidence, clock), false);
+    assert.equal(canSubmitErrandReview(r, r.authorId, { ...evidence, personId: 'another-person' }, clock), false);
+  }
+  assert.equal((await form(newTrade._id)).status, 'deferred');
+  assert.equal(f.all(reviews).length, 2);
+  // A historical locked rate remains authoritative after the current policy changes.
+  if (accountingPath === 'form') {
+    const endedTerms = f.read(termsCollection, ended.termsId);
+    f.seed(termsCollection, ended.termsId, { ...endedTerms, rateBps: 250 });
+    f.seed('sp08_selection_trades', newTrade._id, { ...ended, feeObjectionId: null,
+      commissionTerms: { rateBasisPoints: 250, capFen: null } });
+  } else f.seed('sp08_selection_trades', newTrade._id, { ...ended, feeObjectionId: null });
+  f.failInsert(commissions);
+  assert.equal((await form(newTrade._id)).status, 'unknown');
+  f.failInsert(undefined);
+  assert.equal(f.all(commissions).length, 0);
+  const secondGateway = bundle.bindLocalRuntime(f.database, notifications, { ...config, time: { ...config.time, nowMilliseconds: () => clock },
+    publicRepair: trusted, getWXContext: () => wx });
+  f.onCommit(({ writes }) => {
+    if (![...writes.keys()].some(key => key.startsWith(commissions + '/'))) return false;
+    f.onCommit(undefined);
+    return true;
+  });
+  if (accountingPath === 'form') {
+    const competing = await Promise.all([form(newTrade._id), secondGateway.formErrandCommission(newTrade._id, {
+      source: 'internal-job', scope: 'job.formCommission', environmentId, tradeId: newTrade._id, requestId: '143-other-form' })]);
+    assert.ok(competing.every(r => r.status === 'unknown'), JSON.stringify(competing));
+  } else {
+    // The scanner must form the first commission without a preceding form job.
+    assert.equal((await scan()).error, 'SCAN_INCOMPLETE');
+    assert.equal(f.all(commissions).length, 1);
+    assert.equal(f.all(commissions)[0].commissionFen, 45);
+  }
+  const formed = await form(newTrade._id);
+  assert.equal(formed.status, 'succeeded');
+  assert.equal(formed.value.basisFen, 1500);
+  assert.equal(formed.value.commissionFen, accountingPath === 'form' ? 38 : 45);
+  assert.equal(formed.value.rateBps, accountingPath === 'form' ? 250 : 300);
+  assert.equal(f.all(commissions).length, 1);
   assert.deepEqual(await scan(), { processed: 1, deferred: 0 });
+  const beforeReplay = f.businessState();
+  assert.deepEqual(await form(newTrade._id), formed);
+  assert.deepEqual(f.businessState(), beforeReplay);
   assert.equal((await expiry()).state, 'ended');
   assert.equal((await read('get', newTrade._id, {}, provider)).value.trade.state, 'ended');
   const endedGrants = f.all(grants).filter(g => g.tradeId === newTrade._id);
@@ -7547,4 +7640,13 @@ test('FR00-140/141/142 connects public errand selection, lifecycle and reopened 
   }
   assert.equal((await post('demand/reopen', { ...reopen, operationKey: '142-ended', expectedVersion: f.read(demands, demandId).version,
     payload: { ...reopen.payload, previousRoundId: newRound } })).status, 'rejected');
+  const buyTradeRow = f.read('sp08_selection_trades', buyTrade);
+  clock = Math.max(clock, buyTradeRow.dueAt + 1);
+  assert.equal((await gateway.expireTrade(buyTrade, { source: 'internal-job', scope: 'job.expireTrade',
+    environmentId, tradeId: buyTrade, requestId: '143-buy-expire' })).state, 'ended');
+  const buyFormed = await form(buyTrade);
+  assert.equal(buyFormed.status, 'succeeded');
+  assert.deepEqual([buyFormed.value.basisFen, buyFormed.value.commissionFen], [1230, 37]);
+  assert.equal(f.read(config.collections.demandPrivate, buy.value.revisionId).goodsEstimateFen, 5000);
+  assert.equal((await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey, provider)).status, 'unknown');
 });
