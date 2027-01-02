@@ -125,6 +125,9 @@ async function verifyLinkedWithdrawal(ctx) {
       [changes, change._id, { imageIds: ['other'] }], [changes, change._id, { expiresAt: now() }],
       [fees, fee._id, { round: bound.round + 1 }], [fees, fee._id, { serviceFen: 1 }],
       [fees, fee._id, { items: [{ ...fee.items[0], amountFen: 0 }] }],
+      [fees, fee._id, { name: '修'.repeat(31) }],
+      [fees, fee._id, { items: [{ ...fee.items[0], name: '修'.repeat(31) }] }],
+      [fees, fee._id, { items: [{ ...fee.items[0], note: '修'.repeat(301) }] }],
       [stages, fee.stageId, { tradeId: 'other' }], [stages, fee.stageId, { activeVersionId: null }],
       [settlements, bound._id, { termsId: 'other' }], [trades, bound._id, { openObjectionId: 'other' }],
       [trades, bound._id, { state: 'ended' }], [trades, bound._id, { pendingExtensionId: 'other' }],
@@ -142,7 +145,9 @@ async function verifyLinkedWithdrawal(ctx) {
         .map(key => [grants, scope.grantIds[0], { [key]: 'other' }]),
     ]) {
       f.setReadOverride((n, key, row) => n === name && key === id ? patch ? { ...row, ...patch } : false : row);
+      const offset = f.calls.length;
       assert.equal((await withdraw()).status, 'rejected', name + JSON.stringify(patch));
+      assert.equal(f.calls.slice(offset).some(call => /insertDocument|modifyDocument/.test(call.action)), false);
       f.setReadOverride(undefined);
     }
     assert.deepEqual(snapshot(), before);

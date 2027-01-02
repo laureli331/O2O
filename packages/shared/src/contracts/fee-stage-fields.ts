@@ -1,45 +1,26 @@
 import { parseCnyFen, type ParseCnyFenResult } from './money';
 import { validateIntegerCountInRange, type ValidateIntegerCountInRangeResult } from './integer-count-range';
+import { validateTrimmedTextRange, type ValidateTrimmedTextRangeResult } from './trimmed-text-range';
 
-export type ValidateFeeTextResult =
-  | { readonly ok: true; readonly value: string; readonly characterCount: number }
-  | { readonly ok: false; readonly reason: 'not-string' | 'empty' | 'too-long' };
+export type ValidateFeeTextResult = ValidateTrimmedTextRangeResult;
 
 export type ParseFeeItemAmountResult = ParseCnyFenResult | { readonly ok: false; readonly reason: 'required' };
 
 const MAX_FEE_TEXT_CODE_POINTS = 300 as const;
 
-function validateRequiredFeeText(input: unknown, maximumCodePoints: number): ValidateFeeTextResult {
-  if (typeof input !== 'string') return { ok: false, reason: 'not-string' };
-
-  const value = input.trim();
-  const characterCount = Array.from(value).length;
-  if (characterCount === 0) return { ok: false, reason: 'empty' };
-  if (characterCount > maximumCodePoints) return { ok: false, reason: 'too-long' };
-
-  return { ok: true, value, characterCount };
-}
-
 /** Validates only the PRD F20 stage label; duplicate labels remain allowed. */
 export function validateFeeStageName(input: unknown): ValidateFeeTextResult {
-  return validateRequiredFeeText(input, 30);
+  return validateTrimmedTextRange(input, 1, 30);
 }
 
 /** Validates only the PRD F20 fee-item label. */
 export function validateFeeItemName(input: unknown): ValidateFeeTextResult {
-  return validateRequiredFeeText(input, 30);
+  return validateTrimmedTextRange(input, 1, 30);
 }
 
 /** Validates the optional PRD F20 fee-item note using Unicode code points. */
 export function validateFeeItemNote(input: unknown): ValidateFeeTextResult {
-  if (input === undefined) return { ok: true, value: '', characterCount: 0 };
-  if (typeof input !== 'string') return { ok: false, reason: 'not-string' };
-
-  const value = input.trim();
-  const characterCount = Array.from(value).length;
-  if (characterCount > MAX_FEE_TEXT_CODE_POINTS) return { ok: false, reason: 'too-long' };
-
-  return { ok: true, value, characterCount };
+  return validateTrimmedTextRange(input === undefined ? '' : input, 0, MAX_FEE_TEXT_CODE_POINTS);
 }
 
 /** Validates the item count in one PRD F20 fee proposal. */

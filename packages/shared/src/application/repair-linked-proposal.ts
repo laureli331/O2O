@@ -5,6 +5,7 @@ import { isCnyFen } from '../contracts/money';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { contactVersion, hasVerifiedRepairTermsRevision, type ContactReadPorts } from './repair-trade-contact';
 import type { RepairFeePorts } from './repair-fee';
+import { hasValidStoredFeeDetail, hasValidStoredFeeItems, hasValidStoredFeeName, hasValidStoredFeeProofs } from './repair-fee-detail';
 import type { createRepairProofUpload } from './repair-proof-upload';
 import { hasRepairSupplementAdmission, repairRevisionWindow, supplementEligibility, type RepairSupplementStore } from './repair-supplement';
 
@@ -317,7 +318,7 @@ async function withdrawalScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row,
       || proposal.receivedAt !== source.proposedAt || proposal.objectionId != null || proposal.imageIds != null) return null;
     return { facts, terms, source };
   }
-  if (!Array.isArray(proposal.items) || proposal.items.some(item => !row(item))) return null;
+  if (!hasValidStoredFeeDetail(proposal)) return null;
   if (withProofs ? !await p.bindProof?.(tx, trade, actor, reviewer, proposalId, proposal.items, false)
     : source.proofDigest !== undefined) return null;
   const agreement = await feeAgreement(p, tx, trade, proposal, facts.otherStagesFen);
@@ -444,16 +445,12 @@ async function linkedScope<T>(p: Ports<T>, tx: T, trade: Row, proposal: Row, act
   if (!terms || !agreement || (!p.proposal.ordinary && (!id(agreement.stage.activeVersionId) || !row(agreement.active)))
     || !row(agreement.settlement)
     || !id(fee.stageId) || (!p.proposal.ordinary && fee.stageId === proposalSourceId(feeId, false) + '_stage')
-    || !Array.isArray(fee.items) || !fee.items.length || fee.items.length > 20 || !id(fee.name) || typeof fee.willingToAdvance !== 'boolean'
+    || !hasValidStoredFeeDetail(fee) || typeof fee.willingToAdvance !== 'boolean'
     || (fee.willingToAdvance ? !isCnyFen(fee.advanceLimitFen) : fee.advanceLimitFen !== undefined)) return null;
   let serviceFen = 0, expenseFen = 0;
-  for (const [index, item] of fee.items.entries()) {
-    if (!row(item) || item.lineNo !== index + 1 || !id(item.name) || !isCnyFen(item.amountFen)) return null;
-    if (item.proofIds !== undefined && (item.kind !== '实际支出' || !Array.isArray(item.proofIds)
-      || item.proofIds.length > 3 || !item.proofIds.every(id))) return null;
+  for (const item of fee.items) {
     if (item.kind === '服务费') serviceFen += item.amountFen;
-    else if (item.kind === '实际支出') expenseFen += item.amountFen;
-    else return null;
+    else expenseFen += item.amountFen;
   }
   if (fee.serviceFen !== serviceFen || fee.expenseFen !== expenseFen) return null;
   const contentSource = await proposalSource(p, tx, changeId, true, trade, actor, now);
@@ -507,7 +504,7 @@ async function stageOrder<T>(p: OrdinaryReads<T>, tx: T, trade: Row, facts: Row,
   for (const [index, stageId] of ids.entries()) {
     const stage = await p.readStage(tx, stageId);
     if (!row(stage) || stage._id !== stageId || stage.tradeId !== trade._id || stage.stageNo !== index + 1
-      || !id(stage.name) || Array.from(stage.name).length > 30 || !positive(stage.version)
+      || !hasValidStoredFeeName(stage.name) || !positive(stage.version)
       || !Array.isArray(stage.historyIds) || !stage.historyIds.length || !stage.historyIds.every(id)
       || new Set(stage.historyIds).size !== stage.historyIds.length) return null;
     if (stageId === currentId && pendingId && stage.historyIds[0] !== pendingId) return null;
@@ -555,7 +552,7 @@ async function prepareStage<T>(p: Ports<T>, tx: T, trade: Row, facts: Row & { ot
     || (stage.activeVersionId ?? null) !== (proposal.baseFeeVersionId ?? null)) return null;
   if (!storage) return { stage };
   const basis = await ordinaryBasis(p, tx, trade, proposal, facts);
-  if (!basis || (basis.active && !await ordinaryProofs(p, tx, trade, basis.active, now))) return null;
+  if (!basis || (basis.active && !await ordinaryProofs(p, tx, trade, basis.active, now, basis.stage.stageNo === undefined))) return null;
   return { stage, basis, revision: stage.stageNo !== undefined && Array.isArray(stage.historyIds) ? stage.historyIds.length + 1 : undefined };
 }
 
@@ -621,22 +618,21 @@ async function ordinaryBasis<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row
   return { active, settlement, stage, baseFeeVersionId, baseVersion, orderDigest: order?.digest, otherStagesFen };
 }
 
-async function ordinaryProofs<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row, now: number) {
+async function ordinaryProofs<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Row, now: number, legacyActive = false) {
   const ports = p.proposal.linkedWithdrawal;
-  if (!ports || !id(fee._id) || !Array.isArray(fee.items) || !fee.items.length || !id(fee.authorId) || !id(fee.approverId)
+  // The old unnumbered stage layout could reference an effective fee without a repeated stage name.
+  const nameValid = hasValidStoredFeeName(fee.name) || (legacyActive && fee.state === 'effective' && fee.name === undefined);
+  if (!ports || !id(fee._id) || !nameValid || !hasValidStoredFeeItems(fee.items) || !hasValidStoredFeeProofs(fee.items)
+    || !id(fee.authorId) || !id(fee.approverId)
     || !((fee.authorId === trade.publisherAccountId && fee.approverId === trade.applicantAccountId)
       || (fee.authorId === trade.applicantAccountId && fee.approverId === trade.publisherAccountId))) return null;
   const feeId = fee._id;
   let serviceFen = 0, expenseFen = 0;
-  for (const [index, item] of fee.items.entries()) {
-    if (!row(item) || item.lineNo !== index + 1 || !id(item.name) || !isCnyFen(item.amountFen)
-      || (item.proofIds !== undefined && (item.kind !== '实际支出' || !Array.isArray(item.proofIds)
-        || item.proofIds.length > 3 || !item.proofIds.every(id)))) return null;
+  for (const item of fee.items) {
     if (item.kind === '服务费') serviceFen += item.amountFen;
-    else if (item.kind === '实际支出') expenseFen += item.amountFen;
-    else return null;
+    else expenseFen += item.amountFen;
   }
-  if (fee.items.length > 20 || serviceFen !== fee.serviceFen || expenseFen !== fee.expenseFen) return null;
+  if (serviceFen !== fee.serviceFen || expenseFen !== fee.expenseFen) return null;
   if (!hasProofs(fee.items)) return await ports.readProofScope(tx, feeId) === null ? { feeId, grants: [] } : null;
   const evidence = await proofGrants(ports, tx, trade, feeId, fee.authorId, fee.approverId);
   if (!evidence || !matchesUploadedProofs(fee, evidence) || !p.readFile || !positive(trade.confirmedAt)) return null;
@@ -646,8 +642,7 @@ async function ordinaryProofs<T>(p: OrdinaryReads<T>, tx: T, trade: Row, fee: Ro
       || contactVersion(await p.readContactVersion(tx, grant.subjectId), grant.subjectId) !== grant.contactVersion) return null;
   }
   const files = [];
-  for (const fileId of fee.items.flatMap(item => row(item) && Array.isArray(item.proofIds) ? item.proofIds : [])) {
-    if (!id(fileId)) return null;
+  for (const fileId of fee.items.flatMap(item => item.proofIds ?? [])) {
     const file = await p.readFile(tx, fileId);
     if (!row(file) || file._id !== fileId || file.tradeId !== trade._id || file.round !== trade.round
       || file.feeVersionId !== feeId || file.ownerId !== fee.authorId || file.state !== '可用' || file.safetyState !== '通过'
@@ -723,7 +718,7 @@ export async function ordinaryScope<T>(p: OrdinaryReads<T>, tx: T, trade: Row, f
       || second.serviceFen !== fee.serviceFen || second.expenseFen !== fee.expenseFen) return null;
   }
   const next = await ordinaryProofs(p, tx, trade, fee, now);
-  const old = basis.active ? await ordinaryProofs(p, tx, trade, basis.active, now) : null;
+  const old = basis.active ? await ordinaryProofs(p, tx, trade, basis.active, now, basis.stage.stageNo === undefined) : null;
   const unknown = unknownRepairFeeAmounts(basis.settlement);
   const originalService = unknown ? 0 : basis.settlement.serviceFen;
   const originalExpense = unknown ? 0 : basis.settlement.expenseFen;
@@ -1005,7 +1000,7 @@ export function createLinkedRepairProposal<T>(p: Ports<T>) {
       const opposite = isChange ? await p.readFee(tx, feeId) : await p.readChange(tx, changeId);
       if (!pending(opposite, isChange ? feeId : changeId, tradeId, actor, reviewer, now)
         || opposite.version !== facts.counterpartVersion || opposite.linkedChangeId != null || opposite.feeVersionId != null
-        || (isChange && opposite.kind === 'content')
+        || (isChange && (opposite.kind === 'content' || !hasValidStoredFeeDetail(opposite)))
         || (isChange ? proposal.baseTermsId !== trade.termsId || trade.pendingFeeId !== feeId || facts.pendingFeeId !== feeId || facts.pendingChangeId != null
           : opposite.kind !== 'content' || opposite.baseTermsId !== trade.termsId || trade.pendingFeeId != null
             || facts.pendingFeeId != null || facts.pendingChangeId !== changeId)) return reject('PROPOSAL_STALE');

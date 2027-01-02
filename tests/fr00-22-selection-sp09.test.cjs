@@ -5324,7 +5324,9 @@ test('FR00-80, FR00-81, FR00-82 and FR00-83 bundled proposals create, bind and d
     if (independent) f.seed(fees, activeVersionId, { tradeId, stageId, version: 1, state: 'effective', serviceFen: 50, expenseFen: 0 });
     f.seed(settlements, tradeId, { tradeId, termsId, state: '待定', ...(independent ? { serviceFen: 50 } : {}) });
     let proposalCommand, proposalResult, recoverFirst, firstIntent, secondIntent;
-    const initialFee = { tradeId, stageId, state: 'pending', version: 3, authorId: owner, approverId: 'applicant', serviceFen: 100, expenseFen: 0 };
+    const initialFee = { tradeId, stageId, state: 'pending', version: 3, authorId: owner, approverId: 'applicant',
+      name: '工时', willingToAdvance: false, serviceFen: 100, expenseFen: 0,
+      items: [{ lineNo: 1, kind: '服务费', name: '人工', amountFen: 100 }] };
     const snap = () => [f.businessState(), f.all(changes), f.all(fees), f.all(termsCollection), f.all(decisionFacts),
       f.all(settlements), f.all(stages), f.all(proposalFacts), f.all(collections.idempotency), f.all(tables.controls), f.all(outbox), f.all(notices)];
     if (independent) {

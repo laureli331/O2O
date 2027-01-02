@@ -66,6 +66,9 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
     [fees, activeId, { version: 2 }], [fees, feeId, { items: [{ ...pending.items[0], name: '篡改' }] }],
     [receipts, feeId.slice(0, -4), { standalone: false }]];
   if (first === 'decide' && rival === 'link') {
+    missing.push([fees, activeId, { name: '修'.repeat(31) }],
+      [fees, activeId, { items: [{ ...active.items[0], name: '修'.repeat(31) }] }],
+      [fees, activeId, { items: [{ ...active.items[0], note: '修'.repeat(301) }] }]);
     missing.push([decisionFacts, feeId, { baseVersion: 2 }], [decisionFacts, feeId, { stageId: 'other' }],
       [decisionFacts, feeId, { proposalDigest: 'a'.repeat(64) }], [proposalFacts, tradeId, { otherStagesFen: 1 }],
       [settlements, tradeId, { expenseFen: 49 }], [termsCollection, termsId, { content: '错配' }],
@@ -79,7 +82,9 @@ async function runCase(scene, actor, decision, oldProof, withProof, rival, first
   for (const [table, id, patch] of missing) {
     f.setReadOverride((key, target, value) => key === table && target === id ? { ...value, ...patch } : value);
     try {
+      const offset = f.calls.length;
       assert.equal((await unchanged(actions.decide)).status, 'rejected');
+      assert.equal(f.calls.slice(offset).some(call => /insertDocument|modifyDocument/.test(call.action)), false);
       if (first === 'decide' && rival === 'link') {
         await reject(actions.withdraw);
         await reject(actions.link);

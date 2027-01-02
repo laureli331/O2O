@@ -4,6 +4,7 @@ import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../c
 import { isCnyFen } from '../contracts/money';
 import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
+import { hasValidStoredFeeDetail, hasValidStoredFeeItems, hasValidStoredFeeName, hasValidStoredFeeProofIds } from './repair-fee-detail';
 import { hasVerifiedRepairTermsRevision, preservesRepairTermsSource } from './repair-trade-contact';
 import { finishOrdinaryDecision, ordinaryScope, type LinkedProposalPorts } from './repair-linked-proposal';
 import { buildRepairMainCommission, coversRepairSupplement, finishRepairSupplementAdmission, hasRepairSupplementAdmission, readRepairFeeObjections,
@@ -86,7 +87,6 @@ function row(v: unknown): v is Row { return typeof v === 'object' && v !== null 
 function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.trim() === v; }
 function positive(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 function amount(v: unknown) { return v === undefined || isCnyFen(v); }
-function text(v: unknown, limit: number): v is string { return id(v) && Array.from(v).length <= limit; }
 
 export function settlementProjection(value: unknown) {
   if (!row(value) || (value.state !== '待定' && value.state !== '待确认' && value.state !== '补费中'
@@ -181,28 +181,23 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     for (const fee of page.rows) {
       if (!row(fee) || !id(fee._id) || seen.has(fee._id) || fee.stageId !== stageId || fee.tradeId !== current.tradeId || !positive(fee.version)
         || !positive(fee.revision) || fee.revision >= previous || !id(fee.state) || !Object.hasOwn(stateLabel, fee.state)
-        || !text(fee.name, 30) || typeof fee.willingToAdvance !== 'boolean' || !amount(fee.advanceLimitFen)
-        || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen) || (fee.expiresAt !== undefined && !positive(fee.expiresAt))
-        || !Array.isArray(fee.items) || !fee.items.length || fee.items.length > 20) throw new Error('FEE_HISTORY_UNCONFIRMED');
+        || !hasValidStoredFeeName(fee.name) || !hasValidStoredFeeItems(fee.items) || typeof fee.willingToAdvance !== 'boolean' || !amount(fee.advanceLimitFen)
+        || !isCnyFen(fee.serviceFen) || !isCnyFen(fee.expenseFen) || (fee.expiresAt !== undefined && !positive(fee.expiresAt))) {
+        throw new Error('FEE_HISTORY_UNCONFIRMED');
+      }
       seen.add(fee._id);
       previous = fee.revision;
       const lines = [];
       for (const line of fee.items) {
-        if (!row(line) || line.lineNo !== lines.length + 1 || !text(line.name, 30) || !isCnyFen(line.amountFen)
-          || (line.kind !== '服务费' && line.kind !== '实际支出')
-          || (line.note !== undefined && (typeof line.note !== 'string' || Array.from(line.note).length > 300))) {
-          throw new Error('FEE_HISTORY_UNCONFIRMED');
-        }
         const proofIds = [];
         if (p.mayReadProof && current.trade.state === 'active' && current.trade.endedAt == null
-          && (fee.state === 'pending' || fee.state === 'effective') && line.kind === '实际支出'
-          && Array.isArray(line.proofIds) && line.proofIds.length <= 3 && line.proofIds.every(id)) {
+          && (fee.state === 'pending' || fee.state === 'effective') && line.kind === '实际支出' && hasValidStoredFeeProofIds(line.proofIds)) {
           for (const proof of new Set(line.proofIds)) {
             if (await p.mayReadProof(tx, account, current.tradeId, fee._id, proof, fee.version, fee.revision) === true) proofIds.push(proof);
           }
         }
         lines.push({ lineNo: line.lineNo, name: line.name, kind: line.kind, amountFen: line.amountFen,
-          ...(line.note === undefined ? {} : { note: line.note }), ...(proofIds.length ? { proofIds } : {}) });
+          ...(line.note === undefined ? {} : { note: line.note.trim() }), ...(proofIds.length ? { proofIds } : {}) });
       }
       items.push({ feeVersionId: fee._id, stageId, version: fee.version, revision: fee.revision, name: fee.name,
         state: stateLabel[fee.state], items: lines, willingToAdvance: fee.willingToAdvance, serviceFen: fee.serviceFen, expenseFen: fee.expenseFen,
@@ -280,7 +275,9 @@ export function createRepairFeeService<T>(p: Ports<T>) {
     const facts = await p.readDecisionFacts(tx, tradeId, objectId);
     if (!row(facts) || facts.tradeId !== tradeId || facts.tradeVersion !== factsVersion || facts.feeId !== objectId
       || facts.feeVersion !== command.expectedVersion || facts.termsId !== trade.termsId
-      || facts.complete !== true || facts.decideAllowed !== true) return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+      || facts.complete !== true || facts.decideAllowed !== true || !hasValidStoredFeeDetail(fee)) {
+      return rejected(requestId, 'FEE_FACTS_UNCONFIRMED', 'business-rejected');
+    }
     const linked = facts.kind === 'linked-content' ? await linkedContent(tx, trade, fee, facts, command, account, current.other, now) : null;
     const independent = facts.kind === 'independent-ordinary' && command.linkedChangeVersion === undefined
       && fee.linkedChangeId == null && facts.linkedChangeId == null;
@@ -385,7 +382,7 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       const eligibility = supplementEligibility(trade, await p.readSettlement(tx, tradeId), now);
       if (!eligibility?.until || hasRepairSupplementAdmission(trade)) return deferred;
       const active = await readRepairSupplementActive(p, tx, tradeId, eligibility.settlement);
-      if (!active) throw new Error('SUPPLEMENT_ACTIVE_FEE_UNCONFIRMED');
+      if (!active || !hasValidStoredFeeDetail(active.fee)) throw new Error('SUPPLEMENT_ACTIVE_FEE_UNCONFIRMED');
       const prior = await store.readCommission(tx, tradeId);
       if (prior !== null) {
         const projected = row(prior) && positive(prior.formedAt) && prior.formedAt > eligibility.until && prior.formedAt <= now
@@ -399,7 +396,8 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       const pending = id(pendingId) ? await p.readFee(tx, pendingId) : null;
       if (pendingId != null && (!row(pending) || pending._id !== pendingId || pending.tradeId !== tradeId || pending.state !== 'pending'
         || pending.stageId !== active.stage._id || !positive(pending.supplementSubmittedAt) || pending.supplementSubmittedAt > eligibility.until
-        || !positive(pending.expiresAt) || pending.expiresAt !== pending.supplementSubmittedAt + repairRevisionWindow)) {
+        || !positive(pending.expiresAt) || pending.expiresAt !== pending.supplementSubmittedAt + repairRevisionWindow
+        || !hasValidStoredFeeDetail(pending))) {
         throw new Error('SUPPLEMENT_PENDING_FEE_UNCONFIRMED');
       }
       const expired = row(pending) && positive(pending.expiresAt) && now > pending.expiresAt ? pending : null;

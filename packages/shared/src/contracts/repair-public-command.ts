@@ -4,7 +4,8 @@ import { validateBeijingServiceTimeRange } from './beijing-service-time-range';
 import { validateRepairOtherPublicText } from './repair-other-public-text';
 import { validatePublicImageCount } from './public-image-count';
 import { parseCnyFen, isCnyFen } from './money';
-import { parseFeeItemAmount, validateFeeItemName, validateFeeItemNote, validateFeePlanItemCount, validateFeeStageName } from './fee-stage-fields';
+import { parseFeeItemAmount, validateActualExpenseProofCount, validateFeeItemName, validateFeeItemNote,
+  validateFeePlanItemCount, validateFeeStageName } from './fee-stage-fields';
 import { createPrivateAddressBookTaskSnapshot, parsePrivateAddressBookEntryDraft, type PrivateAddressBookTaskSnapshot } from './private-address-book';
 
 export type RepairPublicOperation = 'demand.publish' | 'application.submit' | 'application.update' | 'application.ackPolicy' | 'trade.selectApplicant';
@@ -191,7 +192,8 @@ export function parseLinkedRepairProposal(input: unknown) {
       if (!record(line) || !only(line, ['name', 'kind', 'amountYuan', 'note', 'proofIds']) || (line.kind !== '服务费' && line.kind !== '实际支出')) return null;
       const proofIds = line.proofIds;
       if (proofIds !== undefined) {
-        if (line.kind !== '实际支出' || !Array.isArray(proofIds) || proofIds.length > 3 || !proofIds.every(id)) return null;
+        if (line.kind !== '实际支出' || !Array.isArray(proofIds) || !validateActualExpenseProofCount(proofIds.length).ok
+          || !proofIds.every(id)) return null;
         for (const proof of proofIds) {
           if (proofs.has(proof)) return null;
           proofs.add(proof);
