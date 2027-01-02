@@ -17,7 +17,7 @@ export interface RepairPublicForm {
 type Base = { readonly protocolVersion: 1; readonly requestId: string; readonly objectId: string; readonly operationKey: string };
 type ApplicationFields = {
   readonly revisionId: string; readonly timeVersion: number; readonly priceVersion: number;
-  readonly terms: { readonly note?: string; readonly estimateYuan?: string };
+  readonly terms: { readonly note?: string; readonly estimateYuan?: string; readonly willingToAdvance?: boolean; readonly advanceLimitYuan?: string };
 };
 
 export type RepairPublicCommand =
@@ -33,7 +33,7 @@ export type RepairPublicCommand =
     readonly applicationRevisionId: string; readonly timeVersion: number; readonly priceVersion: number; readonly policyId: string } });
 
 /** The transport is data only. Reject accessors, cycles and unexpected fields before interpretation. */
-function copyData(input: unknown, depth = 0): unknown {
+export function copyData(input: unknown, depth = 0): unknown {
   if (depth > 6) throw new Error('INVALID_DATA');
   if (input === null || typeof input === 'string' || typeof input === 'boolean' || (typeof input === 'number' && Number.isFinite(input))) return input;
   if (typeof input !== 'object' || input === null) throw new Error('INVALID_DATA');
@@ -290,7 +290,9 @@ export function parseRepairPublicCommand(input: unknown, onLegacyNote?: (note: s
     }
     if (e.operation === 'submit' || e.operation === 'update') {
       if (!id(p.revisionId) || !version(p.timeVersion) || !version(p.priceVersion) || !record(p.terms)
-        || !only(p.terms, ['note', 'estimateYuan'])
+        || !only(p.terms, ['note', 'estimateYuan', 'willingToAdvance', 'advanceLimitYuan'])
+        || (p.terms.willingToAdvance !== undefined && typeof p.terms.willingToAdvance !== 'boolean')
+        || (p.terms.advanceLimitYuan !== undefined && !parseCnyFen(p.terms.advanceLimitYuan).ok)
         || (p.terms.estimateYuan !== undefined && !parseCnyFen(p.terms.estimateYuan).ok)) return null;
       const note = validateRepairApplicationNote(p.terms.note);
       if (!note.ok) return null;
@@ -299,7 +301,9 @@ export function parseRepairPublicCommand(input: unknown, onLegacyNote?: (note: s
       const fields = {
         revisionId: p.revisionId, timeVersion: p.timeVersion, priceVersion: p.priceVersion,
         terms: { ...(note.value ? { note: note.value } : {}),
-          ...(p.terms.estimateYuan === undefined ? {} : { estimateYuan: p.terms.estimateYuan as string }) },
+          ...(p.terms.estimateYuan === undefined ? {} : { estimateYuan: p.terms.estimateYuan as string }),
+          ...(p.terms.willingToAdvance === undefined ? {} : { willingToAdvance: p.terms.willingToAdvance as boolean }),
+          ...(p.terms.advanceLimitYuan === undefined ? {} : { advanceLimitYuan: p.terms.advanceLimitYuan as string }) },
       };
       if (e.operation === 'update') {
         if (!only(p, ['revisionId', 'timeVersion', 'priceVersion', 'terms'])) return null;

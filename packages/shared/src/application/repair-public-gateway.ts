@@ -146,6 +146,9 @@ export function createRepairPublicGateway<T>(ports: RepairPublicGatewayPorts<T>)
     let legacyNote: string | undefined;
     const c = parseRepairPublicCommand(input, note => { legacyNote = note; });
     if (!c) return null;
+    if ((c.operation === 'application.submit' || c.operation === 'application.update')
+      && (c.payload.terms.willingToAdvance !== undefined || c.payload.terms.advanceLimitYuan !== undefined))
+      return reject(c.requestId, 'invalid-input', 'INVALID_FIELD');
     return ports.runAtomic(async tx => {
       const account = await ports.resolveAccount(tx);
       if (!account) return reject(c.requestId, 'unauthenticated', 'ACCESS_DENIED');

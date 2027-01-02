@@ -3548,8 +3548,7 @@ test('FR00-72 bundled PRD repair commands verify facts, rollback terms and recov
   f.seed(termsCollection, termsId, { ...f.read(termsCollection, termsId), demandRevisionId: 'wrong' });
   assert.deepEqual(await lookup(result.roundId, 'trade', 'selectApplicant', 'select-key'), { status: 'unknown', requestId: 'query-72' });
   assert.doesNotMatch(JSON.stringify(selected), /合成备注|profile-1|openId|accountId/);
-  assert.deepEqual(await gateway.cloud({ module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } }, invocation),
-    { legacy: { module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } } });
+  assert.equal((await gateway.cloud({ module: 'demand', request: { ...publish, payload: { form: { kind: '跑腿' } } } }, invocation)).status, 'rejected');
   assert.deepEqual(observed, { publish: 22, publishQuery: 7, submit: 31, submitQuery: 11, reapply: 32, select: 56, selectQuery: 12 });
   const detail = require('node:fs').readFileSync(join(__dirname, '../docs/fr00-72-public-repair-gateway.md'), 'utf8');
   for (const row of [
@@ -3670,8 +3669,8 @@ test('FR00-73 bundled repair publication stores a four-field snapshot without ex
   assert.deepEqual(f.read(privateCollection, directResult.value.revisionId).serviceAddress, snapshot);
   const errand = { ...direct, payload: { ...direct.payload, form: { ...publish.payload.form, kind: '跑腿' } } };
   const event = { module: 'demand', request: errand };
-  assert.deepEqual(await gateway.cloud(event, invocation), { legacy: event });
-  assert.equal((await post(path, errand)).code, 207);
+  assert.equal((await gateway.cloud(event, invocation)).status, 'rejected');
+  assert.equal((await post(path, errand)).body.status, 'rejected');
   const detailOffset = f.calls.length;
   const detail = await measure('detail', () => f.detail(demandId));
   assert.equal(detail.title, publish.payload.form.title);
@@ -7011,4 +7010,160 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.equal((await cloud('trade', { ...valid, operationKey: '139-duplicate' })).status, 'rejected');
   const terms = f.read(x.termsCollection, selected.value.termsId);
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
+});
+
+test('FR00-140 connects public F04 publication and application to TX02', async t => {
+  const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog } = publicRepairFixture(t);
+  const provider = { ...invocation, openId: 'provider' };
+  f.qualify('applicant');
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  f.seed(profiles, 'errand-profile', { accountId: 'applicant', kind: 'errand', active: true, displayName: '合成申请人' });
+  f.seed(policies, 'applicant:errand-policy', { accountId: 'applicant', policyId: 'errand-policy', kind: 'errand', active: true,
+    configurationVersion: '2026-12-11', revision: 1, approvedBy: 'operator', basis: '服务费', effectiveAt: 1, expiresAt: null, rateBps: 300, capFen: null });
+  f.seed(catalog, 'errand-category', { taskType: '取送物品' });
+  const trusted = { ...config.publicRepair,
+    readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: 'errand-profile' }),
+    async errandCatalog(tx, account, publication) {
+      const community = await readCloudBaseTransactionDocument(tx, catalog, publication.communityId);
+      const category = await readCloudBaseTransactionDocument(tx, catalog, publication.categoryId);
+      return account === owner && community?.unique === true && category ? {
+        communityId: community._id, communityName: community.name, categoryId: category._id, taskType: category.taskType,
+        contentApproved: publication.form.title === '社区服务' && publication.form.description === '请帮忙取送',
+        addressesVerified: [publication.addresses.destination, ...(publication.addresses.pickup ? [publication.addresses.pickup] : [])]
+          .every(a => a.community === community.name),
+      } : null;
+    } };
+  let wx;
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...config, publicRepair: trusted, getWXContext: () => wx });
+  const post = async (path, request, caller = invocation) => {
+    const response = await gateway.http('POST', '/api/v1/' + path, JSON.stringify(request), caller);
+    return JSON.parse(response.body);
+  };
+  const cloud = (module, request, caller = invocation) => gateway.cloud({ module, request }, caller);
+  const wechat = (module, request, caller) => {
+    wx = { APPID: appId, OPENID: caller.openId, ENV: environmentId, SOURCE: 'wx_client' };
+    return gateway.wechat({ module, request, expectedAccountId: caller === invocation ? owner : 'applicant' }, caller);
+  };
+  const lookup = (objectId, module, originalOperation, originalOperationKey, caller = invocation) => cloud('operation', {
+    protocolVersion: 1, requestId: '140-query', objectId, operation: 'getResult', payload: { module, originalOperation, originalOperationKey },
+  }, caller);
+  const address = { contact: '合成联系人', phone: '00000000001', community: '幸福社区', detailAddress: '私密地址' };
+  const publish = { protocolVersion: 1, requestId: '140-pub', operationKey: '140-pub', objectId: 'me', operation: 'publish',
+    payload: { form: { kind: '跑腿', title: '社区服务', description: '请帮忙取送', communityId: 'community-1', categoryId: 'errand-category',
+      imageIds: [], serviceFeeYuan: '12.30', time: { startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } },
+      privateData: { pickup: { ...address, detailAddress: '私密取件' }, destination: address, attachmentIds: [] } } };
+  for (const change of [{ categoryId: 'missing' }, { communityId: 'missing' }, { description: '未审核' }, { serviceFeeYuan: '0' }]) {
+    assert.equal((await post('demand/publish', { ...publish, payload: { ...publish.payload, form: { ...publish.payload.form, ...change } } })).status, 'rejected');
+  }
+  assert.equal((await post('demand/publish', { ...publish, payload: { ...publish.payload,
+    privateData: { ...publish.payload.privateData, attachmentIds: ['file'] } } })).status, 'rejected');
+  assert.equal((await post('demand/publish', publish, provider)).status, 'rejected');
+  const before = f.businessState();
+  f.failInsert(config.collections.demandPrivate);
+  assert.equal((await post('demand/publish', publish)).status, 'unknown');
+  assert.deepEqual(f.businessState(), before);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await wechat('demand', publish, invocation)).status, 'unknown');
+  const offset = f.calls.length;
+  const published = (await lookup('me', 'demand', 'publish', publish.operationKey)).value.original;
+  assert.equal(published.status, 'succeeded');
+  assert.equal((await lookup('me', 'demand', 'publish', publish.operationKey, provider)).status, 'unknown');
+  assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  assert.deepEqual(await post('demand/publish', { ...publish, requestId: 'retry' }), published);
+  const { demandId, revisionId, roundId, roundVersion } = published.value;
+  assert.equal(revisionId, demandId);
+  assert.equal(f.read(demands, demandId).serviceFeeFen, 1230);
+  assert.doesNotMatch(JSON.stringify([published, f.read(demands, demandId)]), /私密地址|私密取件|00000000001/);
+  assert.equal(f.read(config.collections.demandPrivate, revisionId).destination.detailAddress, '私密地址');
+  for (const taskType of ['代买日用品/菜/饭', '代打印送达', '洗护/维修物品取送']) {
+    const categoryId = 'category-' + taskType;
+    f.seed(catalog, categoryId, { taskType });
+    const buy = taskType === '代买日用品/菜/饭';
+    const privateData = buy ? { destination: address, purchaseDetail: '私密代买清单', estimatedGoodsYuan: '50.00', attachmentIds: [] }
+      : publish.payload.privateData;
+    const command = { ...publish, requestId: categoryId, operationKey: categoryId,
+      payload: { form: { ...publish.payload.form, categoryId }, privateData } };
+    const result = await post('demand/publish', command);
+    assert.equal(result.status, 'succeeded', JSON.stringify(result));
+    const stored = f.read(demands, result.value.demandId);
+    assert.equal(stored.taskType, taskType);
+    assert.doesNotMatch(JSON.stringify([stored, result, f.all(config.collections.idempotency)]), /私密代买清单|goodsEstimateFen|purchaseDescription|estimatedGoodsYuan/);
+    if (buy) {
+      const privateRow = f.read(config.collections.demandPrivate, result.value.revisionId);
+      assert.equal(privateRow.purchaseDescription, '私密代买清单');
+      assert.equal(privateRow.goodsEstimateFen, 5000);
+      assert.equal(stored.serviceFeeFen, 1230);
+      assert.equal((await post('demand/publish', { ...command, operationKey: 'bad-buy',
+        payload: { ...command.payload, privateData: { ...privateData, pickup: address } } })).status, 'rejected');
+    }
+  }
+  const apply = { protocolVersion: 1, requestId: '140-apply', operationKey: '140-apply', objectId: roundId,
+    operation: 'submit', expectedVersion: roundVersion, payload: { revisionId, timeVersion: 1, priceVersion: 1,
+      profileId: 'errand-profile', terms: { willingToAdvance: true, advanceLimitYuan: '50.00' } } };
+  for (const payload of [{ ...apply.payload, revisionId: 'old' }, { ...apply.payload, timeVersion: 2 },
+    { ...apply.payload, priceVersion: 2 }, { ...apply.payload, terms: { ...apply.payload.terms, estimateYuan: '50.00' } },
+    { ...apply.payload, terms: { ...apply.payload.terms, estimateYuan: '12.30' } },
+    { ...apply.payload, terms: { ...apply.payload.terms, advanceLimitYuan: '0' } }]) {
+    assert.equal((await post('application/submit', { ...apply, payload }, provider)).status, 'rejected');
+  }
+  assert.equal((await post('application/submit', apply)).status, 'rejected');
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await wechat('application', apply, provider)).status, 'unknown');
+  const appliedLookup = await lookup(roundId, 'application', 'submit', apply.operationKey, provider);
+  assert.equal(appliedLookup.status, 'succeeded', JSON.stringify([appliedLookup, f.all(applications), f.all(config.collections.idempotency)]));
+  const applied = appliedLookup.value.original;
+  assert.equal(applied.status, 'succeeded');
+  assert.deepEqual(await post('application/submit', apply, provider), applied);
+  const beforeDuplicate = f.businessState();
+  const duplicate = await post('application/submit', { ...apply, operationKey: 'duplicate' }, provider);
+  assert.equal(duplicate.error.code, 'APPLICATION_EXISTS');
+  assert.deepEqual(f.businessState(), beforeDuplicate);
+  assert.equal((await lookup(roundId, 'application', 'submit', 'duplicate', provider)).status, 'unknown');
+  const applicationId = applied.value.applicationId;
+  const withdraw = { protocolVersion: 1, requestId: '140-withdraw', operationKey: '140-withdraw', objectId: applicationId,
+    operation: 'withdraw', expectedVersion: 1, payload: { roundId } };
+  assert.equal((await post('application/withdraw', withdraw)).status, 'rejected');
+  assert.equal((await post('application/withdraw', withdraw, provider)).status, 'succeeded');
+  const withdrawn = await lookup(applicationId, 'application', 'withdraw', withdraw.operationKey, provider);
+  assert.equal(withdrawn.status, 'succeeded', JSON.stringify(withdrawn));
+  const reapplied = await post('application/submit', { ...apply, requestId: '140-reapply', operationKey: '140-reapply' }, provider);
+  assert.equal(reapplied.value.version, 3);
+  assert.deepEqual((await lookup(roundId, 'application', 'submit', apply.operationKey, provider)).value.original, applied);
+  const ack = { protocolVersion: 1, requestId: '140-ack', operationKey: '140-ack', objectId: applicationId, operation: 'ackPolicy',
+    expectedVersion: 3, payload: { policyId: 'errand-policy', applicationRevisionId: reapplied.value.applicationRevisionId, confirmed: true } };
+  assert.equal((await post('application/ackPolicy', ack, provider)).status, 'succeeded');
+  const list = await cloud('application', { protocolVersion: 1, requestId: '140-list', objectId: roundId, operation: 'list', payload: {} });
+  assert.equal(list.status, 'succeeded');
+  assert.doesNotMatch(JSON.stringify(list), /私密地址|私密取件|00000000001/);
+  const item = list.value.items[0];
+  const select = { protocolVersion: 1, requestId: '140-select', operationKey: '140-select', objectId: roundId, operation: 'selectApplicant',
+    expectedVersion: roundVersion, payload: { demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'errand-policy',
+      applicationId, applicationVersion: item.version, applicationRevisionId: item.applicationRevisionId } };
+  assert.equal((await post('trade/selectApplicant', select, provider)).status, 'rejected');
+  assert.equal((await post('trade/selectApplicant', { ...select, payload: { ...select.payload, applicationVersion: 1 } })).status, 'rejected');
+  const demand = f.read(demands, demandId);
+  f.seed(demands, demandId, { ...demand, serviceFeeFen: 1231 });
+  assert.equal((await post('trade/selectApplicant', select)).status, 'rejected');
+  f.seed(demands, demandId, demand);
+  const privateRow = f.read(config.collections.demandPrivate, revisionId);
+  f.seed(config.collections.demandPrivate, revisionId, { ...privateRow, destination: { ...privateRow.destination, phone: 'invalid' } });
+  assert.equal((await post('trade/selectApplicant', select)).status, 'rejected');
+  f.seed(config.collections.demandPrivate, revisionId, privateRow);
+  const qualification = f.read(tables.qualifications, 'applicant');
+  f.seed(tables.qualifications, 'applicant', { ...qualification, identity: { state: 'expired' } });
+  assert.equal((await post('trade/selectApplicant', select)).status, 'rejected');
+  f.seed(tables.qualifications, 'applicant', qualification);
+  const snapshot = f.businessState();
+  f.failInsert(termsCollection);
+  assert.equal((await post('trade/selectApplicant', select)).status, 'unknown');
+  assert.deepEqual(f.businessState(), snapshot);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await wechat('trade', select, invocation)).status, 'unknown');
+  const selected = (await lookup(roundId, 'trade', 'selectApplicant', select.operationKey)).value.original;
+  const terms = f.read(termsCollection, selected.value.termsId);
+  assert.deepEqual([terms.serviceFeeFen, terms.advanceLimitFen, terms.rateBps, terms.capFen], [1230, 5000, 300, null]);
+  assert.equal((await lookup(roundId, 'trade', 'selectApplicant', select.operationKey, provider)).status, 'unknown');
+  assert.equal((await post('trade/selectApplicant', { ...select, operationKey: 'duplicate' })).status, 'rejected');
 });

@@ -3,6 +3,7 @@ import { parseOperationResultQuery } from '../contracts/operation-result-query';
 import { createIdempotencyDocumentId } from '../contracts/idempotency';
 import { CURRENT_COMMISSION_POLICY } from '../contracts/commission-policy';
 import { isCnyFen } from '../contracts/money';
+import { parsePrivateAddressBookEntryDraft } from '../contracts/private-address-book';
 import { evaluateAccountQualification } from '../contracts/account-qualification';
 import { matchesRepairApplicationRevision, errandRoundId, repairApplicationRevisionId, type RepairApplicationVersionPorts } from './repair-application-version';
 import { policyMatches, publicValue, rejectRepairPublic, type RepairPublicGatewayPorts } from './repair-public-gateway';
@@ -11,7 +12,7 @@ import type { IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 
 type Ports<T> = Pick<RepairPublicGatewayPorts<T>, 'runAtomic' | 'resolveAccount' | 'readDemand' | 'readRound' |
   'readApplication' | 'readApplicationRevision' | 'readReceipt' | 'createReceipt' | 'policy' | 'profile' |
-  'readContactVersion' | 'select' | 'createTerms' | 'readTerms' | 'readTrade' | 'sha256' | 'nowMilliseconds'>
+  'readContactVersion' | 'readDemandPrivate' | 'select' | 'createTerms' | 'readTerms' | 'readTrade' | 'sha256' | 'nowMilliseconds'>
   & AccountWriteControlStore<T> & {
     readonly applications: RepairApplicationVersionPorts<T>;
     readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
@@ -104,6 +105,15 @@ export function createErrandRosterCommands<T>(p: Ports<T>) {
         if (!record(round) || round._id !== c.objectId || round.demandId !== demandId || round.revisionId !== demandId || round.roundNo !== demand.round
           || round.state !== 'open' || round.version !== c.expectedVersion || q.demandVersion !== demand.version
           || q.timeVersion !== demand.timeVersion || q.priceVersion !== demand.version) return rejectRepairPublic(c.requestId, 'version-conflict', 'ROUND_STALE');
+        if (demand.categoryId !== undefined) {
+          const source = await p.readDemandPrivate(tx, demandId);
+          if (!record(source) || source._id !== demandId || source.accountId !== account || !Array.isArray(source.attachmentAssetIds)
+            || source.attachmentAssetIds.length !== 0 || !parsePrivateAddressBookEntryDraft(source.destination).ok
+            || (demand.taskType === '代买日用品/菜/饭' ? source.pickup !== undefined || !id(source.purchaseDescription)
+              || !isCnyFen(source.goodsEstimateFen) || source.goodsEstimateFen <= 0
+              : !parsePrivateAddressBookEntryDraft(source.pickup).ok))
+            return rejectRepairPublic(c.requestId, 'version-conflict', 'DEMAND_STALE');
+        }
         const application = await p.readApplication(tx, q.applicationId);
         const rev = await p.readApplicationRevision(tx, q.applicationRevisionId);
         if (!record(application) || application.roundId !== c.objectId || application.objectId !== demandId
@@ -119,7 +129,8 @@ export function createErrandRosterCommands<T>(p: Ports<T>) {
         const profile = record(context) && context.accountId === application.applicantAccountId && id(context.profileId)
           ? await p.profile(tx, application.applicantAccountId, context.profileId) : null;
         if (!record(context) || context.profileId !== rev.profileId || !record(profile) || profile._id !== rev.profileId
-          || profile.accountId !== application.applicantAccountId || profile.kind !== 'errand' || profile.active !== true)
+          || profile.accountId !== application.applicantAccountId || profile.kind !== 'errand' || profile.active !== true
+          || !evaluateAccountQualification(application.applicantAccountId, await p.readQualification(tx, application.applicantAccountId)).qualified)
           return rejectRepairPublic(c.requestId, 'forbidden', 'PROFILE_NOT_VISIBLE');
         const publisherContactVersion = await p.readContactVersion(tx, account);
         const applicantContactVersion = await p.readContactVersion(tx, application.applicantAccountId);

@@ -256,7 +256,7 @@ function lifecycleQuery(input: unknown) {
 function otherForm(request: Record<string, unknown>) {
   const payload = own(request, 'payload'); const form = record(payload) ? own(payload, 'form') : null;
   const kind = record(form) ? own(form, 'kind') : null;
-  return typeof kind === 'string' && ['跑腿', '闲置', '其它'].includes(kind);
+  return typeof kind === 'string' && ['闲置', '其它'].includes(kind);
 }
 function publicQuery(input: unknown) {
   const q = parseOperationResultQuery(input);

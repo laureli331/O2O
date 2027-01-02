@@ -17,6 +17,9 @@ export interface RequestWritePublicDemand {
   readonly serviceStartsAtEpochMs: number;
   readonly serviceExpiresAtEpochMs: number;
   readonly serviceFeeFen?: number;
+  readonly title?: string; readonly description?: string; readonly taskType?: string; readonly community?: string;
+  readonly landmark?: string;
+  readonly communityId?: string; readonly categoryId?: string;
   readonly ownerAccountId: string;
   readonly applicationIds: readonly string[];
   readonly activeRevisionId?: string;
@@ -254,8 +257,14 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
     await ports.repairVersions.createRound(transaction, roundId, { _id: roundId, demandId: command.objectId,
       revisionId: command.objectId, roundNo: 1, state: 'open', version: 1, openedAt: now, createdAt: now, updatedAt: now });
     repairPointers = { activeRevisionId: command.objectId, currentRoundId: roundId };
+    if (errandProjection) {
+      privateRecord = { ...privateRecord,
+        ...(errandProjection.purchaseDescription === undefined ? {} : { purchaseDescription: errandProjection.purchaseDescription }),
+        ...(errandProjection.goodsEstimateFen === undefined ? {} : { goodsEstimateFen: errandProjection.goodsEstimateFen }) };
+    }
   }
-  const publicDemand: RequestWritePublicDemand = { ...errandProjection, _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
+  const { purchaseDescription: _purchaseDescription, goodsEstimateFen: _goodsEstimateFen, ...publicErrand } = errandProjection ?? {};
+  const publicDemand: RequestWritePublicDemand = { ...publicErrand, _id: command.objectId, kind: kind === 'repair-publication' ? 'repair' : 'errand',
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
     serviceExpiresAtEpochMs: end, ownerAccountId: accountId, applicationIds: [],
     ...(fee === undefined ? {} : { serviceFeeFen: fee }), ...repairPointers,

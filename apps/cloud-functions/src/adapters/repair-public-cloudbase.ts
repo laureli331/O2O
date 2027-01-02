@@ -33,12 +33,15 @@ import { readRepairOrders } from '../../../../packages/shared/src/application/re
 import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
 import { readErrandRoster } from '../../../../packages/shared/src/application/errand-roster';
 import { createErrandRosterCommands } from '../../../../packages/shared/src/application/errand-roster-command';
+import { createErrandPublicEntry, type ErrandCatalogResolver } from '../../../../packages/shared/src/application/errand-public-entry';
+import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
 export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTransaction>,
   'catalog' | 'profile' | 'policy' | 'createTerms' | 'readTerms' | 'readContactVersion' | 'readVerifiedContact' | 'readObjection'> & {
     readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
     readonly readApplicantContext?: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
+    readonly errandCatalog?: ErrandCatalogResolver<SelectionTransaction>;
     readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
@@ -378,7 +381,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         const effects = createLocalSelectionEffects(authorization);
         const result = await createCloudBaseRequestSelectionSubmit(config.sha256, { ...effects, ...selectionRecords,
           async insertAuthorization(view, tradeId, trade, selection) {
-            if (lifecycle) await claimAccountWriteControl(view, trade.applicantAccountId, accounts.writeControl);
+            if (lifecycle || selection.kind === 'errand') await claimAccountWriteControl(view, trade.applicantAccountId, accounts.writeControl);
             await effects.insertAuthorization(view, tradeId, trade, selection);
           },
           ...identityPorts, ...accounts.writeControl, sha256Utf8Hex: config.sha256, nowMilliseconds: () => confirmedAt,
@@ -398,10 +401,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       readQualification: (tx, id) => accounts.readQualification(tx, id, true),
       applicantContext: trusted.readApplicantContext,
     }) : null;
-    const gateway = createRepairPublicGateway<SelectionTransaction>({
-      ...common, resolveAccount,
-      ...selectionAndTerms,
-      async write(tx, account, command, evidence) {
+    async function write(tx: SelectionTransaction, account: string, command: unknown, evidence?:
+      Parameters<RepairPublicGatewayPorts<SelectionTransaction>['write']>[3] | ErrandPublicPublication) {
         if (!storage.repairApplications) throw new Error('REPAIR_VERSIONS_UNAVAILABLE');
         const applicationPorts = storage.repairApplications;
         const result = await runNewQualifiedRequestCommand(command, { ...identityPorts, ...accounts.writeControl,
@@ -411,14 +412,37 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           if (actor !== account) throw new Error('REPAIR_ACCOUNT_CHANGED');
           const serviceAddress = evidence && 'serviceAddress' in evidence ? evidence.serviceAddress : undefined;
           const applicationEvidence = evidence && 'profileId' in evidence ? evidence : undefined;
-          return persistNewRequestCommand(view, actor, parsed, { ...storage, repairApplications: { ...applicationPorts,
+          const publication = evidence && 'addresses' in evidence ? evidence : undefined;
+          return persistNewRequestCommand(view, actor, parsed, { ...storage,
+            createPublicDemand: (t, row) => {
+              if (!publication) return storage.createPublicDemand(t, row);
+              return storage.createPublicDemand(t, { ...row, communityId: publication.communityId, categoryId: publication.categoryId });
+            },
+            createDemandPrivate: (t, id, row) => {
+              if (!publication) return storage.createDemandPrivate(t, id, row);
+              return storage.createDemandPrivate(t, id, { ...row, ...publication.addresses });
+            },
+            repairApplications: { ...applicationPorts,
             createRevision: (t, id, row) => applicationPorts.createRevision(t, id, { ...row, ...applicationEvidence }) } }, serviceAddress);
         });
         if (result.kind !== 'handled') throw new Error('REPAIR_QUALIFICATION_DENIED');
         return result.result;
-      },
+    }
+    const errandPublic = trusted.errandCatalog ? createErrandPublicEntry<SelectionTransaction>({ ...common,
+      ...accounts.writeControl, resolveAccount, catalog: trusted.errandCatalog, write }) : null;
+    const gateway = createRepairPublicGateway<SelectionTransaction>({
+      ...common, resolveAccount,
+      ...selectionAndTerms, write,
     });
     try {
+      if (mode === 'submit' && errandPublic) {
+        const result = await errandPublic.submit(input);
+        if (result !== undefined) return result;
+      }
+      if (mode === 'query' && errandPublic) {
+        const result = await errandPublic.query(input);
+        if (result !== undefined) return result;
+      }
       if (mode === 'submit' && errand) {
         const result = await errand.submit(input);
         if (result !== undefined) return result;
