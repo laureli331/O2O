@@ -10,6 +10,7 @@ export interface LocalBillingMapping {
   readonly bills: string; readonly items: string; readonly dues: string;
   readonly adjustments: string; readonly credits: string;
   readonly allocations: string; readonly cases: string; readonly caseActions: string; readonly adminAccess: string;
+  readonly settlements: string;
   readonly pageSize: number; readonly scanLimit: number; readonly cursorKey: string;
 }
 
@@ -24,7 +25,7 @@ export function createLocalErrandBilling(p: {
   readonly hash: (text: string) => string;
 }) {
   const c = p.mapping;
-  const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, c.allocations, c.cases, c.caseActions, c.adminAccess, p.commissions];
+  const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, c.allocations, c.cases, c.caseActions, c.adminAccess, c.settlements, p.commissions];
   if (names.some(n => typeof n !== 'string' || !/^[A-Za-z0-9_]+$/.test(n)) || new Set(names).size !== names.length
     || !Number.isSafeInteger(c.pageSize) || c.pageSize < 1 || !Number.isSafeInteger(c.scanLimit)
     || c.scanLimit < c.pageSize || Buffer.byteLength(c.cursorKey) < 32) throw Error('BILL_MAPPING_INVALID');
@@ -77,10 +78,27 @@ export function createLocalErrandBilling(p: {
     }
     return result;
   }
+  async function caseApprovals(tx: SelectionTransaction, account: string) {
+    const proofs = [];
+    for (const action of await rows(tx, c.caseActions, 'ownerId', account)) {
+      if (action.action !== 'credit.approved') continue;
+      if (typeof action.caseId !== 'string' || !action.caseId || typeof action.actorId !== 'string' || !action.actorId)
+        throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
+      const actions = await rows(tx, c.caseActions, 'caseId', action.caseId);
+      if (actions.filter(a => a.action === 'credit.approved').length !== 1)
+        throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
+      proofs.push({ action, case: await read(tx, c.cases, action.caseId),
+        access: await unique(tx, c.adminAccess, 'accountId', action.actorId),
+        hasAdjustment: (await rows(tx, c.adjustments, 'caseId', action.caseId)).length > 0 });
+    }
+    return proofs;
+  }
   const service = createErrandBilling<SelectionTransaction>({
     ...p.controls, atomic: p.atomic, now: p.now, hash: p.hash, readTrade: p.readTrade, readBinding: p.readBinding,
     readCommission: (tx, key) => read(tx, p.commissions, key),
     readBill: (tx, key) => read(tx, c.bills, key),
+    readSettlement: (tx, key) => read(tx, c.settlements, key),
+    readCredit: (tx, key) => read(tx, c.credits, key),
     async findBill(tx, account, month) {
       const matches = (await rows(tx, c.bills, 'debtorId', account)).filter(b => b.month === month);
       if (matches.length > 1) throw Error('BILL_KEY_CONFLICT');
@@ -119,7 +137,7 @@ export function createLocalErrandBilling(p: {
       if (allocations.some(a => !dueMap.has(a.dueId) || dueMap.get(a.dueId)?.billId !== a.billId))
         throw Error('BILL_ALLOCATION_INVALID');
       return { complete: true, bills, dues, allocations, credits: await rows(tx, c.credits, 'ownerId', account),
-        approvedAdjustments: await approvedAdjustments(tx, account) };
+        approvedAdjustments: await approvedAdjustments(tx, account), caseApprovals: await caseApprovals(tx, account) };
     },
     listBills: async (tx, account) => ({ complete: true, items: await rows(tx, c.bills, 'debtorId', account) }),
     listItems: async (tx, bill) => ({ complete: true, items: await rows(tx, c.items, 'billId', bill) }),

@@ -7079,6 +7079,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
       adjustments: 'synthetic_bill_adjustments', credits: 'synthetic_bill_credits',
       allocations: 'synthetic_bill_allocations', cases: 'synthetic_bill_cases',
       caseActions: 'synthetic_bill_case_actions', adminAccess: 'synthetic_bill_admin_access',
+      settlements: 'synthetic_bill_settlements',
       pageSize: 2, scanLimit: 50, cursorKey: 'synthetic-billing-cursor-key-32-bytes-or-more',
     } } : {}),
     errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
@@ -8234,6 +8235,119 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
     assert.equal(nextDetail.value.bill.dueFen, originalCommission.commissionFen);
     assert.equal(nextDetail.value.allocations.reduce((sum, a) => sum + a.amountFen, 0), originalCommission.commissionFen);
     assert.deepEqual(f.read('synthetic_bill_bills', bill.billId), oldSnapshot);
+    await t.test('FR00-152 case approvals settle old debt in an empty month and recover without a bill', async () => {
+      const { cases, caseActions, adminAccess, settlements, credits, allocations, bills, dues, adjustments } = trusted.errandBilling;
+      const boundary = Date.UTC(year, m + 2, 1) - 28800000;
+      const emptyMonth = new Date(boundary - 1 + 28800000).toISOString().slice(0, 7);
+      const followingMonth = new Date(boundary + 28800000).toISOString().slice(0, 7);
+      const issueMonth = (month, lookupOnly = false, account = 'applicant') => gateway.issueErrandBill(
+        account, { month }, { ...job, objectId: account, month, requestId: '152-issue' }, lookupOnly);
+      const target = { type: 'commission', id: newTrade._id };
+      const closedAt = boundary - 86400000;
+      const closedCase = { kind: 'investigation', target, reporterId: owner, state: 'closed', closedAt, conclusion: 'verified' };
+      const actorId = '152-reviewer';
+      const action = { caseId: '152-case', target, ownerId: 'applicant', actorId, amountFen: 38,
+        action: 'credit.approved', afterState: 'closed', reason: 'verified', createdAt: boundary - 1 };
+      const grant = { accountId: actorId, permissions: ['credit.approve'], commissionIds: [target.id],
+        state: 'active', grantedAt: closedAt, revokedAt: boundary };
+      f.seed(cases, action.caseId, closedCase);
+      f.seed(caseActions, '152-action', action);
+      clock = boundary + 600000;
+      const run = () => issueMonth(emptyMonth);
+      const snapshot = () => [bills, dues, allocations, credits, settlements, tables.controls].map(name => f.all(name));
+      const before = snapshot();
+      assert.equal((await run()).status, 'unknown');
+      f.seed(adminAccess, actorId, grant);
+      f.removeFixture(cases, action.caseId);
+      assert.equal((await run()).status, 'unknown');
+      for (const patch of [{ kind: 'correction' }, { state: 'pending' }, { closedAt: boundary }]) {
+        f.seed(cases, action.caseId, { ...closedCase, ...patch });
+        assert.equal((await run()).status, 'unknown');
+      }
+      f.seed(cases, action.caseId, closedCase);
+      for (const patch of [{ amountFen: 39 }, { amountFen: 0 }, { amountFen: 1.5 }, { createdAt: closedAt - 1 },
+        { target: { type: 'commission', id: buyTrade } }, { reason: '' }]) {
+        f.seed(caseActions, '152-action', { ...action, ...patch });
+        assert.equal((await run()).status, 'unknown');
+        assert.deepEqual(snapshot(), before);
+      }
+      f.seed(caseActions, '152-action', action);
+      for (const patch of [{ permissions: ['case.handle'] }, { commissionIds: [buyTrade] },
+        { grantedAt: boundary }, { revokedAt: action.createdAt }]) {
+        f.seed(adminAccess, actorId, { ...grant, ...patch });
+        assert.equal((await run()).status, 'unknown');
+      }
+      f.seed(adminAccess, actorId, grant);
+      f.seed(caseActions, '152-duplicate', action);
+      assert.equal((await run()).status, 'unknown');
+      f.seed(caseActions, '152-duplicate', { ...action, ownerId: owner });
+      assert.equal((await run()).status, 'unknown');
+      assert.equal((await issueMonth(emptyMonth, false, owner)).status, 'unknown');
+      f.removeFixture(caseActions, '152-duplicate');
+      f.seed(caseActions, '152-action', { ...action, ownerId: owner });
+      assert.equal((await issueMonth(emptyMonth, false, owner)).status, 'unknown');
+      f.seed(caseActions, '152-action', action);
+      f.seed(adjustments, '152-conflict', { caseId: action.caseId, commissionId: target.id, state: 'pending' });
+      assert.equal((await run()).status, 'unknown');
+      f.removeFixture(adjustments, '152-conflict');
+      f.seed(cases, '152-next', closedCase);
+      f.seed(caseActions, '152-next-action', { ...action, caseId: '152-next', createdAt: boundary, amountFen: 37 });
+      for (const name of [credits, allocations, settlements]) {
+        f.failInsert(name);
+        assert.equal((await run()).status, 'unknown');
+        f.failInsert(undefined);
+        assert.deepEqual(snapshot(), before);
+        assert.equal((await issueMonth(emptyMonth, true)).status, 'unknown');
+      }
+      f.onCommit(({ writes }) => {
+        if (![...writes.keys()].some(k => k.startsWith(settlements + '/'))) return false;
+        f.onCommit(undefined);
+        return true;
+      });
+      assert.equal((await run()).status, 'unknown');
+      const offset = f.calls.length;
+      const recovered = await issueMonth(emptyMonth, true);
+      assert.equal(recovered.status, 'succeeded', JSON.stringify(recovered));
+      assert.equal(recovered.value.state, 'credit-only');
+      assert.equal(recovered.value.appliedFen, 38);
+      assert.equal(recovered.value.billId, undefined);
+      assert.equal(recovered.value.dueAt, undefined);
+      assert.equal(recovered.value.creditIds.length, 1);
+      assert.equal((await issueMonth(emptyMonth, true, owner)).status, 'unknown');
+      assert.deepEqual(await run(), recovered);
+      for (const patch of [{ amountFen: 37 }, { ownerId: owner }]) {
+        f.seed(caseActions, '152-action', { ...action, ...patch });
+        assert.equal((await run()).status, 'unknown');
+        assert.deepEqual(await issueMonth(emptyMonth, true), recovered);
+      }
+      f.seed(caseActions, '152-action', action);
+      f.removeFixture(caseActions, '152-action');
+      assert.equal((await run()).status, 'unknown');
+      f.seed(caseActions, '152-action', action);
+      assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+      assert.deepEqual(f.all(bills), before[0]);
+      assert.equal(f.all(dues).length, before[1].length);
+      assert.equal(f.all(credits).filter(c => c.source.type === 'case').length, 1);
+      const first = f.read(credits, recovered.value.creditIds[0]);
+      assert.equal(first.source.id, action.caseId);
+      assert.equal(first.ownerId, 'applicant');
+      const applied = recovered.value.allocationIds.map(id => f.read(allocations, id));
+      assert.deepEqual(applied.map(a => [a.billId, a.amountFen]), [[bill.billId, 37], [nextBill.value.billId, 1]]);
+      for (const id of [bill.billId, nextBill.value.billId]) {
+        const details = await cloud('bill', query('get', id), provider);
+        assert.ok(details.value.credits.some(c => c.creditId === first._id && c.source.id === action.caseId));
+      }
+      clock = Date.UTC(year, m + 3, 1, 0, 10) - 28800000;
+      assert.equal((await issueMonth(followingMonth)).status, 'unknown');
+      f.seed(adminAccess, actorId, { ...grant, revokedAt: boundary + 1 });
+      const following = await issueMonth(followingMonth);
+      assert.equal(following.status, 'succeeded', JSON.stringify(following));
+      assert.equal(following.value.appliedFen, 37);
+      assert.deepEqual(await issueMonth(emptyMonth, true), recovered);
+      assert.deepEqual(await run(), recovered);
+      assert.equal(f.all(settlements).length, 2);
+      assert.deepEqual(f.all(bills), before[0]);
+    });
     // A later source cannot silently alter an already published account-month bill.
     f.seed(commissions, '150-late', { ...originalCommission, _id: '150-late', tradeId: '150-late' });
     assert.deepEqual(await issue(), recovered);

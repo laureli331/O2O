@@ -1,6 +1,7 @@
 import { calculateCommissionFen } from '../contracts/commission-policy';
 import { isCnyFen } from '../contracts/money';
 import { planCreditAllocations } from './bill-credit-allocation';
+import { verifyCaseCredit } from './case-credit-evidence';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 
 type Row = Record<string, unknown>;
@@ -33,12 +34,14 @@ export interface ErrandBillingPorts<T> extends AccountWriteControlStore<T> {
   readonly inventory: (tx: T, account: string, month: string) => Promise<unknown>;
   readonly findBill: (tx: T, account: string, month: string) => Promise<unknown>;
   readonly readBill: (tx: T, key: string) => Promise<unknown>;
+  readonly readSettlement?: (tx: T, key: string) => Promise<unknown>;
+  readonly readCredit?: (tx: T, key: string) => Promise<unknown>;
   readonly listBills: (tx: T, account: string) => Promise<unknown>;
   readonly listItems: (tx: T, bill: string) => Promise<unknown>;
   readonly listDues: (tx: T, item: string) => Promise<unknown>;
   readonly ledger: (tx: T, account: string) => Promise<unknown>;
   readonly update: (tx: T, collection: 'credits' | 'dues', key: string, value: Row) => Promise<void>;
-  readonly insert: (tx: T, collection: 'bills' | 'items' | 'dues' | 'credits' | 'allocations', key: string, value: Row) => Promise<void>;
+  readonly insert: (tx: T, collection: 'bills' | 'items' | 'dues' | 'credits' | 'allocations' | 'settlements', key: string, value: Row) => Promise<void>;
 }
 function complete(v: unknown): unknown[] {
   if (!row(v) || v.complete !== true || !Array.isArray(v.items)) throw Error('BILL_BATCH_INCOMPLETE');
@@ -73,6 +76,24 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
     if (!validBill(b, account, month) || !equal(b, await p.readBill(tx, b._id as string))) throw Error('BILL_KEY_CONFLICT');
     await lines(tx, b);
     return b;
+  }
+  async function outcome(tx: T, account: string, month: string) {
+    const bill = await existing(tx, account, month);
+    const settlementId = key(['settlement', account, month]);
+    const receipt = p.readSettlement ? await p.readSettlement(tx, settlementId) : null;
+    if (receipt === null) return bill ? summary(bill) : null;
+    if (bill || !row(receipt) || receipt._id !== settlementId || receipt.ownerId !== account
+      || receipt.month !== month || receipt.state !== 'credit-only' || !time(receipt.settledAt)
+      || receipt.settledAt < billScheduledAt(month) || !fen(receipt.appliedFen)
+      || !Array.isArray(receipt.creditIds) || !receipt.creditIds.every(id)
+      || !Array.isArray(receipt.allocationIds) || !receipt.allocationIds.every(id)
+      || new Set(receipt.creditIds).size !== receipt.creditIds.length
+      || new Set(receipt.allocationIds).size !== receipt.allocationIds.length
+      || (receipt.appliedFen === 0) !== (receipt.allocationIds.length === 0)
+      || (!receipt.creditIds.length && !receipt.allocationIds.length))
+      throw Error('BILL_KEY_CONFLICT');
+    return { settlementId, month, state: receipt.state, settledAt: receipt.settledAt,
+      appliedFen: receipt.appliedFen, creditIds: receipt.creditIds, allocationIds: receipt.allocationIds };
   }
   async function lines(tx: T, b: Row) {
     const items = complete(await p.listItems(tx, b._id as string));
@@ -132,46 +153,94 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
       throw Error('BILL_AMOUNT_INVALID');
     return result.sort((a, b) => Number(a.item.lineNo) - Number(b.item.lineNo));
   }
+  async function checkedCommission(tx: T, account: string, trade: string) {
+      const c = await p.readCommission(tx, trade);
+      const t = await p.readTrade(tx, trade);
+      const binding = await p.readBinding(tx, trade, account);
+      if (!row(c) || c._id !== trade || c.tradeId !== trade || c.debtorId !== account || c.accountId !== account
+        || !time(c.formedAt) || beijingBillingMonth(c.formedAt) !== c.month
+        || !id(c.policyId) || !id(c.termsId) || !isCnyFen(c.basisFen) || !fen(c.rateBps) || c.capFen !== null
+        || !row(c.commissionTerms) || c.commissionTerms.rateBasisPoints !== c.rateBps || c.commissionTerms.capFen !== c.capFen
+        || !fen(c.commissionFen) || calculateCommissionFen(c.basisFen, { rateBasisPoints: c.rateBps, capFen: null }) !== c.commissionFen
+        || !row(t) || t._id !== trade || t.state !== 'ended' || t.applicantAccountId !== account
+        || t.feeObjectionId != null || t.openObjectionId != null || t.pendingFeeId != null
+        || t.termsId !== c.termsId || t.policyId !== c.policyId || !row(t.commissionTerms)
+        || t.commissionTerms.rateBasisPoints !== c.rateBps || t.commissionTerms.capFen !== null
+        || !time(t.endedAt) || !time(t.dueAt) || t.endedAt <= t.dueAt || c.formedAt < t.endedAt
+        || !row(binding) || !row(binding.terms) || binding.terms.serviceFeeFen !== c.basisFen)
+        throw Error('BILL_BATCH_INCOMPLETE');
+      return c;
+    }
+  async function creditInventory(tx: T, account: string, month: string, replay: boolean) {
+    const ledger = await p.ledger(tx, account);
+    if (!row(ledger) || ledger.complete !== true || !Array.isArray(ledger.credits)
+      || !Array.isArray(ledger.dues) || !Array.isArray(ledger.allocations) || !Array.isArray(ledger.approvedAdjustments)
+      || !Array.isArray(ledger.bills))
+      throw Error('BILL_BATCH_INCOMPLETE');
+    const credits: Row[] = [];
+    const newCredits: Row[] = [];
+    const caseCredits = new Map<string, Row>();
+    const proofs = ledger.caseApprovals === undefined ? [] : ledger.caseApprovals;
+    if (!Array.isArray(proofs)) throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
+    for (const proof of proofs) {
+      if (!row(proof) || !row(proof.action) || !row(proof.action.target) || !id(proof.action.target.id)
+        || !time(proof.action.createdAt) || !p.readCredit) throw Error('BILL_CASE_CREDIT_PROOF_REQUIRED');
+      if (beijingBillingMonth(proof.action.createdAt) > month) continue;
+      const commission = await checkedCommission(tx, account, proof.action.target.id);
+      const approved = verifyCaseCredit(account, proof, commission, ledger.approvedAdjustments);
+      const creditId = key(['credit', 'case', approved.caseId]);
+      if (caseCredits.has(creditId)) throw Error('BILL_CREDIT_INVALID');
+      const expected = { _id: creditId, ownerId: account, source: { type: 'case', id: approved.caseId },
+        amountFen: approved.amountFen, approvedAt: approved.approvedAt };
+      caseCredits.set(creditId, expected);
+      const prior = await p.readCredit(tx, creditId);
+      if (prior === null) {
+        if (replay || beijingBillingMonth(approved.approvedAt) !== month) throw Error('BILL_CREDIT_INVALID');
+        newCredits.push({ ...expected, usedFen: 0, state: 'approved' });
+      } else if (!equal(expected, prior) || !ledger.credits.some(c => row(c) && c._id === creditId && equal(c, prior)))
+        throw Error('BILL_CREDIT_INVALID');
+    }
+    for (const c of ledger.credits) {
+      if (!row(c) || !row(c.source) || !id(c.source.id) || !id(c._id)) throw Error('BILL_CREDIT_INVALID');
+      if (c.source.type === 'case') {
+        if (!time(c.approvedAt)) throw Error('BILL_CREDIT_INVALID');
+        if (beijingBillingMonth(c.approvedAt) > month) {
+          if (!replay && c.usedFen !== 0) throw Error('BILL_CREDIT_INVALID');
+          continue;
+        }
+        const expected = caseCredits.get(c._id);
+        if (!expected || !equal(expected, c)) throw Error('BILL_CREDIT_INVALID');
+        credits.push({ ...c });
+      }
+    }
+    return { ledger: { bills: ledger.bills, dues: ledger.dues, credits: ledger.credits,
+      allocations: ledger.allocations, approvedAdjustments: ledger.approvedAdjustments }, credits, newCredits };
+  }
   async function issue(account: string, month: string) {
     if (!id(account) || !billingMonth(month)) throw Error('MONTH_INVALID');
     return p.atomic(async tx => {
-      const old = await existing(tx, account, month);
-      if (old) return summary(old);
+      const old = await outcome(tx, account, month);
+      if (old) {
+        if (p.readCredit) await creditInventory(tx, account, month, true);
+        return old;
+      }
       if (p.now() < billScheduledAt(month)) throw Error('BILL_NOT_SCHEDULED');
       const source = await p.inventory(tx, account, month);
       const ids = complete(source);
       if (!row(source) || !Array.isArray(source.adjustments)) throw Error('BILL_BATCH_INCOMPLETE');
       const adjustments = source.adjustments;
-      if ((!ids.length && !adjustments.length) || !ids.every(id) || new Set(ids).size !== ids.length) throw Error('BILL_BATCH_INCOMPLETE');
+      if (!ids.every(id) || new Set(ids).size !== ids.length) throw Error('BILL_BATCH_INCOMPLETE');
       const billId = key(['bill', account, month]);
       if (await p.readBill(tx, billId) !== null) throw Error('BILL_KEY_CONFLICT');
       const values: { id: string; source: { type: string; id: string }; amount: number }[] = [];
       let gross = 0, positive = 0;
-      async function checkedCommission(trade: string) {
-        const c = await p.readCommission(tx, trade);
-        const t = await p.readTrade(tx, trade);
-        const binding = await p.readBinding(tx, trade, account);
-        if (!row(c) || c._id !== trade || c.tradeId !== trade || c.debtorId !== account || c.accountId !== account
-          || !time(c.formedAt) || beijingBillingMonth(c.formedAt) !== c.month
-          || !id(c.policyId) || !id(c.termsId) || !isCnyFen(c.basisFen) || !fen(c.rateBps) || c.capFen !== null
-          || !row(c.commissionTerms) || c.commissionTerms.rateBasisPoints !== c.rateBps || c.commissionTerms.capFen !== c.capFen
-          || !fen(c.commissionFen) || calculateCommissionFen(c.basisFen, { rateBasisPoints: c.rateBps, capFen: null }) !== c.commissionFen
-          || !row(t) || t._id !== trade || t.state !== 'ended' || t.applicantAccountId !== account
-          || t.feeObjectionId != null || t.openObjectionId != null || t.pendingFeeId != null
-          || t.termsId !== c.termsId || t.policyId !== c.policyId || !row(t.commissionTerms)
-          || t.commissionTerms.rateBasisPoints !== c.rateBps || t.commissionTerms.capFen !== null
-          || !time(t.endedAt) || !time(t.dueAt) || t.endedAt <= t.dueAt || c.formedAt < t.endedAt
-          || !row(binding) || !row(binding.terms) || binding.terms.serviceFeeFen !== c.basisFen)
-          throw Error('BILL_BATCH_INCOMPLETE');
-        return c;
-      }
       function add(type: string, sourceId: string, amount: number) {
         gross += amount; positive += Math.max(0, amount);
         if (!Number.isSafeInteger(gross) || !Number.isSafeInteger(positive)) throw Error('BILL_AMOUNT_INVALID');
         values.push({ id: key(['item', type, sourceId]), source: { type, id: sourceId }, amount });
       }
       for (const trade of [...ids].sort()) {
-        const c = await checkedCommission(trade);
+        const c = await checkedCommission(tx, account, trade);
         if (c.month !== month) throw Error('BILL_BATCH_INCOMPLETE');
         add('commission', trade, Number(c.commissionFen));
       }
@@ -179,15 +248,11 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
       for (const a of adjustments) {
         if (!row(a) || !id(a._id) || seenAdjustments.has(a._id) || !id(a.commissionId)
           || a.state !== 'approved' || a.month !== month || !integer(a.deltaFen)) throw Error('BILL_ADJUSTMENT_INVALID');
-        await checkedCommission(a.commissionId);
+        await checkedCommission(tx, account, a.commissionId);
         seenAdjustments.add(a._id);
         add('adjustment', a._id, a.deltaFen);
       }
-      const ledger = await p.ledger(tx, account);
-      if (!row(ledger) || ledger.complete !== true || !Array.isArray(ledger.credits)
-        || !Array.isArray(ledger.dues) || !Array.isArray(ledger.allocations) || !Array.isArray(ledger.approvedAdjustments)
-        || !Array.isArray(ledger.bills))
-        throw Error('BILL_BATCH_INCOMPLETE');
+      const { ledger, credits, newCredits } = await creditInventory(tx, account, month, false);
       const publishedNegative = new Set<string>();
       for (const b of ledger.bills) {
         if (!validBill(b, account)) throw Error('BILL_NOT_ISSUED');
@@ -196,9 +261,10 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
         for (const { item } of await lines(tx, b)) if (Number(item.amountFen) < 0 && row(item.source)
           && item.source.type === 'adjustment' && id(item.source.id)) publishedNegative.add(item.source.id);
       }
-      const credits: Row[] = [];
       for (const c of ledger.credits) {
-        if (!row(c) || !row(c.source) || c.source.type !== 'adjustment' || !id(c.source.id)
+        if (!row(c) || !row(c.source) || !id(c.source.id) || !id(c._id)) throw Error('BILL_CREDIT_INVALID');
+        if (c.source.type === 'case') continue;
+        if (c.source.type !== 'adjustment'
           || c._id !== key(['credit', c.source.id])) throw Error('BILL_CREDIT_INVALID');
         const sourceId = c.source.id;
         if (!seenAdjustments.has(sourceId) && !publishedNegative.has(sourceId)) throw Error('BILL_CREDIT_INVALID');
@@ -208,7 +274,7 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
           throw Error('BILL_CREDIT_INVALID');
         credits.push({ ...c });
       }
-      const newCredits: Row[] = [];
+      credits.push(...newCredits);
       for (const a of adjustments) {
         if (!row(a) || !id(a._id) || !integer(a.deltaFen) || a.deltaFen >= 0) continue;
         const creditId = key(['credit', a._id]);
@@ -221,7 +287,7 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
           credits.push(credit); newCredits.push(credit);
         }
       }
-      for (const sourceId of publishedNegative) if (!credits.some(c => row(c.source) && c.source.id === sourceId))
+      for (const sourceId of publishedNegative) if (!credits.some(c => row(c.source) && c.source.type === 'adjustment' && c.source.id === sourceId))
         throw Error('BILL_CREDIT_INVALID');
       const creditUsage = new Map<string, number>(), dueUsage = new Map<string, number>();
       const allocationKeys = new Set<string>();
@@ -252,12 +318,15 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
       }));
       const allDues = [...ledger.dues.map(d => row(d) ? { ...d } : d), ...newDues];
       const plans = planCreditAllocations(account, credits, allDues);
+      if (!values.length && (!p.readSettlement || (!newCredits.length && !plans.length)))
+        throw Error('BILL_BATCH_INCOMPLETE');
       const dueById = new Map<string, Row>();
       for (const d of allDues) if (row(d) && id(d._id)) dueById.set(d._id, d);
       const creditById = new Map(credits.map(c => [String(c._id), c]));
       const newDueIds = new Set(newDues.map(d => String(d._id)));
       const newCreditIds = new Set(newCredits.map(c => String(c._id)));
-      const currentCreditIds = new Set(credits.filter(c => row(c.source) && seenAdjustments.has(String(c.source.id))).map(c => String(c._id)));
+      const currentCreditIds = new Set(credits.filter(c => row(c.source) && c.source.type === 'adjustment'
+        && seenAdjustments.has(String(c.source.id))).map(c => String(c._id)));
       const changedDues = new Set<string>(), changedCredits = new Set<string>();
       const sequence = new Map<string, number>();
       for (const a of ledger.allocations) if (row(a) && row(a.source) && a.source.type === 'credit' && id(a.source.id) && integer(a.seq))
@@ -305,6 +374,18 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
         await p.update(tx, 'credits', id, { usedFen: c.usedFen, state: c.state, version: Number(c.version) + 1, updatedAt: at });
       }
       for (const a of allocationRows) await p.insert(tx, 'allocations', String(a._id), a);
+      if (!values.length) {
+        if (!p.readSettlement) throw Error('BILL_BATCH_INCOMPLETE');
+        const settlementId = key(['settlement', account, month]);
+        const appliedFen = plans.reduce((total, plan) => total + plan.amountFen, 0);
+        if (!fen(appliedFen)) throw Error('BILL_AMOUNT_INVALID');
+        const receipt = { ...base, _id: settlementId, ownerId: account, month, state: 'credit-only', settledAt: at,
+          appliedFen, creditIds: [...newCreditIds], allocationIds: allocationRows.map(a => a._id) };
+        await p.insert(tx, 'settlements', settlementId, receipt);
+        const checked = await outcome(tx, account, month);
+        if (!checked || !equal(receipt, await p.readSettlement(tx, settlementId))) throw Error('BILL_BATCH_INCOMPLETE');
+        return checked;
+      }
       await p.insert(tx, 'bills', billId, bill);
       const checked = await existing(tx, account, month);
       if (!checked || !equal(bill, checked)) throw Error('BILL_BATCH_INCOMPLETE');
@@ -313,7 +394,7 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
   }
   async function lookup(account: string, month: string) {
     if (!id(account) || !billingMonth(month)) throw Error('MONTH_INVALID');
-    return p.atomic(async tx => { const bill = await existing(tx, account, month); return bill ? summary(bill) : null; });
+    return p.atomic(tx => outcome(tx, account, month));
   }
   function project(b: Row, details: Awaited<ReturnType<typeof lines>>) {
     let paid = 0, paused = 0, outstanding = 0;
@@ -362,7 +443,8 @@ export function createErrandBilling<T>(p: ErrandBillingPorts<T>) {
       const appliedCreditIds = new Set(ledger.allocations.flatMap(a => row(a) && a.billId === billId
         && row(a.source) && a.source.type === 'credit' && id(a.source.id) ? [a.source.id] : []));
       const relatedCredits = ledger.credits.filter(c => row(c) && c.ownerId === account && row(c.source)
-        && c.source.type === 'adjustment' && (adjustmentIds.has(String(c.source.id)) || appliedCreditIds.has(String(c._id))));
+        && ((c.source.type === 'adjustment' && adjustmentIds.has(String(c.source.id)))
+          || (['adjustment', 'case'].includes(String(c.source.type)) && appliedCreditIds.has(String(c._id)))));
       const creditIds = new Set(relatedCredits.map(c => String(c._id)));
       const allocations = ledger.allocations.filter(a => row(a) && (a.billId === billId
         || (row(a.source) && a.source.type === 'credit' && creditIds.has(String(a.source.id)))));

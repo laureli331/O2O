@@ -496,6 +496,10 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 经确认，账单同时保留有符号的来源净额与实际分配结果。核准负差额先抵同账号较早到期的可缴应缴段，暂缓段跳过，余量抵本期，未用余额结转。负差额只形成一次抵扣来源。例如历史未缴80分、本期正项60分、获准负差额100分，来源净额为−40分，抵历史80分、本期20分，本期应缴40分。历史账单发布快照保留，历史应缴余额和当前状态随实际分配更新。
 
+跑腿独立案件抵扣仅限已结案且指向已核实跑腿主计佣的核查案。受益人为该笔佣金的缴佣账号。运营以独立动作 `credit.approved` 核准正整数分，单案不得超过核准时该笔最终佣金。核准动作绑定案件、目标佣金、受益账号、金额、审批人、理由和时刻。服务端核对核准时有效的 `credit.approve` 权限及目标范围。结案前核准、缺证或错配均拒绝。每案只形成一笔，已有更正记录的案件不得再作独立来源。相同请求查回原结果，金额或账号不符拒绝。
+
+独立抵扣按核准时刻的北京时间归月。先抵同账号较早到期的可缴应缴段，跳过暂缓段，余量抵本期并结转。独立抵扣只记抵扣及实际分配，抵本期部分计入 `creditUsedFen`。账单来源净额与负差额统计保持原口径。没有主计佣或更正项的月份仍可抵历史应缴，保留分配和按账号、月份查回的处理结果，不生成空账单或新缴款期限。
+
 ### 8.3 账单与缴款
 
 计划Asia/Shanghai次月1日00:10生成上月账单；计划执行不等于成功出账，失败/未知不能启动缴款期限。实际出账成功起连续72小时缴清；达到截止且未核实缴清即逾期，无自动宽限/罚金。支付请求、截图、通知送达不等于实际缴清；用实际通道可核对事实。佣金由服务者或闲置卖家主动缴纳，只收平台自身费用。
@@ -2648,7 +2652,7 @@ F21 · TX05、TX12。交易确认时锁定标准，首次计佣时锁定基数�
 
 只用于同账号佣金，优先抵最早到期项。多收待退不进入这里。
 
-**唯一约束**　`_id`。　**建议查询索引**　`ownerId+state`。
+**唯一约束**　`_id`，同一来源类型与来源 ID 只形成一笔抵扣。　**建议查询索引**　`ownerId+state`。
 
 **反向引用**　[allocations](#t-allocations).`source`。
 
@@ -3482,6 +3486,9 @@ F12 · SP10–SP12。统一关联原对象，按案件和用途授权。提醒�
 | `afterState` | String | 是 | 新状态 |
 | `reason` | String · 受限 | 是 | 运营动作理由1–1000 |
 | `evidenceIds` | String[] · FK | 条件 | 补充材料 → [files](#t-files).`_id` |
+| `target` | REF | 条件 | 独立抵扣核准时必填，指向案件对应的跑腿主计佣 |
+| `ownerId` | String · FK | 条件 | 独立抵扣核准时必填，取主计佣缴佣账号 |
+| `amountFen` | Int · 分 | 条件 | 独立抵扣核准时必填，按第8.2节核定 |
 
 <a id="t-restrictions"></a>
 
@@ -3548,6 +3555,7 @@ F12 · SP10–SP12。统一关联原对象，按案件和用途授权。提醒�
 | `state` | Enum | 是 | 有效／暂停 |
 | `grantedAt` | Date | 是 | 授予时间 |
 | `revokedAt` | Date | 条件 | 撤回时间 |
+| `commissionIds` | String[] · FK | 条件 | 独立抵扣核准时须能核实授权范围内的主计佣 |
 
 <a id="t-auditlogs"></a>
 
@@ -3858,7 +3866,7 @@ F17、F18 · SP31–SP33。候选文本仅本次页面使用，主动保存才�
 | TX09 广告时段 | 同时核对位置和经营主体的 `adCalendarLocks` 版本，更新 `adReservations` | 候选区间按左闭右开比较。任何占用新增、改期或释放都要推进两种版本。实测隔离与索引可见性后才采用，未知支付不释放 |
 | TX10 评分 | `reviewEligibility`、`ratings`、`ratingVersions`、`ratingReplies`、`ratingSummaries` | 同一方向一次修改，历史审核结果不得覆盖新版。分值与图文分开 |
 | TX11 入驻窗口 | `notifications` 与 `membershipOrders` | 站内消息真正生成后才启动适用付款时间，不等微信送达 |
-| TX12 月账单 | 先按批次准备 `billItems` 和 `dues`，核对数量、金额、来源后再发布 `bills` | 未发布的应缴段不参与查询、催缴和抵付。实际成功出账才起算。大账单分批协议仍需验证 |
+| TX12 月账单 | 先按批次准备 `billItems` 和 `dues`，核对数量、金额、来源后再发布 `bills` | 未发布的应缴段不参与查询、催缴和抵付。实际成功出账才起算。空账期的独立抵扣、历史应缴更新、分配及原键查回结果一并提交。大账单分批协议仍需验证 |
 
 **物理实现注意事项。** [CloudBase 事务文档](https://docs.cloudbase.net/database/transaction)限制事务内按文档操作，不能依赖事务内的 `where` 查询。列表筛出候选对象，事务按 ID 重读轮次、交易、库存或应缴段。用确定性 ID 处理适用的唯一写入，先验证 SDK 实际接受的 ID、并发冲突和失败回滚。不得用无条件覆盖代替独占新增。外部通知、渠道调用、AI 调用均在事务外执行。
 
@@ -6867,7 +6875,7 @@ V04、V05、V21 · SP31–SP33。AI 只生成候选，未通过 AG01 时关闭�
 | 调用方式 | 仅内部任务，目标作业参数为 objectId。objectId 填 `accountId` |
 | 权限 | 月度出账任务 |
 | 任务输入 | `month:Month` |
-| 任务输出 | `billId:Id`、`state:Str`、`itemCount:Int`、`dueFen:Fen`、`issuedAt?:Time` |
+| 任务输出 | 出账返回 `billId:Id`、`state:Str`、`itemCount:Int`、`dueFen:Fen`、`issuedAt?:Time`。仅处理抵扣时返回 `settlementId:Id`、`month:Month`、`state:credit-only`、`settledAt:Time`、`appliedFen:Fen`、`creditIds:Id[]`、`allocationIds:Id[]` |
 | 业务处理 | TX12。按主记录实际形成月和核准差额组账，冲抵已核准抵扣。整批核对后才发布并启动72小时。零应缴不虚构实收。 计划上海时间次月1日00:10运行。 |
 | 异常示例 | `BILL_BATCH_INCOMPLETE` |
 | 主要数据表 | [bills](#t-bills)、[billItems](#t-billitems)、[dues](#t-dues)、[credits](#t-credits)、[allocations](#t-allocations)、[commissions](#t-commissions)、[commissionAdjustments](#t-commissionadjustments) |
