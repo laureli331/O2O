@@ -5922,6 +5922,10 @@ for (const sameKey of [true, false]) test('FR00-133 two clients, ' + (sameKey ? 
     assert.equal(f.all(mapping.commissions).length, 0);
   };
 
+  // The publisher cannot decide or retrieve the applicant's operation.
+  assert.equal((await readOnly(() => send('fee', left, invocation, other))).error.code, 'FEE_NOT_VISIBLE');
+  assert.equal((await readOnly(() => lookup('fee', left, invocation, other))).error.code, 'FEE_NOT_VISIBLE');
+
   // Both transactions have staged admission against the same pending snapshot before either commits.
   const both = latch();
   const snapshots = [];
