@@ -47,6 +47,7 @@ import { createErrandCommissionService, createErrandReviewEligibility, verifiedE
 import { billingMonth } from '../../../../packages/shared/src/application/errand-billing';
 import { readErrandTradeBinding } from '../../../../packages/shared/src/application/errand-trade-read';
 import { createLocalErrandBilling, type LocalBillingMapping } from './errand-billing-local';
+import type { WebCreditSession } from '../../../../packages/shared/src/application/errand-case-credit-approval';
 import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
@@ -66,7 +67,8 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     /** Explicit local-only billing collections. Production mappings remain unverified. */
     readonly errandBilling?: LocalBillingMapping;
     /** Explicit local admin session and transactional audit ports for case credit approval. */
-    readonly errandBillingAdmin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'appendAudit'>;
+    readonly errandBillingAdmin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'appendAudit'>
+      & { readonly web?: WebCreditSession<SelectionTransaction> };
     /** Explicit local mappings for first ratings. No production collection mapping is implied. */
     readonly errandRatings?: {
       readonly ratings: string; readonly versions: string; readonly summaries: string; readonly outbox: string;
@@ -272,6 +274,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const billingAdmin = trusted.errandBillingAdmin;
   if (billingAdmin && (!billingMapping || typeof billingAdmin.readReviewer !== 'function'
     || typeof billingAdmin.appendAudit !== 'function')) throw Error('BILL_ADMIN_MAPPING_INVALID');
+  if (billingAdmin?.web !== undefined && (typeof billingAdmin.web?.readVerifiedSession !== 'function'
+    || typeof billingAdmin.web.readAccount !== 'function')) throw Error('BILL_ADMIN_MAPPING_INVALID');
   if (billingMapping) {
     const names = [billingMapping.bills, billingMapping.items, billingMapping.dues, billingMapping.adjustments, billingMapping.credits,
       billingMapping.allocations, billingMapping.cases, billingMapping.caseActions, billingMapping.adminAccess, billingMapping.settlements];
@@ -1059,6 +1063,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   }
   return { issueErrandBill, readErrandBills: billing ? readErrandBills : undefined,
     approveErrandCaseCredit: billing?.approveCaseCredit,
+    approveWebCaseCredit: billing?.approveWebCaseCredit,
     reviewErrandRating: publication ? reviewErrandRating : undefined, publicErrandRatings: publication ? publicErrandRatings : undefined,
     rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup' | 'reply' | 'mine') => rating(input, context, mode) : undefined,
     readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),

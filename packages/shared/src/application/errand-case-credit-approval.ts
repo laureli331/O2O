@@ -9,6 +9,12 @@ import type { ErrandPublicationPorts } from './errand-rating-publication';
 import { supplementId as id, supplementRow as row, supplementSnapshot as matches, supplementTime as positive } from './repair-supplement';
 
 const operation = 'credit.approved';
+export const webCreditOperation = 'approveErrandCaseCredit';
+export interface WebCreditSession<T> {
+  /** Verify the server context and read the live session in this transaction. */
+  readonly readVerifiedSession: (tx: T, context: unknown) => Promise<unknown>;
+  readonly readAccount: (tx: T, accountId: string) => Promise<unknown>;
+}
 type Row = Record<string, unknown>;
 type ApprovalPorts<T> = Pick<ErrandBillingPorts<T>, 'atomic' | 'now' | 'hash' | 'readAccountControl' | 'updateAccountControlIfCurrent'>
   & Pick<ErrandPublicationPorts<T>, 'readReviewer' | 'readReceipt' | 'createReceipt' | 'appendAudit'> & {
@@ -22,34 +28,44 @@ type ApprovalPorts<T> = Pick<ErrandBillingPorts<T>, 'atomic' | 'now' | 'hash' | 
     insertAction: (tx: T, key: string, value: Row) => Promise<void>;
   };
 
-function parse(input: unknown) {
+function parse(input: unknown, expectedOperation: string) {
   const data = copyData(input);
   const query = parseOperationResultQuery(data);
   if (query) {
-    if (query.payload.module !== 'admin' || query.payload.originalOperation !== operation) return null;
+    if (query.payload.module !== 'admin' || query.payload.originalOperation !== expectedOperation) return null;
     return { requestId: query.requestId, caseId: query.objectId, key: query.payload.originalOperationKey, command: null };
   }
   const parsed = parseCommandEnvelope(data);
   if (!parsed.ok) return null;
   const { requestId, objectId, operationKey, expectedVersion, payload } = parsed.value;
-  if (parsed.value.operation !== operation || !id(requestId) || !id(objectId) || !positive(expectedVersion)
+  if (parsed.value.operation !== expectedOperation || !id(requestId) || !id(objectId) || !positive(expectedVersion)
     || !row(payload) || Object.keys(payload).some(k => !['commissionId', 'amountFen', 'reason'].includes(k))
     || !id(payload.commissionId) || !positive(payload.amountFen) || !id(payload.reason) || payload.reason.length > 1000) return null;
   return { requestId, caseId: objectId, key: operationKey, command: { expectedVersion,
     commissionId: payload.commissionId, amountFen: payload.amountFen, reason: payload.reason } };
 }
 
-/** Local admin command. Only the verified session supplies the actor. The grant is read in the transaction. */
-export function createErrandCaseCreditApproval<T>(p: ApprovalPorts<T>) {
+async function webActor<T>(web: WebCreditSession<T>, tx: T, context: unknown, now: () => number) {
+  const session = await web.readVerifiedSession(tx, context);
+  if (!row(session) || session.channel !== 'admin-web' || session.state !== 'active'
+    || !id(session.accountId) || !positive(session.expiresAt)) return null;
+  const account = await web.readAccount(tx, session.accountId);
+  if (!row(account) || account._id !== session.accountId || account.realm !== '后台'
+    || account.state !== '正常' || account.closedAt != null || session.expiresAt <= now()) return null;
+  return session.accountId;
+}
+
+/** Both entry points share the original operation, receipt scope and audit identity. */
+export function createErrandCaseCreditApproval<T>(p: ApprovalPorts<T>, web?: WebCreditSession<T>) {
   return async (input: unknown, context: unknown) => {
     let request: ReturnType<typeof parse>;
-    try { request = parse(input); } catch { return { status: 'invalid' } as const; }
+    try { request = parse(input, web ? webCreditOperation : operation); } catch { return { status: 'invalid' } as const; }
     if (!request) return { status: 'invalid' } as const;
     const { requestId, caseId, key, command } = request;
     try {
       return await p.atomic(async tx => {
-        const actorId = (await p.readReviewer(tx, context))?.id;
-        if (!id(actorId)) return { status: 'forbidden' } as const;
+        const actorId = web ? await webActor(web, tx, context, p.now) : (await p.readReviewer(tx, context))?.id;
+        if (!id(actorId)) return { status: web ? 'unauthenticated' : 'forbidden' } as const;
         const access = await p.readAccess(tx, actorId);
         const c = await p.readCase(tx, caseId);
         const at = p.now();
@@ -102,6 +118,8 @@ export function createErrandCaseCreditApproval<T>(p: ApprovalPorts<T>) {
         const value = { actionId, caseId, commissionId, ownerId, amountFen: command.amountFen, approvedAt: at };
         const receipt = { ...base, _id: receiptId, accountId: actorId, objectId: caseId, operation,
           digest: digest(command.expectedVersion, command.amountFen, command.reason), requestId, value };
+        // Revocation, logout and account changes must advance this same control in their transaction.
+        if (web && actorId !== ownerId) await claimAccountWriteControl(tx, actorId, p);
         await claimAccountWriteControl(tx, ownerId, p);
         await p.insertAction(tx, actionId, action);
         await p.createReceipt(tx, receiptId, receipt);

@@ -8472,6 +8472,170 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
       assert.deepEqual(await run(), recovered);
       assert.equal(f.all(settlements).length, 2);
       assert.deepEqual(f.all(bills), before[0]);
+      await t.test('FR00-154 isolates web sessions and serializes approval against revocation', async () => {
+        const sessions = 'synthetic_web_sessions', accounts = 'synthetic_admin_accounts';
+        const web = {}, duty = {}, other = {};
+        const verified = new WeakMap([[web, 'main'], [duty, 'duty'], [other, 'other']]);
+        const session = { channel: 'admin-web', state: 'active', accountId: actorId, expiresAt: clock + 10000 };
+        const account = { realm: '后台', state: '正常' };
+        const access = { ...grant, revokedAt: null };
+        f.seed(accounts, actorId, account);
+        f.seed(accounts, 'reviewer', account);
+        f.seed(sessions, 'main', session);
+        f.seed(sessions, 'duty', { ...session, channel: 'mini-duty' });
+        f.seed(sessions, 'other', { ...session, accountId: 'reviewer' });
+        f.seed(adminAccess, actorId, access);
+        f.seed(adminAccess, 'reviewer', { ...access, accountId: 'reviewer' });
+        f.seed(tables.controls, actorId, { accountId: actorId, revision: 0 });
+        const admin = { ...trusted.errandBillingAdmin, web: {
+          readVerifiedSession: async (tx, context) => verified.has(context)
+            ? readCloudBaseTransactionDocument(tx, sessions, verified.get(context)) : null,
+          readAccount: (tx, id) => readCloudBaseTransactionDocument(tx, accounts, id),
+        } };
+        const bind = () => bundle.bindLocalRuntime(f.database, notifications, {
+          ...config, time: { ...config.time, nowMilliseconds: () => clock },
+          publicRepair: { ...trusted, errandBillingAdmin: admin }, getWXContext: () => wx,
+        });
+        const first = bind(), second = bind();
+        const operation = 'approveErrandCaseCredit';
+        const path = '/admin/v1/admin/' + operation, lookupPath = '/admin/v1/operation/getResult';
+        const command = { protocolVersion: 1, requestId: '154-command', operation, objectId: '154-case',
+          expectedVersion: 3, operationKey: '154-key', payload: { commissionId: target.id, amountFen: 1, reason: 'verified' } };
+        const query = { protocolVersion: 1, requestId: '154-query', objectId: command.objectId, operation: 'getResult',
+          payload: { module: 'admin', originalOperation: operation, originalOperationKey: command.operationKey } };
+        const submit = (input = command, context = web, instance = first) =>
+          instance.http('POST', input.operation === 'getResult' ? lookupPath : path, JSON.stringify(input), context);
+        const body = async (...args) => JSON.parse((await submit(...args)).body);
+        const state = () => [caseActions, config.collections.idempotency, 'synthetic_errand_rating_audit',
+          tables.controls, credits, allocations].map(name => f.all(name));
+        const noWrites = async (checks) => {
+          const from = f.calls.length, prior = state();
+          await checks();
+          assert.deepEqual(state(), prior);
+          assert.equal(f.calls.slice(from).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+        };
+        f.seed(cases, command.objectId, closedCase);
+        await noWrites(async () => {
+          assert.equal((await gateway.http('POST', path, JSON.stringify(command), web)).statusCode, 404);
+          assert.equal((await first.http('GET', path, '{}', web)).statusCode, 405);
+          assert.equal((await first.http('POST', path, '{', web)).statusCode, 400);
+          assert.equal((await first.http('POST', path, JSON.stringify(query), web)).statusCode, 400);
+          assert.equal((await first.http('POST', lookupPath, JSON.stringify(command), web)).statusCode, 400);
+          assert.equal((await first.http('POST', '/api/v1/admin/' + operation, JSON.stringify(command), web)).statusCode, 404);
+          assert.equal((await first.http('POST', '/api/v1/operation/getResult', JSON.stringify(query), web)).statusCode, 404);
+          assert.equal((await first.cloud({ module: 'admin', request: command }, web)).transportError, 'ROUTE_NOT_FOUND');
+          assert.equal((await first.cloud({ module: 'operation', request: query }, web)).transportError, 'ROUTE_NOT_FOUND');
+          assert.equal((await first.wechat({ module: 'admin', request: command, expectedAccountId: owner }, invocation)).transportError, 'ACCESS_DENIED');
+          for (const context of [provider, duty, replyReviewerContext, { ...session }, null]) {
+            assert.equal((await submit(command, context)).statusCode, 401);
+            assert.equal((await submit(query, context)).statusCode, 401);
+          }
+          for (const input of [{ ...command, actorId }, { ...command, operation: 'credit.approved' },
+            { ...command, payload: { ...command.payload, permissions: access.permissions } },
+            { ...query, payload: { ...query.payload, originalOperation: 'credit.approved' } },
+            { ...query, payload: { ...query.payload, module: 'operation' } }])
+            assert.equal((await submit(input)).statusCode, 400);
+          for (const change of [{ state: '已注销' }, { realm: '微信' }, { closedAt: clock }]) {
+            f.seed(accounts, actorId, { ...account, ...change });
+            assert.equal((await submit()).statusCode, 401);
+          }
+          f.seed(accounts, actorId, account);
+          for (const change of [{ permissions: ['case.handle'] }, { permissions: ['review.rating.decide'] },
+            { permissions: ['commission.adjust'] }, { grantedAt: clock + 1 }, { revokedAt: clock },
+            { state: 'paused' }, { commissionIds: [buyTrade] }]) {
+            f.seed(adminAccess, actorId, { ...access, ...change });
+            assert.equal((await submit()).statusCode, 403);
+            assert.equal((await submit(query)).statusCode, 403);
+          }
+          f.seed(adminAccess, actorId, access);
+          const old = { ...command, objectId: caseId, operationKey: '153-other', payload: {
+            commissionId: target.id, amountFen: 38, reason: 'verified' } };
+          const oldQuery = { ...query, objectId: caseId, payload: { ...query.payload, originalOperationKey: old.operationKey } };
+          const original = await body(old);
+          assert.equal(original.requestId, '153-other-request');
+          assert.deepEqual((await body(oldQuery)).value.original, original);
+          assert.equal((await body(oldQuery, other)).status, 'unknown');
+          assert.equal((await body(query)).status, 'unknown');
+        });
+        for (const name of [caseActions, config.collections.idempotency, 'synthetic_errand_rating_audit']) {
+          const prior = state();
+          f.failInsert(name);
+          assert.equal((await body()).status, 'unknown');
+          f.failInsert(undefined);
+          assert.deepEqual(state(), prior);
+        }
+        // Revocation and logout use the same transactional account control as the web command.
+        const change = (collection, id, patch) => f.writeFixtures(async tx => {
+          await claimAccountWriteControl(tx, actorId, createCloudBaseSp09AccountAccess(tables).writeControl);
+          assert.equal((await tx.collection(collection).doc(id).update(patch)).updated, 1);
+        });
+        const revoke = () => change(adminAccess, actorId, { state: 'paused', revokedAt: clock });
+        const prior = state();
+        f.onCommit(async ({ writes }) => {
+          if (!writes.has(tables.controls + '/' + actorId) || ![...writes.keys()].some(k => k.startsWith(caseActions + '/'))) return false;
+          f.onCommit(undefined);
+          await revoke();
+          return false;
+        });
+        assert.equal((await body()).status, 'unknown');
+        assert.equal(f.read(tables.controls, actorId).revision, 1);
+        assert.deepEqual(state().filter((_, i) => i !== 3), prior.filter((_, i) => i !== 3));
+        assert.deepEqual(f.read(tables.controls, 'applicant'), prior[3].find(c => c.accountId === 'applicant'));
+        await noWrites(async () => {
+          assert.equal((await submit()).statusCode, 403);
+          assert.equal((await submit(query)).statusCode, 403);
+        });
+        await change(adminAccess, actorId, { state: 'active', revokedAt: null });
+        const pause = latch(), resume = latch();
+        f.onCommit(async ({ writes }) => {
+          if (!writes.has(adminAccess + '/' + actorId)) return false;
+          f.onCommit(undefined);
+          pause.release();
+          await resume.waiting;
+          return false;
+        });
+        const pending = revoke();
+        await Promise.race([pause.waiting, pending.then(() => assert.fail('revocation did not pause'))]);
+        const approved = await body(command, web, second);
+        resume.release();
+        await assert.rejects(pending, { code: 'CLOUDBASE_F09_TRANSACTION_OUTCOME_UNKNOWN' });
+        assert.equal(approved.status, 'succeeded');
+        assert.equal(f.read(tables.controls, actorId).revision, 3);
+        assert.equal(f.all(caseActions).filter(a => a.caseId === command.objectId).length, 1);
+        assert.equal(f.all(config.collections.idempotency).filter(r => r.objectId === command.objectId).length, 1);
+        assert.equal(f.all('synthetic_errand_rating_audit').filter(r => r.requestId === command.requestId).length, 1);
+        await noWrites(async () => {
+          assert.deepEqual(await body({ ...command, requestId: '154-replay' }), approved);
+          assert.deepEqual(await body(query), { status: 'succeeded', requestId: query.requestId, value: { original: approved } });
+          assert.equal((await body(query, other)).status, 'unknown');
+          assert.equal((await submit({ ...command, operationKey: '154-duplicate' })).statusCode, 409);
+        });
+        await change(sessions, 'main', { state: 'closed' });
+        await noWrites(async () => {
+          assert.equal((await submit()).statusCode, 401);
+          assert.equal((await submit(query)).statusCode, 401);
+        });
+        await change(sessions, 'main', { state: 'active', expiresAt: clock });
+        await noWrites(async () => {
+          assert.equal((await submit()).statusCode, 401);
+          assert.equal((await submit(query)).statusCode, 401);
+        });
+        await change(sessions, 'main', { expiresAt: session.expiresAt });
+        for (const changeSet of [{ permissions: ['case.handle'] }, { commissionIds: [buyTrade] }]) {
+          await change(adminAccess, actorId, changeSet);
+          await noWrites(async () => {
+            assert.equal((await submit()).statusCode, 403);
+            assert.equal((await submit(query)).statusCode, 403);
+          });
+          await change(adminAccess, actorId, access);
+        }
+        await revoke();
+        await noWrites(async () => {
+          assert.equal((await submit()).statusCode, 403);
+          assert.equal((await submit(query)).statusCode, 403);
+          assert.deepEqual(f.read(caseActions, approved.value.actionId).actorId, actorId);
+        });
+      });
     });
     // A later source cannot silently alter an already published account-month bill.
     f.seed(commissions, '150-late', { ...originalCommission, _id: '150-late', tradeId: '150-late' });

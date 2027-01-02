@@ -3,7 +3,7 @@ import { createAccountCursor, readAccountRowIds } from './notification-inbox-clo
 import { readCloudBaseTransactionDocument } from './private-address-book-cloudbase-transaction-document-reader';
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 import { verifyCommissionAdjustments } from '../../../../packages/shared/src/application/commission-adjustment-evidence';
-import { createErrandCaseCreditApproval } from '../../../../packages/shared/src/application/errand-case-credit-approval';
+import { createErrandCaseCreditApproval, type WebCreditSession } from '../../../../packages/shared/src/application/errand-case-credit-approval';
 import type { ErrandPublicationPorts } from '../../../../packages/shared/src/application/errand-rating-publication';
 import type { SelectionTransaction } from './request-selection-cloudbase-submit';
 function record(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -25,7 +25,8 @@ export function createLocalErrandBilling(p: {
   readonly readBinding: ErrandBillingPorts<SelectionTransaction>['readBinding'];
   readonly now: () => number;
   readonly hash: (text: string) => string;
-  readonly admin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'readReceipt' | 'createReceipt' | 'appendAudit'>;
+  readonly admin?: Pick<ErrandPublicationPorts<SelectionTransaction>, 'readReviewer' | 'readReceipt' | 'createReceipt' | 'appendAudit'>
+    & { readonly web?: WebCreditSession<SelectionTransaction> };
 }) {
   const c = p.mapping;
   const names = [c.bills, c.items, c.dues, c.adjustments, c.credits, c.allocations, c.cases, c.caseActions, c.adminAccess, c.settlements, p.commissions];
@@ -158,15 +159,17 @@ export function createLocalErrandBilling(p: {
       if (!record(receipt) || receipt.updated !== 1 || receipt.code) throw Error('BILL_WRITE_UNCONFIRMED');
     },
   });
-  const approveCaseCredit = p.admin && createErrandCaseCreditApproval<SelectionTransaction>({
+  const approval = p.admin && {
     ...p.admin, ...p.controls, atomic: p.atomic, now: p.now, hash: p.hash,
-    readCase: (tx, key) => read(tx, c.cases, key), readAccess, readApprovals, hasAdjustment,
+    readCase: (tx: SelectionTransaction, key: string) => read(tx, c.cases, key), readAccess, readApprovals, hasAdjustment,
     readCommission, checkedCommission: service.checkedCommission, approvedAdjustments,
-    async insertAction(tx, key, value) {
+    async insertAction(tx: SelectionTransaction, key: string, value: Record<string, unknown>) {
       const receipt = requireSingleDocumentAddReceipt(await tx.collection(c.caseActions).add(value), 'transaction');
       if (receipt.documentId !== key) throw Error('BILL_WRITE_UNCONFIRMED');
     },
-  });
+  };
+  const approveCaseCredit = approval && createErrandCaseCreditApproval(approval);
+  const approveWebCaseCredit = approval?.web && createErrandCaseCreditApproval(approval, approval.web);
   return { issue: service.issue, lookup: service.lookup, list: service.list, detail: service.detail,
-    approveCaseCredit, codec, pageSize: c.pageSize };
+    approveCaseCredit, approveWebCaseCredit, codec, pageSize: c.pageSize };
 }

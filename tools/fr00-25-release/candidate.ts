@@ -183,7 +183,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   }
   const gateway = createLocalApiGateway(bindNotificationRouterCandidate(database, { ...notifications, nowMilliseconds: config.time.nowMilliseconds,
     control: accounts.writeControl, readVerifiedInvocation,
-    findBindingsForRead: query.findBindingsForRead }), fallback, repair);
+    findBindingsForRead: query.findBindingsForRead }), fallback, repair, publicRepair?.approveWebCaseCredit);
   const wechat = publicRepair && config.getWXContext && createWechatRepairEntrypoint({
     cloud: gateway.cloud, readWechatSession: publicRepair.readWechatSession, readWechatDetail: publicRepair.readWechatDetail, roster: publicRepair.roster,
   }, { expectedWechatAppId, expectedEnvironmentId, readVerifiedInvocation: config.readVerifiedInvocation,

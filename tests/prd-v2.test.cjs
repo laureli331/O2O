@@ -155,13 +155,13 @@ test('PRD technical chapters retain source inventory and resolvable links', () =
   const anchors = [...technical.matchAll(/<a id="([^"\n]+)"><\/a>/g)].map(match => match[1]);
   const distinctAnchors = new Set(anchors);
   assert.equal(distinctAnchors.size, anchors.length);
-  for (const [prefix, count] of [['t-', 82], ['op-', 173], ['dto-', 72]]) {
+  for (const [prefix, count] of [['t-', 82], ['op-', 174], ['dto-', 72]]) {
     assert.equal(anchors.filter(anchor => anchor.startsWith(prefix)).length, count, prefix);
   }
 
   const zones = [
     ['prd-database-design', 'prd-api-design', [8, 9, 5, 8, 8, 5, 5, 6, 4, 7, 10, 7]],
-    ['prd-api-design', 'prd-source-tree', [9, 13, 16, 17, 11, 12, 9, 6, 12, 9, 15, 18, 7, 6, 13]],
+    ['prd-api-design', 'prd-source-tree', [9, 13, 16, 17, 11, 12, 9, 6, 12, 9, 15, 18, 8, 6, 13]],
   ];
   for (const [start, end, expected] of zones) {
     const chapter = section(technical, `<a id="${start}">`, `<a id="${end}">`);
@@ -230,6 +230,10 @@ test('source analysis is connected to current business rules for all API groups'
   terms(decisions, ['1A｜商家免费试用起算', '2A｜到期继续免费展示', '3A｜佣金试运营到期复核', '是否延长', '4A｜后续 Banner 首投', '首轮全平台 3 个名额', '待取证的实施项', 'SP13 真实收退款能力'], 'Decisions and evidence');
 
   const api = section(prd, '<a id="prd-api-design">', '<a id="prd-source-tree">');
+  terms(section(api, '<a id="op-admin-approveerrandcasecredit">', '### 14 AI'), [
+    'POST /admin/v1/admin/approveErrandCaseCredit', 'POST /admin/v1/operation/getResult',
+    'credit.approve', 'commissionIds', 'credit.approved', '原审批账号', 'HTTP 401', '403',
+  ], 'Admin case credit');
   terms(section(api, '<a id="op-demand-publish">', '<a id="op-demand-update">'), ['普通需求不逐帖人工预审'], 'Resident publication');
   terms(section(api, '<a id="op-post-create">', '<a id="op-post-withdraw">'), ['可保存草稿', '须有效经营版'], 'Merchant API scope');
   terms(section(api, '<a id="op-admin-restrict">', '<a id="op-admin-liftrestriction">'), ['1／3／7／30天', '封禁须经运营核准解除'], 'Operations API scope');

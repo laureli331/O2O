@@ -1111,7 +1111,7 @@ AI定制流程：填写标题/短句/宣传重点/风格、可选参考图→生
 | 01 项目导览 | [17.2 来源快照导览](#prd-historical-guide) | 对照项目入口、原型和历史源码范围 |
 | 02 后端设计 | [第 18 节](#prd-backend-design) | 复用分工、地址簿和跑腿案例、12 组事务及验收顺序 |
 | 04 数据库字典 | [第 19 节](#prd-database-design) | 核对 12 组 82 张逻辑表、字段、引用、索引候选和 13 张 ER 图 |
-| 05 API 设计 | [第 20 节](#prd-api-design) | 核对 15 组 173 个逻辑操作、权限、参数、联调与缺口 |
+| 05 API 设计 | [第 20 节](#prd-api-design) | 核对 15 组 174 个逻辑操作、权限、参数、联调与缺口 |
 | 03 完整目录树 | [第 21 节](#prd-source-tree) | 回查资料包所引用的历史路径 |
 
 第 0—16 节及专项已确认记录定义现行业务。已存在的 shared 契约、[后端架构合同](backend-architecture-contract-20261103.md)、[对象归属表](sp08-object-ownership-map-20261105.md)、[数据库能力图](sp08-database-capability-map-20261105.md)和[首批计划](first-release-plan-20261123.md)是实现与验收依据。第 18—20 节的新路径、字段、索引、状态枚举和接口错误码用于候选设计评审。采用某项候选前，回查对应业务条款、任务卡和实际证据。
@@ -1145,7 +1145,7 @@ AI定制流程：填写标题/短句/宣传重点/风格、可选参考图→生
 | 10 活动、领券与核销 | 第 11.4 节 → [活动](#t-campaigns)、[领券](#op-coupon-claim)、[核销](#op-coupon-redeem)。后续按 [经营验收记录](commerce-acceptance-20261027.md)核对库存、每账号限领、旧码及他店券拒绝、停领后旧有效券可用 |
 | 11 广告、制作与档期 | 第 11.4 节 → [档期与冲突](#t-adreservations)、[价格](#op-ad-prices)、[改档](#op-ad-reserve)。按已确认首投及常规价核对占用、价快照、投放和退款，制作订单独立验收 |
 | 12 通知、举报与后台处置 | 第 9.2、9.4 节 → [案件](#t-cases)、[站内通知](#t-notifications)、[待办](#op-admin-queue)、[限制](#op-admin-restrict)。V15/V16/V20 网页与小程序轻量入口按各自承载权限验收 |
-| 13 资金复核、运营故障与退款 | 第 6.5、8.7、9.4 节 → [保护](#t-tradeprotections)、[复核退款](#op-admin-refunddecision)、[验收恢复](#op-admin-recover)。操作依据和当前版本进入审计，实收仍以渠道事实为准 |
+| 13 资金复核、运营故障与退款 | 第 6.5、8.2、8.7、9.4 节 → [保护](#t-tradeprotections)、[独立抵扣核准](#op-admin-approveerrandcasecredit)、[复核退款](#op-admin-refunddecision)、[验收恢复](#op-admin-recover)。操作依据和当前版本进入审计，实收仍以渠道事实为准 |
 | 14 AI 整理、次数与看板 | 第 9、12 节 → [次数批次](#t-aiquotas)、[文字候选](#op-ai-organize)、[看板](#op-stats-dashboard)。用户明确采用后再决定发布；真实采集、用量与支付按对应门槛验收 |
 | 15 后台作业与接入适配 | 第 6、8、9 节 → [到期](#op-job-expiretrade)、[出账](#op-job-issuebill)、[投递](#op-job-dispatch)。调度入口及业务事实按不同证据验证，SP09 定时器沿专项任务验收 |
 
@@ -3889,7 +3889,7 @@ F17、F18 · SP31–SP33。候选文本仅本次页面使用，主动保存才�
 
 **开发评审稿 · v1 · 2026-12-20**　依据 [O2O 568a0e8](https://github.com/laureli331/O2O/tree/568a0e87523868231e6ff9c86aed41da635cf4da)、[后端设计](#prd-backend-design)与[82 张逻辑表的数据库字典](#prd-database-design)。
 
-本稿定义 **173 个逻辑操作**，包括 64 个只读查询、94 个业务命令、2 个渠道通知和 13 个内部作业。建议共用 CloudBase 云函数入口和 shared 用例，按调用主体隔离权限。一个操作不需要单独部署一个函数。路径、业务错误码、对象字段和作业名称是拟议合同，仓库尚未实现这些业务端点。
+本稿定义 **174 个逻辑操作**，包括 64 个只读查询、95 个业务命令、2 个渠道通知和 13 个内部作业。建议共用 CloudBase 云函数入口和 shared 用例，按调用主体隔离权限。一个操作不需要单独部署一个函数。[独立抵扣核准](#op-admin-approveerrandcasecredit)已确认后台映射，现有[本地合成验收](fr00-154-errand-case-credit-admin.md)覆盖核准和查回。其余候选按各自验收记录核对。
 
 **联调起点**　先验证 `addressBook.update` 与 `operation.getResult`。再用两个账号依次执行 `demand.publish`、`application.submit`、`application.ackPolicy`、`trade.selectApplicant`、`trade.get`。计佣、出账和支付各用独立证据验收。
 
@@ -4223,7 +4223,7 @@ F17、F18 · SP31–SP33。候选文本仅本次页面使用，主动保存才�
 | 10 活动、领券与核销 | 9 | [campaign.submit](#op-campaign-submit)、[campaign.revise](#op-campaign-revise)、[campaign.list](#op-campaign-list)、[campaign.stop](#op-campaign-stop)、[coupon.claim](#op-coupon-claim)、[coupon.mine](#op-coupon-mine)、[coupon.get](#op-coupon-get)、[coupon.previewRedemption](#op-coupon-previewredemption)、[coupon.redeem](#op-coupon-redeem) |
 | 11 广告、制作与档期 | 15 | [ad.prices](#op-ad-prices)、[ad.create](#op-ad-create)、[ad.get](#op-ad-get)、[ad.mine](#op-ad-mine)、[production.request](#op-production-request)、[production.deliver](#op-production-deliver)、[production.select](#op-production-select)、[production.feedback](#op-production-feedback)、[ad.submitCreative](#op-ad-submitcreative)、[ad.withdrawCreative](#op-ad-withdrawcreative)、[ad.availability](#op-ad-availability)、[ad.reserve](#op-ad-reserve)、[ad.live](#op-ad-live)、[ad.detail](#op-ad-detail)、[ad.stats](#op-ad-stats) |
 | 12 通知、举报与后台处置 | 18 | [notification.list](#op-notification-list)、[notification.read](#op-notification-read)、[case.report](#op-case-report)、[case.append](#op-case-append)、[case.get](#op-case-get)、[admin.queue](#op-admin-queue)、[admin.inspect](#op-admin-inspect)、[admin.review](#op-admin-review)、[admin.caseAction](#op-admin-caseaction)、[admin.restrict](#op-admin-restrict)、[admin.liftRestriction](#op-admin-liftrestriction)、[admin.setCommission](#op-admin-setcommission)、[admin.publishConfig](#op-admin-publishconfig)、[admin.saveCatalog](#op-admin-savecatalog)、[admin.audit](#op-admin-audit)、[case.mine](#op-case-mine)、[admin.getConfig](#op-admin-getconfig)、[admin.hideContent](#op-admin-hidecontent) |
-| 13 资金复核、运营故障与退款 | 7 | [admin.adjustCommission](#op-admin-adjustcommission)、[admin.resolveDispute](#op-admin-resolvedispute)、[admin.refundDecision](#op-admin-refunddecision)、[admin.recordGap](#op-admin-recordgap)、[admin.incident](#op-admin-incident)、[admin.recover](#op-admin-recover)、[admin.finance](#op-admin-finance) |
+| 13 资金复核、运营故障与退款 | 8 | [admin.adjustCommission](#op-admin-adjustcommission)、[admin.resolveDispute](#op-admin-resolvedispute)、[admin.refundDecision](#op-admin-refunddecision)、[admin.recordGap](#op-admin-recordgap)、[admin.incident](#op-admin-incident)、[admin.recover](#op-admin-recover)、[admin.finance](#op-admin-finance)、[admin.approveErrandCaseCredit](#op-admin-approveerrandcasecredit) |
 | 14 AI 整理、次数与看板 | 6 | [ai.quota](#op-ai-quota)、[ai.purchase](#op-ai-purchase)、[ai.organize](#op-ai-organize)、[ai.adopt](#op-ai-adopt)、[stats.myErrands](#op-stats-myerrands)、[stats.dashboard](#op-stats-dashboard) |
 | 15 后台作业与接入适配 | 13 | [job.scanDue](#op-job-scandue)、[job.expireTrade](#op-job-expiretrade)、[job.formCommission](#op-job-formcommission)、[job.issueBill](#op-job-issuebill)、[job.checkDues](#op-job-checkdues)、[job.reconcile](#op-job-reconcile)、[job.sendRefund](#op-job-sendrefund)、[job.fulfillCharge](#op-job-fulfillcharge)、[job.dispatch](#op-job-dispatch)、[job.scheduleAd](#op-job-schedulead)、[job.checkMedia](#op-job-checkmedia)、[job.recordAdStats](#op-job-recordadstats)、[job.buildMetrics](#op-job-buildmetrics) |
 
@@ -6721,6 +6721,22 @@ V15、V22 · SP13、SP20、SP29、SP30。管理账号可以给出有依据的核
 | 业务处理 | 核对案件与目标的关系，按类型只返回必要金额、相关编号和版本，不返回渠道敏感凭证。 |
 | 异常示例 | `FINANCE_SCOPE_DENIED` |
 | 主要数据表 | [cases](#t-cases)、[bills](#t-bills)、[commissions](#t-commissions)、[payments](#t-payments)、[refunds](#t-refunds)、[billDisputes](#t-billdisputes)、[adminAccess](#t-adminaccess) |
+
+<a id="op-admin-approveerrandcasecredit"></a>
+
+#### 13.08 核准跑腿独立案件抵扣 · `admin.approveErrandCaseCredit`
+
+| 项目 | 约定 |
+| --- | --- |
+| 入口 | `POST /admin/v1/admin/approveErrandCaseCredit`，正文 `operation` 为 `approveErrandCaseCredit` |
+| 调用方式 | 版本命令，带 `operationKey` 和案件 `expectedVersion`，`objectId` 为案件 ID |
+| 权限 | 仅网页主后台。服务器验证有效后台会话、共用管理账号状态、`credit.approve`、授权时段和 `commissionIds` 范围。居民端和小程序值班入口拒绝。 |
+| 请求 payload | `commissionId:Id`、`amountFen:Int`、`reason:Str`。审批人、缴佣账号和时间由服务端确定。 |
+| 成功返回 value | `actionId:Id`、`caseId:Id`、`commissionId:Id`、`ownerId:Id`、`amountFen:Int`、`approvedAt:Time` |
+| 业务处理 | 按第 8.2 节核验结案、交易、金额和更正链。服务端映射至 `credit.approved`，复用原动作、幂等回执和审计。核准与授权变更及退出须使用同一管理账号写控制。 |
+| 原键查回 | `POST /admin/v1/operation/getResult`，正文 `operation` 为 `getResult`，原模块 `admin`，原操作 `approveErrandCaseCredit`。重放与查回重新校验会话、账号、权限和目标范围，按原审批账号、案件、操作和键匹配。 |
+| 异常示例 | 会话失效或账号不可用返回 HTTP 401，撤权或越界返回 403。无可靠回执返回 `unknown`，保留原键查回。 |
+| 主要数据表 | [accounts](#t-accounts)、[adminAccess](#t-adminaccess)、[cases](#t-cases)、[commissions](#t-commissions)、[caseActions](#t-caseactions)、[commandResults](#t-commandresults)、[auditLogs](#t-auditlogs) |
 
 ### 14 AI 整理、次数与看板
 
