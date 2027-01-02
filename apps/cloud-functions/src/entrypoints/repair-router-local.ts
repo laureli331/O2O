@@ -34,6 +34,7 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/trade/getContact': { module: 'trade', operation: 'getContact' },
   '/api/v1/trade/decideChange': { module: 'trade', operation: 'decideChange' },
   '/api/v1/trade/requestCancel': { module: 'trade', operation: 'requestCancel' },
+  '/api/v1/trade/requestRelease': { module: 'trade', operation: 'requestRelease' },
   '/api/v1/account/bindPhone': { module: 'account', operation: 'bindPhone' },
 });
 const localRoutes: Readonly<Record<string, string>> = Object.freeze({
@@ -219,7 +220,7 @@ function publicCloud(module: unknown, request: unknown) {
     || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact' || operation === 'get'));
 }
 function lifecycleRoute(module: unknown, request: unknown) {
-  return record(request) && ((module === 'trade' && ['decideChange', 'requestCancel'].some(op => own(request, 'operation') === op))
+  return record(request) && ((module === 'trade' && ['decideChange', 'requestCancel', 'requestRelease'].some(op => own(request, 'operation') === op))
     || (module === 'account' && own(request, 'operation') === 'bindPhone'));
 }
 function feeOperation(path: string) {
@@ -252,7 +253,7 @@ function internalRepairJob(operation: unknown) {
 }
 function lifecycleQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return !!q && ((q.payload.module === 'trade' && ['decideChange', 'requestCancel'].includes(q.payload.originalOperation))
+  return !!q && ((q.payload.module === 'trade' && ['decideChange', 'requestCancel', 'requestRelease'].includes(q.payload.originalOperation))
     || (q.payload.module === 'account' && q.payload.originalOperation === 'bindPhone'));
 }
 function otherForm(request: Record<string, unknown>) {

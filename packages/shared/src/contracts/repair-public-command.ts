@@ -225,17 +225,39 @@ export function parseLinkedRepairProposal(input: unknown) {
 }
 
 export function parseRepairFeeObjection(input: unknown) {
+  const parsed = parseTradeObjectionCommand(input);
+  if (!parsed || parsed.operation !== 'raiseObjection' || parsed.kind !== '费用') return null;
+  const { requestId, objectId, expectedVersion, operationKey, body, feeVersionId } = parsed;
+  return { requestId, objectId, expectedVersion, operationKey, body, feeVersionId };
+}
+
+/** Text-only local objection candidate. Evidence access requires a separate verified file flow. */
+export function parseTradeObjectionCommand(input: unknown) {
   try {
     const parsed = parseCommandEnvelope(copyData(input));
     if (!parsed.ok) return null;
     const { requestId, objectId, operation, expectedVersion, operationKey, payload } = parsed.value;
-    if (operation !== 'raiseObjection' || !id(requestId) || !id(objectId) || !version(expectedVersion)
-      || !record(payload) || !only(payload, ['kind', 'body', 'feeVersionId'])
-      || payload.kind !== '费用' || typeof payload.body !== 'string'
-      || (payload.feeVersionId !== undefined && !id(payload.feeVersionId))) return null;
-    const body = payload.body.trim();
-    if (!body || Array.from(body).length > 500) return null;
-    return { requestId, objectId, expectedVersion, operationKey, body, feeVersionId: payload.feeVersionId };
+    if (!id(requestId) || !id(objectId) || !version(expectedVersion) || expectedVersion >= Number.MAX_SAFE_INTEGER
+      || !record(payload)) return null;
+    const base = { requestId, objectId, expectedVersion, operationKey };
+    if (operation === 'raiseObjection' && only(payload, ['kind', 'body', 'feeVersionId'])
+      && (payload.kind === '交付' || payload.kind === '费用') && typeof payload.body === 'string'
+      && (payload.feeVersionId === undefined || id(payload.feeVersionId))) {
+      const body = payload.body.trim();
+      return body && Array.from(body).length <= 500
+        ? { ...base, operation: 'raiseObjection', kind: payload.kind, body, feeVersionId: payload.feeVersionId } as const : null;
+    }
+    if (operation === 'requestRelease' && only(payload, ['lastNoteSeq']) && version(payload.lastNoteSeq)) {
+      return { ...base, operation: 'requestRelease', lastNoteSeq: payload.lastNoteSeq } as const;
+    }
+    if (operation === 'decideChange' && only(payload, ['decision', 'reason'])
+      && (payload.decision === '同意' || payload.decision === '拒绝')
+      && (payload.decision !== '同意' || payload.reason === undefined)
+      && (payload.reason === undefined || (typeof payload.reason === 'string' && Array.from(payload.reason.trim()).length <= 300))) {
+      return { ...base, operation: 'decideChange', decision: payload.decision,
+        reason: typeof payload.reason === 'string' ? payload.reason.trim() : undefined } as const;
+    }
+    return null;
   } catch { return null; }
 }
 

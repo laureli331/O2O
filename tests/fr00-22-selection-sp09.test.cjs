@@ -25,6 +25,8 @@ const { outputFiles: [bundle] } = buildSync({
     export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
     export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
     export { canSubmitErrandReview, createErrandReviewEligibility } from './packages/shared/src/application/errand-accounting.ts';
+    export { errandReviewId } from './packages/shared/src/application/errand-accounting.ts';
+    export { updateErrandReviewDisputeState } from './packages/shared/src/application/errand-objection.ts';
     export { createCloudBaseRepairPublicGateway } from './apps/cloud-functions/src/adapters/repair-public-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
@@ -7025,6 +7027,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
   f.seed(catalog, 'errand-category', { taskType: '取送物品' });
   let clock = config.time.nowMilliseconds();
   const protectedTrades = new Set();
+  const protectedDeadlines = new Map();
   let scanIds = [];
   const changeCollection = 'synthetic_errand_changes';
   const lifecycle = {
@@ -7032,7 +7035,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     async readLifecycle(tx, id) {
       const trade = await readCloudBaseTransactionDocument(tx, 'sp08_selection_trades', id);
       return trade && { complete: true, tradeId: id, tradeVersion: trade.version, termsId: trade.termsId,
-        protected: protectedTrades.has(id), effectiveDeadline: trade.dueAt, feeState: 'none',
+        protected: protectedTrades.has(id), effectiveDeadline: protectedDeadlines.get(id) ?? trade.dueAt, feeState: 'none',
         openObjectionId: trade.openObjectionId, feeObjectionId: trade.feeObjectionId,
         pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId };
     },
@@ -7055,7 +7058,9 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     f.seed(identityChecks, accountId, { _id: accountId, accountId, personId, state: 'verified' });
     f.seed(personKeys, personId, { _id: personId, state: 'active' });
   }
+  const objectionCollection = 'synthetic_errand_objections', noteCollection = 'synthetic_errand_objection_notes';
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
+    errandObjections: { objections: objectionCollection, notes: noteCollection, readRatingForEligibility: async () => null },
     errandAccounting: { commissions, reviews, async readPerson(tx, accountId) {
       const check = await readCloudBaseTransactionDocument(tx, identityChecks, accountId);
       const person = check?.personId && await readCloudBaseTransactionDocument(tx, personKeys, check.personId);
@@ -7434,7 +7439,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
   assert.equal((await post('trade/decideChange', agree)).status, 'unknown');
   failSecondGrant = false;
   assert.deepEqual([f.businessState(), f.all(changeCollection), f.all(config.collections.idempotency)], beforeAgree);
-  f.onCommit(() => { f.onCommit(undefined); return true; });
+  f.onCommit(({ writes }) => { if (!writes.size) return false; f.onCommit(undefined); return true; });
   assert.equal((await post('trade/decideChange', agree)).status, 'unknown');
   const cancelled = (await lookup(agree.objectId, 'trade', 'decideChange', agree.operationKey)).value.original;
   assert.equal(cancelled.status, 'succeeded', JSON.stringify(cancelled));
@@ -7533,9 +7538,100 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     assert.deepEqual(history.value.items.map(x => x.tradeId), [tradeId]);
   }
   assert.ok(f.all(grants).filter(g => g.tradeId === tradeId).every(g => g.state === 'revoked'));
-  const newTrade = f.read('sp08_selection_trades', selectedNew.value.tradeId);
+  let newTrade = f.read('sp08_selection_trades', selectedNew.value.tradeId);
   assert.equal(newTrade.publisherPersonId, 'person-publisher');
   assert.equal(newTrade.applicantPersonId, 'person-applicant');
+  const objectionCommand = (kind, key, extra = {}) => ({
+    protocolVersion: 1, requestId: key, operationKey: key, objectId: newTrade._id, operation: 'raiseObjection',
+    expectedVersion: f.read('sp08_selection_trades', newTrade._id).version, payload: { kind, body: '核对本次事项', ...extra },
+  });
+  const firstObjection = objectionCommand('交付', '144-delivery');
+  assert.equal((await post('trade/raiseObjection', firstObjection, visitor)).status, 'rejected');
+  assert.equal((await post('trade/raiseObjection', objectionCommand('费用', '144-fake', { feeVersionId: newTrade.termsId }))).status, 'rejected');
+  const beforeObjection = f.businessState();
+  f.failInsert(noteCollection);
+  assert.equal((await post('trade/raiseObjection', firstObjection)).status, 'unknown');
+  f.failInsert(undefined);
+  assert.deepEqual(f.businessState(), beforeObjection);
+  f.onCommit(({ writes }) => { if (!writes.size) return false; f.onCommit(undefined); return true; });
+  assert.equal((await post('trade/raiseObjection', firstObjection)).status, 'unknown');
+  const readOffset = f.calls.length;
+  const first = (await lookup(newTrade._id, 'trade', 'raiseObjection', firstObjection.operationKey)).value.original;
+  assert.equal(first.status, 'succeeded', JSON.stringify(first));
+  assert.equal(f.calls.slice(readOffset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  assert.deepEqual(await post('trade/raiseObjection', firstObjection), first);
+  const savedReceipt = f.all(config.collections.idempotency).find(r => r.requestId === firstObjection.requestId);
+  assert.ok(savedReceipt);
+  f.seed(config.collections.idempotency, savedReceipt._id, { ...savedReceipt, value: { ...savedReceipt.value, privateData: 'secret' } });
+  assert.deepEqual((await lookup(newTrade._id, 'trade', 'raiseObjection', firstObjection.operationKey)).value.original, first);
+  f.seed(config.collections.idempotency, savedReceipt._id, { ...savedReceipt, tradeId: 'wrong-trade' });
+  assert.equal((await lookup(newTrade._id, 'trade', 'raiseObjection', firstObjection.operationKey)).status, 'rejected');
+  f.seed(config.collections.idempotency, savedReceipt._id, savedReceipt);
+  const release = { protocolVersion: 1, requestId: '144-release', operationKey: '144-release', objectId: first.value.objectionId,
+    operation: 'requestRelease', expectedVersion: first.value.version, payload: { lastNoteSeq: 1 } };
+  const proposal = await post('trade/requestRelease', release);
+  assert.equal(proposal.status, 'succeeded', JSON.stringify(proposal));
+  const decide = { protocolVersion: 1, requestId: '144-decide', operationKey: '144-decide', objectId: proposal.value.changeId,
+    operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意' } };
+  assert.equal((await post('trade/decideChange', decide)).status, 'rejected');
+  const supplement = await post('trade/raiseObjection', objectionCommand('交付', '144-supplement'), provider);
+  assert.equal(supplement.value.objectionId, first.value.objectionId);
+  assert.equal(supplement.value.version, 2);
+  assert.equal((await post('trade/decideChange', decide, provider)).status, 'rejected');
+  const secondRelease = await post('trade/requestRelease', { ...release, operationKey: '144-release-new',
+    expectedVersion: 2, payload: { lastNoteSeq: 2 } });
+  assert.equal(secondRelease.status, 'succeeded', JSON.stringify(secondRelease));
+  const accepted = await post('trade/decideChange', { ...decide, operationKey: '144-decide-new',
+    objectId: secondRelease.value.changeId }, provider);
+  assert.equal(accepted.status, 'succeeded', JSON.stringify(accepted));
+  const feeObjection = await post('trade/raiseObjection', objectionCommand('费用', '144-fee'));
+  assert.equal(feeObjection.status, 'succeeded', JSON.stringify(feeObjection));
+  assert.deepEqual(f.read(objectionCollection, feeObjection.value.objectionId).feeSource,
+    { type: 'locked-service-terms', id: newTrade.termsId, serviceFeeFen: 1500 });
+  const feeRelease = await post('trade/requestRelease', { ...release, operationKey: '144-fee-release',
+    objectId: feeObjection.value.objectionId });
+  assert.equal(feeRelease.status, 'succeeded');
+  const declinedRelease = await post('trade/decideChange', { ...decide, operationKey: '144-fee-decline',
+    objectId: feeRelease.value.changeId, payload: { decision: '拒绝', reason: '仍需核对' } }, provider);
+  assert.equal(declinedRelease.value.state, 'declined');
+  const renewedFeeRelease = await post('trade/requestRelease', { ...release, operationKey: '144-fee-renew',
+    objectId: feeObjection.value.objectionId, expectedVersion: 2 });
+  assert.equal(renewedFeeRelease.status, 'succeeded', JSON.stringify(renewedFeeRelease));
+  assert.equal((await post('trade/decideChange', { ...decide, operationKey: '144-fee-decide',
+    objectId: renewedFeeRelease.value.changeId }, provider)).status, 'succeeded');
+  const objectionIntents = f.all(outbox).filter(i => i.tradeId === newTrade._id &&
+    ['objection-raised', 'release-requested', 'objection-released', 'release-declined'].includes(i.result));
+  assert.equal(objectionIntents.length, 10);
+  for (const intent of objectionIntents) {
+    const job = { source: 'internal-job', environmentId, scope: 'tx02-notice-consume', intentId: intent._id };
+    assert.equal(await consume(intent._id, job), 'delivered');
+    assert.equal(await consume(intent._id, job), 'replayed');
+  }
+  const priorClock = clock;
+  clock = newTrade.dueAt + 1;
+  for (const kind of ['交付', '费用']) {
+    assert.equal((await post('trade/raiseObjection', objectionCommand(kind, '144-late-' + kind))).status, 'rejected');
+  }
+  clock = priorClock;
+  newTrade = f.read('sp08_selection_trades', newTrade._id);
+  let openAtCutoff = await post('trade/raiseObjection', objectionCommand(
+    accountingPath === 'form' ? '交付' : '费用', '144-open-through-cutoff'));
+  assert.equal(openAtCutoff.status, 'succeeded', JSON.stringify(openAtCutoff));
+  newTrade = f.read('sp08_selection_trades', newTrade._id);
+  const releaseOpen = async () => {
+    const request = await post('trade/requestRelease', { ...release, operationKey: '144-cutoff-release',
+      objectId: openAtCutoff.value.objectionId, expectedVersion: openAtCutoff.value.version,
+      payload: { lastNoteSeq: openAtCutoff.value.version } });
+    assert.equal(request.status, 'succeeded', JSON.stringify(request));
+    const decision = { ...decide, operationKey: '144-cutoff-decision', objectId: request.value.changeId };
+    f.onCommit(({ writes }) => { if (!writes.size) return false; f.onCommit(undefined); return true; });
+    assert.equal((await post('trade/decideChange', decision, provider)).status, 'unknown');
+    const offset = f.calls.length;
+    const restored = (await lookup(decision.objectId, 'trade', 'decideChange', decision.operationKey, provider)).value.original;
+    assert.equal(restored.status, 'succeeded');
+    assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+    assert.deepEqual(await post('trade/decideChange', decision, provider), restored);
+  };
   const expiry = () => gateway.expireTrade(newTrade._id, { source: 'internal-job', scope: 'job.expireTrade',
     environmentId, tradeId: newTrade._id, requestId: '142-expire' });
   clock = newTrade.dueAt;
@@ -7549,9 +7645,22 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
   assert.equal((await expiry()).blocked, true);
   assert.deepEqual(await scan(), { processed: 0, deferred: 1 });
   protectedTrades.delete(newTrade._id);
-  f.seed('sp08_selection_trades', newTrade._id, { ...newTrade, openObjectionId: 'synthetic-delivery-objection' });
-  assert.equal((await expiry()).blocked, true);
-  f.seed('sp08_selection_trades', newTrade._id, newTrade);
+  // A verified recovery extends the effective deadline without changing locked terms.
+  protectedDeadlines.set(newTrade._id, newTrade.dueAt + 1000);
+  const protectedSupplement = await post('trade/raiseObjection', objectionCommand(
+    accountingPath === 'form' ? '交付' : '费用', '144-protected-supplement'), provider);
+  assert.equal(protectedSupplement.status, 'succeeded', JSON.stringify(protectedSupplement));
+  assert.equal(protectedSupplement.value.objectionId, openAtCutoff.value.objectionId);
+  openAtCutoff = protectedSupplement;
+  clock = newTrade.dueAt + 1001;
+  for (const kind of ['交付', '费用']) {
+    assert.equal((await post('trade/raiseObjection', objectionCommand(kind, '144-after-protection-' + kind))).status, 'rejected');
+  }
+  if (accountingPath === 'form') {
+    assert.equal((await expiry()).blocked, true);
+    assert.deepEqual(await scan(), { processed: 0, deferred: 1 });
+    await releaseOpen();
+  }
   const beforeExpiry = f.businessState();
   grantWrites = 0; failSecondGrant = true;
   assert.deepEqual(await scan(), { processed: 0, deferred: 0, error: 'SCAN_INCOMPLETE' });
@@ -7561,11 +7670,10 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
   assert.equal((await expiry()).status, 'unknown');
   f.failInsert(undefined);
   assert.deepEqual(f.businessState(), beforeExpiry);
-  // A fee objection does not block normal end or the two review directions.
-  f.seed('sp08_selection_trades', newTrade._id, { ...newTrade, feeObjectionId: 'fee-objection' });
+  // The public fee objection in the scan path permits normal end and review eligibility.
   f.onCommit(() => { f.onCommit(undefined); return true; });
   assert.equal((await expiry()).status, 'unknown');
-  const ended = f.read('sp08_selection_trades', newTrade._id);
+  let ended = f.read('sp08_selection_trades', newTrade._id);
   const { createErrandReviewEligibility } = loaded.exports;
   for (const invalid of [{ ...ended, publisherPersonId: null }, { ...ended, publisherPersonId: ended.applicantPersonId }]) {
     await createErrandReviewEligibility({ insertReview: async () => assert.fail('invalid person must not create a review') }, {}, invalid, clock);
@@ -7588,7 +7696,12 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
     assert.equal(canSubmitErrandReview(r, 'visitor', evidence, clock), false);
     assert.equal(canSubmitErrandReview(r, r.authorId, { ...evidence, personId: 'another-person' }, clock), false);
   }
-  assert.equal((await form(newTrade._id)).status, 'deferred');
+  if (accountingPath === 'scan') {
+    assert.equal((await form(newTrade._id)).status, 'deferred');
+    await releaseOpen();
+    ended = f.read('sp08_selection_trades', newTrade._id);
+    assert.equal(ended.feeObjectionId, null);
+  }
   assert.equal(f.all(reviews).length, 2);
   // A historical locked rate remains authoritative after the current policy changes.
   if (accountingPath === 'form') {
@@ -7649,4 +7762,34 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143 connec
   assert.deepEqual([buyFormed.value.basisFen, buyFormed.value.commissionFen], [1230, 37]);
   assert.equal(f.read(config.collections.demandPrivate, buy.value.revisionId).goodsEstimateFen, 5000);
   assert.equal((await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey, provider)).status, 'unknown');
+});
+
+test('FR00-144 resumes only unsubmitted errand review eligibility without refreshing repeated releases', async () => {
+  const { updateErrandReviewDisputeState, errandReviewId, canSubmitErrandReview } = loaded.exports;
+  const sha256 = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const trade = { _id: 'review-trade' };
+  const at = 1000000;
+  const keys = ['publisher', 'applicant'].map(d => errandReviewId(trade._id, d, sha256));
+  const rows = new Map(keys.map((key, i) => [key, { _id: key, source: { type: 'trade', id: trade._id },
+    authorId: 'author-' + i, authorPersonId: 'person-' + i, subjectPersonId: 'other-' + i,
+    state: 'active', version: 1, firstEligibleAt: at, expiresAt: at + 604800000 }]));
+  const ratings = new Map([[keys[1], { _id: 'rating', eligibilityId: keys[1] }]]);
+  const ports = { sha256, readReview: async (_, key) => rows.get(key) ?? null,
+    readRatingForEligibility: async (_, key) => ratings.get(key) ?? null,
+    updateReview: async (_, key, patch) => rows.set(key, { ...rows.get(key), ...patch }) };
+  const submitted = { ...rows.get(keys[1]) };
+  await updateErrandReviewDisputeState(ports, {}, trade, true, at + 10);
+  assert.equal(rows.get(keys[0]).state, 'paused');
+  assert.deepEqual(rows.get(keys[1]), submitted);
+  await updateErrandReviewDisputeState(ports, {}, trade, false, at + 20);
+  const resumed = { ...rows.get(keys[0]) };
+  assert.equal(resumed.firstEligibleAt, at);
+  assert.equal(resumed.resumedAt, at + 20);
+  assert.equal(resumed.expiresAt, at + 20 + 604800000);
+  await updateErrandReviewDisputeState(ports, {}, trade, false, at + 30);
+  assert.deepEqual(rows.get(keys[0]), resumed);
+  const person = { accountId: 'author-0', identityCheckId: 'check', personId: 'person-0', identityState: 'verified', personState: 'active' };
+  assert.equal(canSubmitErrandReview(resumed, 'author-0', person, resumed.expiresAt - 1), true);
+  assert.equal(canSubmitErrandReview(resumed, 'author-0', person, resumed.expiresAt), false);
+  assert.deepEqual(rows.get(keys[1]), submitted);
 });

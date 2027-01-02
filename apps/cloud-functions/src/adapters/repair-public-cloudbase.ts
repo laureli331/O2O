@@ -13,7 +13,7 @@ import { persistNewRequestCommand } from '../../../../packages/shared/src/applic
 import { createCloudBaseRequestWritePorts } from './request-writes-cloudbase';
 import { createCloudBaseRequestSelectionSubmit, type SelectionTransaction } from './request-selection-cloudbase-submit';
 import { createLocalCloudBaseSelectionRecords, localTx02SelectionCollections } from './request-selection-cloudbase-records';
-import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, insertRepairProposalNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
+import { createLocalSelectionEffects, readLocalSelectionGrant, insertRepairLifecycleNotice, insertRepairFeeNotice, insertRepairProposalNotice, insertErrandObjectionNotice, localTx02EffectsCollections } from './request-selection-cloudbase-effects';
 import { createRepairLifecycle, type RepairLifecycleFacts } from '../../../../packages/shared/src/application/repair-lifecycle';
 import { claimAccountWriteControl } from '../../../../packages/shared/src/application/claim-account-write-control';
 import { createRepairFeeService, trialDecisionSnapshot, type RepairFeePorts, type SingleRepairTradeTrial } from '../../../../packages/shared/src/application/repair-fee';
@@ -36,6 +36,7 @@ import { readErrandRoster } from '../../../../packages/shared/src/application/er
 import { createErrandRosterCommands } from '../../../../packages/shared/src/application/errand-roster-command';
 import { createErrandPublicEntry, type ErrandCatalogResolver } from '../../../../packages/shared/src/application/errand-public-entry';
 import { createErrandReopen } from '../../../../packages/shared/src/application/errand-reopen';
+import { createErrandObjectionService } from '../../../../packages/shared/src/application/errand-objection';
 import { createErrandCommissionService, createErrandReviewEligibility, verifiedErrandPerson,
   type ErrandAccountingPorts } from '../../../../packages/shared/src/application/errand-accounting';
 import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
@@ -54,6 +55,10 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
       readonly reviews: string;
       readonly readPerson: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
     };
+    /** Local-only mappings for independent objection records and immutable notes. */
+    readonly errandObjections?: { readonly objections: string; readonly notes: string;
+      /** Complete unique lookup by eligibility ID, including unpublished submitted ratings. */
+      readonly readRatingForEligibility: (tx: SelectionTransaction, eligibilityId: string) => Promise<unknown> };
     readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
@@ -90,6 +95,16 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
   const lifecycle = trusted.lifecycle;
   const fee = trusted.fee;
   const errandAccounting = trusted.errandAccounting;
+  const errandObjections = trusted.errandObjections;
+  if (errandObjections && (!lifecycle || !errandAccounting || typeof errandObjections.readRatingForEligibility !== 'function'
+    || ![errandObjections.objections, errandObjections.notes].every(supplementId)
+    || errandObjections.objections === errandObjections.notes || [errandObjections.objections, errandObjections.notes].some(name =>
+      [...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
+        ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections), errandAccounting.commissions,
+        errandAccounting.reviews, ...(trusted.supplement ? [trusted.supplement.admissions, trusted.supplement.commissions,
+          trusted.supplement.objections, trusted.supplement.objectionNotes] : [])].includes(name)))) {
+    throw Error('ERRAND_OBJECTION_INVALID_CONFIGURATION');
+  }
   if (errandAccounting && (typeof errandAccounting.readPerson !== 'function'
     || ![errandAccounting.commissions, errandAccounting.reviews].every(supplementId)
     || errandAccounting.commissions === errandAccounting.reviews
@@ -264,6 +279,27 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       ...(supplement && fee && proposal && ordinary ? { captureFirstFeeAtEnd: (tx, trade, version) => captureRepairFirstFeeAtEnd({
         ...fee, readFacts: proposal.readFacts, updateScope: ordinary.updateScope, readCommission: supplement.readCommission,
       }, tx, trade, version) } : {}) });
+  }
+  function errandObjectionService(resolveAccount: RepairPublicGatewayPorts<SelectionTransaction>['resolveAccount']) {
+    if (!errandObjections || !errandAccountingPorts || !lifecycle?.createChange) return null;
+    const createChange = lifecycle.createChange;
+    return createErrandObjectionService({ ...accounts.writeControl, ...lifecycle, runAtomic, resolveAccount,
+      sha256: config.sha256, binding: { ...common, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id) },
+      readReceipt: common.readReceipt, createReceipt: common.createReceipt,
+      readObjection: (tx, id) => read(tx, errandObjections.objections, id),
+      writeObjection: (tx, id, value, exists) => {
+        const { _id: _ignored, ...fields } = value;
+        return exists ? update(tx, errandObjections.objections, id, fields)
+          : insert(tx, errandObjections.objections, id, fields);
+      },
+      insertNote: (tx, id, value) => insert(tx, errandObjections.notes, id, value),
+      readNote: (tx, id) => read(tx, errandObjections.notes, id),
+      createChange, updateTrade: (tx, id, value) => update(tx, 'sp08_selection_trades', id, value),
+      readReview: errandAccountingPorts.readReview,
+      readRatingForEligibility: errandObjections.readRatingForEligibility,
+      readCommission: errandAccountingPorts.readCommission,
+      updateReview: (tx, id, value) => update(tx, errandAccounting!.reviews, id, value),
+      notify: insertErrandObjectionNotice });
   }
   async function expireTrade(tradeId: unknown, context: unknown) {
     if (!lifecycle || typeof tradeId !== 'string' || !tradeId || tradeId.trim() !== tradeId) return { status: 'rejected' };
@@ -574,12 +610,16 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
           : rejectRepairPublic(requestId, 'forbidden', 'FILE_ACCESS_DENIED');
       }
       if (mode === 'fee' || mode === 'feeQuery') {
-        if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         const operation = data(input, 'operation');
         const original = mode === 'feeQuery' ? parseOperationResultQuery(input)?.payload.originalOperation : undefined;
         const action = original ?? operation;
         const lookup = mode === 'feeQuery';
         const objectId = data(input, 'objectId');
+        if (!trial && action === 'raiseObjection') {
+          const result = await errandObjectionService(resolveAccount)?.(input, lookup);
+          if (result !== undefined) return result;
+        }
+        if (!fee) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         if (trial && (action !== 'decide' || objectId !== trial.feeId)) {
           return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
         }
@@ -632,6 +672,10 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }
       if (mode === 'lifecycle' || mode === 'lifecycleQuery') {
         if (!lifecycle) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+        if (!trial) {
+          const result = await errandObjectionService(resolveAccount)?.(input, mode === 'lifecycleQuery');
+          if (result !== undefined) return result;
+        }
         return await lifecycleService(resolveAccount).execute(input, mode === 'lifecycleQuery')
           ?? rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
       }
@@ -821,8 +865,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     lifecycleQuery: (input: unknown, context: unknown) => handle('lifecycleQuery', input, context),
     fee: fee ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
     feeQuery: fee ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
-    objection: supplement ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
-    objectionQuery: supplement ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
+    objection: supplement || errandObjections ? (input: unknown, context: unknown) => handle('fee', input, context) : undefined,
+    objectionQuery: supplement || errandObjections ? (input: unknown, context: unknown) => handle('feeQuery', input, context) : undefined,
     expireTrade, scanRepairSupplement, scanDue, formErrandCommission };
 }
 function data(input: unknown, key: string): unknown {

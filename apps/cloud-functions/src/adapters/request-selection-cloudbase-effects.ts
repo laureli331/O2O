@@ -104,7 +104,9 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
 }
 
 const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话',
-  'cancel-requested': '对方提出取消交易', 'cancel-declined': '对方拒绝取消交易' } as const;
+  'cancel-requested': '对方提出取消交易', 'cancel-declined': '对方拒绝取消交易',
+  'objection-raised': '对方提交或补充异议', 'release-requested': '对方提出解除异议',
+  'objection-released': '对方确认解除异议', 'release-declined': '对方拒绝解除异议' } as const;
 const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案',
   'change-withdrawn': '对方撤回履约内容变更', 'fee-withdrawn': '对方撤回费用方案',
   'linked-withdrawn': '对方已撤回关联的履约内容和费用方案' } as const;
@@ -149,6 +151,15 @@ export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trad
   await insert(tx, outbox, id, { tradeId: trade._id, objectId: trade.objectId, round: trade.round,
     sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs,
     ...(receiptId ? { receiptId } : {}) });
+}
+
+export async function insertErrandObjectionNotice(tx: SelectionTransaction, trade: { _id: string; objectId: string; round: number },
+  result: 'objection-raised' | 'release-requested' | 'objection-released' | 'release-declined',
+  recipientId: string, sourceVersion: number, createdAtMs: number, requestId: string, receiptId: string) {
+  const eventKey = stableKey('errand-objection', trade._id, sourceVersion, result, recipientId);
+  const id = stableKey('outbox', eventKey, recipientId, 'in-app');
+  await insert(tx, outbox, id, { tradeId: trade._id, objectId: trade.objectId, round: trade.round,
+    sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, receiptId, state: 'pending', createdAtMs });
 }
 
 async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>, repairReceiptCollection?: string) {
@@ -217,6 +228,18 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
   if (!lifecycleResult(result)) {
     return sourceVersion >= 2 && (result === 'selection-confirmed' || result === 'selected' || result === 'not-selected')
       && stableKey('selection-event', tradeId, sourceVersion, result) === eventKey;
+  }
+  if (['objection-raised', 'release-requested', 'objection-released', 'release-declined'].includes(result)) {
+    if (!repairReceiptCollection || typeof intent.receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(intent.receiptId)
+      || eventKey !== stableKey('errand-objection', tradeId, sourceVersion, result, recipientId)) return false;
+    const receipt = await read(tx, repairReceiptCollection, intent.receiptId);
+    const trade = await read(tx, tradeCollection, tradeId);
+    const operation = result === 'objection-raised' ? 'trade.raiseObjection' : result === 'release-requested' ? 'trade.requestRelease' : 'trade.decideChange';
+    return !!receipt && receipt.errandObjection === true && receipt.tradeId === tradeId && receipt.tradeVersion === sourceVersion
+      && receipt.operation === operation && receipt.requestId === intent.requestId && receipt.accountId !== recipientId
+      && !!trade && trade.objectId === objectId && trade.round === round && positive(trade.version) && trade.version >= sourceVersion
+      && ((trade.publisherAccountId === recipientId && trade.applicantAccountId === receipt.accountId)
+        || (trade.applicantAccountId === recipientId && trade.publisherAccountId === receipt.accountId));
   }
   if (eventKey !== stableKey('repair-lifecycle', tradeId, sourceVersion, result, recipientId)) return false;
   const trade = await read(tx, tradeCollection, tradeId);

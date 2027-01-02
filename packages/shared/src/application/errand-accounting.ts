@@ -112,8 +112,9 @@ export function createErrandCommissionService<T>(p: ErrandAccountingPorts<T>) {
 /** First submissions use the original server window, with an exclusive end. */
 export function canSubmitErrandReview(value: unknown, authorId: string, personEvidence: unknown, at: number) {
   const person = verifiedErrandPerson(personEvidence, authorId);
+  const start = row(value) && value.resumedAt !== undefined ? value.resumedAt : row(value) ? value.firstEligibleAt : null;
   return !!person && row(value) && value.authorId === authorId && value.authorPersonId === person.personId
-    && value.subjectPersonId !== person.personId && value.state === 'active' && time(value.firstEligibleAt)
-    && value.expiresAt === value.firstEligibleAt + errandReviewWindow && time(at)
-    && at >= value.firstEligibleAt && at < value.firstEligibleAt + errandReviewWindow;
+    && value.subjectPersonId !== person.personId && value.state === 'active' && value.ratingId == null && time(value.firstEligibleAt)
+    && time(start) && start >= value.firstEligibleAt && value.expiresAt === start + errandReviewWindow && time(at)
+    && at >= start && at < start + errandReviewWindow;
 }
