@@ -38,5 +38,5 @@ export function parseErrandRating(input: unknown, requested: 'submit' | 'edit' =
 
 export function parseErrandRatingLookup(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return q && q.payload.module === 'rating' && ['submit', 'edit'].includes(q.payload.originalOperation) ? q : null;
+  return q && q.payload.module === 'rating' && ['submit', 'edit', 'reply'].includes(q.payload.originalOperation) ? q : null;
 }

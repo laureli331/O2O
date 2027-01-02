@@ -26,6 +26,7 @@ const { outputFiles: [bundle] } = buildSync({
     export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
     export { canSubmitErrandReview, createErrandReviewEligibility } from './packages/shared/src/application/errand-accounting.ts';
     export { isCurrentErrandRatingContentCandidate } from './packages/shared/src/application/errand-rating.ts';
+    export { createAccountCursor } from './apps/cloud-functions/src/adapters/notification-inbox-cloudbase.ts';
     export { errandReviewId } from './packages/shared/src/application/errand-accounting.ts';
     export { updateErrandReviewDisputeState } from './packages/shared/src/application/errand-objection.ts';
     export { createCloudBaseRepairPublicGateway } from './apps/cloud-functions/src/adapters/repair-public-cloudbase.ts';
@@ -7017,7 +7018,7 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
 });
 
-for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 connects public errand selection, lifecycle, rating and ${accountingPath} accounting`, async t => {
+for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/146/147/148 connects public errand selection, lifecycle, rating and ${accountingPath} accounting`, async t => {
   const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog, output } = publicRepairFixture(t, { noInitialApplication: true });
   const provider = { ...invocation, openId: 'provider' };
   f.qualify('applicant');
@@ -7063,20 +7064,35 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   const ratings = 'synthetic_errand_ratings', scores = 'synthetic_errand_scores',
     summaries = 'synthetic_errand_summaries', ratingOutbox = 'synthetic_errand_rating_outbox';
   const reviewerContext = {};
+  const replyReviewerContext = {};
+  const replies = 'synthetic_errand_rating_replies';
   const safetyFacts = new Map();
   const ratingKey = eligibilityId => 'rating_' + require('node:crypto').createHash('sha256')
     .update(JSON.stringify(['o2o.errand.rating.v1', eligibilityId])).digest('hex');
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
     errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
+        replies: { collection: replies,
+          latestReply: async (tx, ratingId) => {
+            const found = f.all(replies).filter(r => r.ratingId === ratingId).sort((a,b) => b.revision - a.revision)[0];
+            return found ? readCloudBaseTransactionDocument(tx, replies, found._id) : null;
+          },
+          mineReviews: async (tx, actor, side) => {
+            const found = [];
+            for (const r of f.all(reviews)) if ((side === '发出' ? r.authorId : r.subjectId) === actor)
+              found.push(await readCloudBaseTransactionDocument(tx, reviews, r._id));
+            return found;
+          } },
         publication: {
           appendAudit: async (tx, value) => {
             const receipt = await tx.collection('synthetic_errand_rating_audit').add(value);
             requireSingleDocumentAddReceipt(receipt, 'transaction');
           },
-          readReviewer: async (_tx, context) => context === reviewerContext ? { id: 'reviewer', permissions: ['review.rating.decide'] } : null,
+          readReviewer: async (_tx, context) => context === reviewerContext ? { id: 'reviewer', permissions: ['review.rating.decide'] }
+            : context === replyReviewerContext ? { id: 'reply-reviewer', permissions: ['review.reply.decide'] } : null,
           readSafety: async (_tx, id) => safetyFacts.get(id) ?? null,
           resolveProfile: async (_tx, ref, _context, role) => ref === 'controlled-provider' && role === '客户'
-            ? { personId: 'person-publisher', emptyCutoffAt: clock } : null,
+            ? { personId: 'person-publisher', emptyCutoffAt: clock }
+            : ref === 'controlled-applicant' && role === '服务方' ? { personId: 'person-applicant', emptyCutoffAt: clock } : null,
           listRatings: async (tx, person, role) => {
             const found = [];
             for (const item of f.all(ratings)) {
@@ -7910,7 +7926,77 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145 co
   const publisherScore = f.read(scores, publisherRating.activeScoreId);
   f.seed(scores, publisherScore._id, { ...publisherScore, body: '合成旧稿', reviewState: '通过', reviewedAt: clock });
   f.seed(ratings, publisherRatingId, { ...publisherRating, publicContentId: publisherScore._id });
+  const reply = { protocolVersion: 1, requestId: '148-reply', operationKey: '148-reply',
+    objectId: publisherRatingId, operation: 'reply', expectedVersion: 1, payload: { body: '合成回应' } };
+  const sendReply = (command, caller = provider) => post('rating/reply', command, caller);
+  const mine = (side, caller, cursor) => post('rating/mine', { protocolVersion: 1, requestId: '148-mine',
+    objectId: 'me', operation: 'mine', payload: { side, ...(cursor ? { cursor } : {}) } }, caller);
+  const replyReview = (replyId, decision, context = replyReviewerContext, key = replyId) => review({
+    protocolVersion: 1, requestId: '148-review', operationKey: key, objectId: replyId, operation: 'review',
+    expectedVersion: 1, payload: { type: 'reply', decision, reason: '合成审核' } }, context);
+  assert.equal((await sendReply(reply, invocation)).status, 'rejected');
+  assert.equal((await sendReply({ ...reply, payload: { body: '字'.repeat(301) } })).status, 'rejected');
+  const beforeReply = f.businessState();
+  f.failInsert(replies);
+  assert.equal((await sendReply(reply)).status, 'unknown');
+  f.failInsert(undefined);
+  assert.deepEqual(f.businessState(), beforeReply);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await sendReply(reply)).status, 'unknown');
+  const readStart = f.calls.length;
+  const replyResult = (await lookup(publisherRatingId, 'rating', 'reply', reply.operationKey, provider)).value.original;
+  assert.equal(replyResult.status, 'succeeded');
+  assert.equal((await lookup(publisherRatingId, 'rating', 'reply', reply.operationKey, invocation)).status, 'unknown');
+  const mineSent = await mine('发出', invocation);
+  const mineReceived = await mine('收到', provider);
+  const mineCursor = loaded.exports.createAccountCursor(notifications.cursorKey)
+    .encode(JSON.stringify(['rating.mine', owner, '发出']), [clock, publisherRatingId]);
+  assert.equal((await mine('收到', invocation, mineCursor)).error.code, 'CURSOR_INVALID');
+  assert.equal((await mine('发出', provider, mineCursor)).error.code, 'CURSOR_INVALID');
+  assert.equal((await mine('发出', invocation, mineCursor + 'x')).error.code, 'CURSOR_INVALID');
+  assert.equal(mineSent.value.items.find(x => x.ratingId === publisherRatingId).reviewState, '通过');
+  assert.equal(mineReceived.value.items.find(x => x.ratingId === publisherRatingId).replyState, '待检');
+  assert.equal(JSON.stringify(mineReceived).includes('person-publisher'), false);
+  assert.equal((await mine('发出', other)).value.items.length, 0);
+  assert.equal(f.calls.slice(readStart).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  assert.equal((await replyReview(replyResult.value.replyId, '通过', reviewerContext)).status, 'forbidden');
+  assert.equal((await replyReview(replyResult.value.replyId, '通过')).status, 'safety-unconfirmed');
+  const rejected = await replyReview(replyResult.value.replyId, '拒绝');
+  assert.equal(rejected.status, 'succeeded');
+  assert.deepEqual(await replyReview(replyResult.value.replyId, '拒绝'), rejected);
+  const rejectedMine = (await mine('收到', provider)).value.items.find(x => x.ratingId === publisherRatingId);
+  assert.equal(rejectedMine.replyState, '拒绝');
+  assert.equal(rejectedMine.reason, '合成审核');
+  assert.equal((await mine('发出', invocation)).value.items.find(x => x.ratingId === publisherRatingId).reason, undefined);
+  const retryReply = { ...reply, requestId: '148-retry', operationKey: '148-retry',
+    expectedVersion: f.read(ratings, publisherRatingId).version, payload: { body: '修改后的回应' } };
+  const competingReplies = await Promise.all([sendReply(retryReply), sendReply({ ...retryReply, operationKey: '148-race' })]);
+  assert.equal(competingReplies.filter(x => x.status === 'succeeded').length, 1);
+  const retryId = competingReplies.find(x => x.status === 'succeeded').value.replyId;
+  assert.equal((await replyReview(replyResult.value.replyId, '通过', replyReviewerContext, 'late')).status, 'stale');
+  safetyFacts.set(retryId, { versionId: retryId, state: '通过' });
+  const beforeApprove = f.businessState();
+  const scoreBeforeReply = f.read(scores, publisherScore._id);
+  const summaryBeforeReply = f.all(summaries).find(x => x.personId === 'person-applicant');
+  f.failUpdate(summaries, 0);
+  await assert.rejects(() => replyReview(retryId, '通过'));
+  f.failUpdate(undefined);
+  assert.deepEqual(f.businessState(), beforeApprove);
+  const approvedReply = await replyReview(retryId, '通过');
+  assert.equal(approvedReply.status, 'succeeded');
+  assert.deepEqual(await replyReview(retryId, '通过'), approvedReply);
+  assert.deepEqual(f.read(scores, publisherScore._id), scoreBeforeReply);
+  const summaryAfterReply = f.all(summaries).find(x => x.personId === 'person-applicant');
+  for (const key of ['count','attitudeTotal','efficiencyTotal','communicationTotal'])
+    assert.equal(summaryAfterReply[key], summaryBeforeReply[key]);
+  assert.equal(summaryAfterReply.sourceVersion, summaryBeforeReply.sourceVersion + 1);
+  assert.equal((await mine('收到', provider)).value.items.find(x => x.ratingId === publisherRatingId).replyState, '通过');
+  assert.equal((await sendReply({ ...retryReply, operationKey: '148-after' })).error.code, 'REPLY_ALREADY_PUBLIC');
+  assert.equal((await post('rating/publicList', { protocolVersion: 1, requestId: '148-public',
+    objectId: 'controlled-applicant', operation: 'publicList', payload: { kind: '跑腿', role: '服务方' } })).value.items[0].reply, '修改后的回应');
+  assert.deepEqual((await lookup(publisherRatingId, 'rating', 'reply', reply.operationKey, provider)).value.original, replyResult);
   const clear = { ...edit, objectId: publisherRatingId, operationKey: '146-clear', requestId: '146-clear',
+    expectedVersion: f.read(ratings, publisherRatingId).version,
     payload: { rating: { attitude: 2, efficiency: 4, communication: 5, imageIds: [] } } };
   const cleared = await Promise.all([editRating(clear, invocation),
     editRating({ ...clear, operationKey: '146-clear-race' }, invocation)]);

@@ -42,6 +42,32 @@ export interface ErrandRatingPorts<T> extends AccountWriteControlStore<T> {
   readonly verifyImages?: (tx: T, author: string, ids: readonly string[]) => Promise<boolean>;
 }
 
+export async function readErrandRatingEligibility<T>(p: Pick<ErrandRatingPorts<T>, 'readReview' | 'binding' | 'readPerson'>, tx: T, reviewId: string, actor: string) {
+    const review = await p.readReview(tx, reviewId);
+    if (!row(review) || review._id !== reviewId || !row(review.source) || review.source.type !== 'trade'
+      || !id(review.source.id) || review.authorId !== actor || !positive(review.version)) return null;
+    const binding = await readErrandTradeBinding(p.binding, tx, review.source.id, actor, true);
+    if (!binding || binding.trade.state !== 'ended' || !positive(binding.trade.endedAt)
+      || !positive(binding.trade.dueAt) || binding.trade.endedAt <= binding.trade.dueAt
+      || binding.trade.openObjectionId != null) return null;
+    const trade = binding.trade;
+    const publisher = actor === binding.publisher;
+    const direction = publisher ? 'publisher' : 'applicant';
+    const authorPerson = publisher ? trade.publisherPersonId : trade.applicantPersonId;
+    const subjectPerson = publisher ? trade.applicantPersonId : trade.publisherPersonId;
+    const subject = publisher ? binding.applicant : binding.publisher;
+    const person = verifiedErrandPerson(await p.readPerson(tx, actor), actor);
+    const other = verifiedErrandPerson(await p.readPerson(tx, subject), subject);
+    if (!person || !other || person.personId !== authorPerson || other.personId !== subjectPerson
+      || authorPerson === subjectPerson || reviewId !== errandReviewId(review.source.id, direction, p.binding.sha256)
+      || review.authorPersonId !== authorPerson || review.subjectPersonId !== subjectPerson || review.subjectId !== subject
+      || review.direction !== (publisher ? '发布方评对方' : '对方评发布方') || review.kind !== 'errand'
+      || review.subjectRole !== (publisher ? '服务方' : '客户') || review.experienceKey !== review.source.id
+      || review.firstEligibleAt !== trade.endedAt || !positive(review.firstEligibleAt)) return null;
+    return { review, person, trade, subject };
+  }
+
+
 export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
   const hash = (parts: unknown) => {
     const digest = p.binding.sha256(JSON.stringify(parts));
@@ -77,7 +103,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
       const version = await p.readVersion(tx, sid);
       if (!row(prior) || prior._id !== claim.documentId || prior.accountId !== actor || prior.objectId !== rid
         || prior.operation !== 'rating.edit' || !id(prior.requestId) || !id(prior.digest) || !row(prior.value)
-        || prior.value.version !== 2 || prior.value.scoreVersionId !== sid || prior.value.editCount !== 1
+        || !positive(prior.value.version) || prior.value.version < 2 || prior.value.scoreVersionId !== sid || prior.value.editCount !== 1
         || typeof prior.value.reviewState !== 'string' || !['待检', '无图文', '清空'].includes(prior.value.reviewState)
         || !row(version) || version._id !== sid || version.ratingId !== rid || version.revision !== 2
         || rating.activeScoreId !== sid || rating.editCount !== 1)
@@ -85,7 +111,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
       if (command && prior.digest !== hash([command.expectedVersion, command.rating]))
         return reject(envelope.requestId, 'OPERATION_KEY_CONFLICT');
       const original = { status: 'succeeded', requestId: prior.requestId,
-        value: { version: 2, scoreVersionId: sid, editCount: 1, reviewState: prior.value.reviewState } } as const;
+        value: { version: prior.value.version, scoreVersionId: sid, editCount: 1, reviewState: prior.value.reviewState } } as const;
       return lookup ? { status: 'succeeded', requestId: envelope.requestId, value: { original } } as const : original;
     }
     if (lookup) return { status: 'unknown', requestId: envelope.requestId } as const;
@@ -99,7 +125,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
       || at < rating.firstSubmittedAt || at >= Number(rating.editUntil))
       return reject(envelope.requestId, 'EDIT_WINDOW_CLOSED');
     if (rating.editCount !== 0) return reject(envelope.requestId, 'EDIT_ALREADY_USED');
-    if (rating.version !== 1 || rating.activeScoreId !== 'score_' + hash(['o2o.errand.score.v1', rid, 1]))
+    if (!positive(rating.version) || !Number.isSafeInteger(Number(rating.version) + 1) || rating.activeScoreId !== 'score_' + hash(['o2o.errand.score.v1', rid, 1]))
       throw Error('ERRAND_RATING_SOURCE_INVALID');
     const oldVersion = await p.readVersion(tx, String(rating.activeScoreId));
     const validScore = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
@@ -129,7 +155,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
       attitude: command.rating.attitude, efficiency: command.rating.efficiency, communication: command.rating.communication,
       ...(command.rating.body === undefined ? {} : { body: command.rating.body }),
       ...(command.rating.imageIds.length ? { imageIds: command.rating.imageIds } : {}), submittedAt: at, reviewState };
-    const patch = { activeScoreId: sid, version: 2, editCount: 1, updatedAt: at,
+    const patch = { activeScoreId: sid, version: Number(rating.version) + 1, editCount: 1, updatedAt: at,
       pendingContentId: hasContent ? sid : null, ...(hasContent ? {} : { publicContentId: null }) };
     const summary = { createdAt: old.createdAt, personId: old.personId, kind: old.kind, subjectRole: old.subjectRole,
       count: old.count, updatedAt: at, version: Number(old.version) + 1, sourceVersion: Number(old.sourceVersion) + 1,
@@ -139,7 +165,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
     if (![summary.version, summary.sourceVersion, summary.attitudeTotal, summary.efficiencyTotal, summary.communicationTotal]
       .every(Number.isSafeInteger) || ![summary.attitudeTotal, summary.efficiencyTotal, summary.communicationTotal]
       .every(v => v >= Number(old.count) && v <= Number(old.count) * 5)) throw Error('ERRAND_RATING_SUMMARY_INVALID');
-    const value = { version: 2, scoreVersionId: sid, editCount: 1, reviewState };
+    const value = { version: Number(rating.version) + 1, scoreVersionId: sid, editCount: 1, reviewState };
     const receipt = { _id: claim.documentId, accountId: actor, objectId: rid, operation: 'rating.edit',
       requestId: envelope.requestId, digest: hash([command.expectedVersion, command.rating]), value };
     await claimAccountWriteControl(tx, actor, p);
@@ -155,30 +181,7 @@ export function createErrandRatingService<T>(p: ErrandRatingPorts<T>) {
     return { status: 'succeeded', requestId: envelope.requestId, value } as const;
   }
 
-  async function eligibility(tx: T, reviewId: string, actor: string) {
-    const review = await p.readReview(tx, reviewId);
-    if (!row(review) || review._id !== reviewId || !row(review.source) || review.source.type !== 'trade'
-      || !id(review.source.id) || review.authorId !== actor || !positive(review.version)) return null;
-    const binding = await readErrandTradeBinding(p.binding, tx, review.source.id, actor, true);
-    if (!binding || binding.trade.state !== 'ended' || !positive(binding.trade.endedAt)
-      || !positive(binding.trade.dueAt) || binding.trade.endedAt <= binding.trade.dueAt
-      || binding.trade.openObjectionId != null) return null;
-    const trade = binding.trade;
-    const publisher = actor === binding.publisher;
-    const direction = publisher ? 'publisher' : 'applicant';
-    const authorPerson = publisher ? trade.publisherPersonId : trade.applicantPersonId;
-    const subjectPerson = publisher ? trade.applicantPersonId : trade.publisherPersonId;
-    const subject = publisher ? binding.applicant : binding.publisher;
-    const person = verifiedErrandPerson(await p.readPerson(tx, actor), actor);
-    const other = verifiedErrandPerson(await p.readPerson(tx, subject), subject);
-    if (!person || !other || person.personId !== authorPerson || other.personId !== subjectPerson
-      || authorPerson === subjectPerson || reviewId !== errandReviewId(review.source.id, direction, p.binding.sha256)
-      || review.authorPersonId !== authorPerson || review.subjectPersonId !== subjectPerson || review.subjectId !== subject
-      || review.direction !== (publisher ? '发布方评对方' : '对方评发布方') || review.kind !== 'errand'
-      || review.subjectRole !== (publisher ? '服务方' : '客户') || review.experienceKey !== review.source.id
-      || review.firstEligibleAt !== trade.endedAt || !positive(review.firstEligibleAt)) return null;
-    return { review, person, trade, subject };
-  }
+  const eligibility = (tx: T, reviewId: string, actor: string) => readErrandRatingEligibility(p, tx, reviewId, actor);
 
   async function execute(input: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup') {
     const command = mode === 'lookup' ? null : parseErrandRating(input, mode === 'edit' ? 'edit' : 'submit');

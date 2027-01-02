@@ -28,6 +28,7 @@ export interface ErrandPublicationPorts<T> {
   // Complete, scoped list of valid ratings, ordered by firstSubmittedAt descending then ID descending.
   listRatings: (tx: T, personId: string, role: string) => Promise<readonly unknown[]>;
   publicImage: (tx: T, versionId: string, fileId: string) => Promise<string | null>;
+  readReply?: (tx: T, id: string) => Promise<unknown>;
   encode: (scope: string, value: readonly unknown[]) => string;
   decode: (scope: string, cursor: string) => unknown;
 }
@@ -151,6 +152,11 @@ export function createErrandRatingPublication<T>(p: ErrandPublicationPorts<T>) {
               if (images.length) item.imageIds = images;
             }
           }
+        }
+        if (id(r.publicReplyId) && p.readReply) {
+          const reply = await p.readReply(tx, r.publicReplyId);
+          if (row(reply) && reply._id === r.publicReplyId && reply.ratingId === r._id
+            && reply.state === '通过' && typeof reply.body === 'string') item.reply = reply.body;
         }
         items.push(item);
       }
