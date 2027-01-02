@@ -34,6 +34,7 @@ function TradeView({ trade }: { readonly trade: NonNullable<ReturnType<typeof us
       {trade.protection && <Text className="repair-detail-time">故障保护至 {trade.protection}</Text>}
       <Text className="repair-label">费用 {trade.fee}</Text>
       {trade.serviceFee && <Text className="repair-detail-time">约定服务费 ¥{trade.serviceFee}</Text>}
+      {trade.advance && <Text className="repair-detail-time">{trade.advance}</Text>}
     </View>
     {trade.changes.map(change => <View className="repair-card" key={change.id}>
       <Text className="repair-label">{change.label}</Text>
@@ -83,6 +84,20 @@ export function RepairDetailScreen({ ports, onExit }: { readonly ports?: RepairD
     <View className="repair-content">
       {step === 'trade' ? <>
         {flow.trade && <TradeView trade={flow.trade} />}
+        {flow.trade && flow.canReadContact && <>
+          <Button className="repair-secondary" disabled={busy} onClick={() => void flow.loadContact('交易联系')}>查看交易联系</Button>
+          {flow.trade.role === '接单员' && <Button className="repair-secondary" disabled={busy}
+            onClick={() => void flow.loadContact('履约地址')}>查看履约地址</Button>}
+        </>}
+        {flow.contact && <View className="repair-card">
+          {flow.contact.scope === '交易联系' ? <>
+            {flow.contact.phone && <Text className="repair-choice-note">{flow.contact.phone}</Text>}
+            {flow.contact.wechatHandle && <Text className="repair-choice-note">{flow.contact.wechatHandle}</Text>}
+          </> : <>
+            {flow.contact.pickup && <Text className="repair-choice-note">取件 {flow.contact.pickup.contact} {flow.contact.pickup.phone} {flow.contact.pickup.community} {flow.contact.pickup.detailAddress}</Text>}
+            <Text className="repair-choice-note">{flow.trade?.kind === '维修' ? '服务地址' : '送达'} {flow.contact.destination.contact} {flow.contact.destination.phone} {flow.contact.destination.community} {flow.contact.destination.detailAddress}</Text>
+          </>}
+        </View>}
         <Button className="repair-primary" loading={busy} disabled={busy} onClick={() => void flow.openTrade()}>重新读取</Button>
       </> : completed ? <View className="repair-card">
         <Text className="repair-label">{completed}</Text>

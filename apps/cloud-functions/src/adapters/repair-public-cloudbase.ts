@@ -29,6 +29,7 @@ import { createRepairSupplementScan, discoverRepairScanItem, inspectRepairScanIt
 import { requireSingleDocumentAddReceipt } from './cloudbase-add-result';
 import { parseRepairOrdersQuery, parseRepairTradeQuery } from '../../../../packages/shared/src/contracts/repair-public-command';
 import { readRepairTradeDetail } from '../../../../packages/shared/src/application/repair-trade-detail';
+import { readErrandTradeDetail, readErrandTradeContact } from '../../../../packages/shared/src/application/errand-trade-read';
 import { readRepairOrders } from '../../../../packages/shared/src/application/repair-orders';
 import { createAccountCursor, readAccountRowIds } from './notification-inbox-cloudbase';
 import { readErrandRoster } from '../../../../packages/shared/src/application/errand-roster';
@@ -525,7 +526,14 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       }
       if (mode === 'contact') {
         const query = parseRepairContactQuery(input);
-        return query ? await gateway.contact(query) : rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+        if (!query) return rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+        const repairContact = await gateway.contact(query);
+        if (repairContact !== undefined) return repairContact;
+        const kind = await versionedErrandTrade(query.tradeId, resolveAccount);
+        if (kind === 'errand') return await readErrandTradeContact({
+          ...common, resolveAccount, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+        }, query);
+        return kind === 'legacy' ? undefined : rejectRepairPublic(requestId, 'forbidden', 'GRANT_EXPIRED');
       }
       const operation = data(input, 'operation');
       const query = mode === 'query' ? parseOperationResultQuery(input) : null;
@@ -559,6 +567,23 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     }
   }
   const cursorCodec = createAccountCursor(config.orders.cursorKey);
+  async function versionedErrandTrade(tradeId: string, resolveAccount: (tx: SelectionTransaction) => Promise<string | null>) {
+    return runAtomic(async tx => {
+      const actor = await resolveAccount(tx);
+      if (!actor) return null;
+      const trade = await common.readTrade(tx, tradeId);
+      const objectId = data(trade, 'objectId');
+      if (data(trade, '_id') !== tradeId || typeof objectId !== 'string' || data(trade, 'contactAccessVersion') !== 1
+        || (data(trade, 'publisherAccountId') !== actor && data(trade, 'applicantAccountId') !== actor)) {
+        if (data(trade, '_id') !== tradeId || typeof objectId !== 'string'
+          || (data(trade, 'publisherAccountId') !== actor && data(trade, 'applicantAccountId') !== actor)
+          || data(trade, 'contactAccessVersion') !== undefined || data(trade, 'roundId') !== undefined
+          || data(trade, 'demandRevisionId') !== undefined) return null;
+        return data(await common.readDemand(tx, objectId), 'kind') === 'errand' ? 'legacy' as const : null;
+      }
+      return data(await common.readDemand(tx, objectId), 'kind') === 'errand' ? 'errand' as const : null;
+    });
+  }
   async function legacySelectionAllowed(input: unknown, context: unknown) {
     const objectId = data(input, 'objectId');
     const actor = accountResolver(context);
@@ -619,8 +644,12 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     const query = parseRepairTradeQuery(input);
     if (!query) return rejectRepairPublic(String(data(input, 'requestId') ?? ''), 'invalid-input', 'INVALID_FIELD');
     const actor = accountResolver(context);
-    if (!actor || !lifecycle || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
+    if (!actor || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
     try {
+      if (await versionedErrandTrade(query.tradeId, actor.resolveAccount) === 'errand') return await readErrandTradeDetail({
+        ...common, resolveAccount: actor.resolveAccount, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+      }, query);
+      if (!lifecycle) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
       return await readRepairTradeDetail({ ...common, resolveAccount: actor.resolveAccount, readLifecycle: lifecycle.readLifecycle,
         readChange: lifecycle.readChange, readProtection: trusted.readProtection, fee }, query);
     } catch {

@@ -141,7 +141,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
         const result = await handler(input, context);
         if (result === undefined) return undefined;
         const response = result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
-        return publicRoute?.module === 'file' || fileResult || publicRoute?.operation === 'get' || ordersRoute(publicRoute?.module, input)
+        return publicRoute?.module === 'file' || fileResult || publicRoute?.operation === 'get' || publicRoute?.operation === 'getContact' || ordersRoute(publicRoute?.module, input)
           ? { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } } : response;
       }
       const mode = path === '/api/v1/application/withdraw' ? 'withdraw' : path === '/api/v1/operation/getResult' ? 'withdrawResult' : localRoutes[path];

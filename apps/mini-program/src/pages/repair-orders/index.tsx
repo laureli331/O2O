@@ -8,8 +8,8 @@ import './index.css';
 
 const tabs = [
   { id: 'applications', title: '申请中', empty: '暂无申请中的维修服务' },
-  { id: 'trades', title: '已承接', empty: '暂无进行中的维修服务' },
-  { id: 'history', title: '历史', empty: '暂无维修历史' },
+  { id: 'trades', title: '已承接', empty: '暂无进行中的服务' },
+  { id: 'history', title: '历史', empty: '暂无服务历史' },
 ] as const;
 
 export function RepairOrdersScreen({ ports }: { readonly ports?: RepairOrdersPorts }) {
@@ -35,7 +35,7 @@ export function RepairOrdersScreen({ ports }: { readonly ports?: RepairOrdersPor
           className={tab.id === flow.tab ? 'repair-order-tab repair-order-active' : 'repair-order-tab'}>{tab.title}</Button>)}
       </View>
       {flow.rows.map(row => <View key={row.id} className="repair-card">
-        <Text className="repair-label">维修 · {row.label}</Text>
+        <Text className="repair-label">{'tradeId' in row.entry ? row.entry.kind : '维修'} · {row.label}</Text>
         {row.summary && <Text className="repair-choice-note">{row.summary}</Text>}
         {row.amount && <Text className="repair-note">预估服务费 ¥{row.amount}</Text>}
         <Text className="repair-detail-time">{row.time}</Text>

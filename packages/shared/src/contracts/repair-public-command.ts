@@ -98,12 +98,12 @@ export function parseRepairOrdersQuery(input: unknown) {
       || (q.operation !== 'mine' && q.operation !== 'list') || !record(q.payload)) return null;
     const p = q.payload;
     if (!only(p, q.operation === 'mine' ? ['kind', 'state', 'cursor'] : ['kind', 'state', 'cursor', 'side'])
-      || (p.kind !== undefined && p.kind !== '维修') || (p.cursor !== undefined && (!id(p.cursor) || p.cursor.length > 1024))
+      || (p.kind !== undefined && p.kind !== '维修' && (q.operation !== 'list' || p.kind !== '跑腿')) || (p.cursor !== undefined && (!id(p.cursor) || p.cursor.length > 1024))
       || (p.side !== undefined && p.side !== '发布方' && p.side !== '相对方')) return null;
     const states = q.operation === 'mine' ? ['申请中', '待重新接受', '已失效', '已撤回', '未选中', '已选中']
       : ['active', 'cancelled', 'ended'];
     if (p.state !== undefined && (!id(p.state) || !states.includes(p.state))) return null;
-    return { requestId: q.requestId, operation: q.operation, side: p.side, state: p.state, cursor: p.cursor } as const;
+    return { requestId: q.requestId, operation: q.operation, kind: p.kind, side: p.side, state: p.state, cursor: p.cursor } as const;
   } catch { return null; }
 }
 

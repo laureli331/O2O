@@ -1,11 +1,15 @@
 import { parseRepairPublicCommand, parseRepairTradeQuery, type RepairPublicCommand } from '../contracts/repair-public-command';
 import { parseCommandResult } from '../contracts/result';
 import { projectRepairTrade } from './repair-trade-detail';
+import { parsePrivateAddressBookEntryDraft, validatePrivateAddressBookPhone } from '../contracts/private-address-book';
 import { createRepairCommandClient, type RepairCommandPorts } from './repair-command-client';
 import { publicValue } from './repair-public-gateway';
 import { parseRepairWithdrawalCommand, type RepairWithdrawalCommand } from './repair-application-withdrawal';
 
 type Selection = Exclude<RepairPublicCommand, { operation: 'demand.publish' }>;
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 export type RepairSelectionRequest =
   | (Omit<Extract<Selection, { operation: 'application.submit' }>, 'operation'> & { operation: 'submit' })
   | (Omit<Extract<Selection, { operation: 'application.update' }>, 'operation'> & { operation: 'update' })
@@ -29,6 +33,7 @@ export interface RepairSelectionPorts extends RepairCommandPorts<RepairSelection
     readonly application: (request: Exclude<RepairSelectionRequest, { operation: 'selectApplicant' }>) => Promise<unknown>;
     readonly selectApplicant: (request: Extract<RepairSelectionRequest, { operation: 'selectApplicant' }>) => Promise<unknown>;
     readonly getTrade?: (request: { protocolVersion: 1; requestId: string; objectId: string; operation: 'get'; payload: object }) => Promise<unknown>;
+    readonly getContact?: (request: { protocolVersion: 1; requestId: string; objectId: string; operation: 'getContact'; payload: { scope: '交易联系' | '履约地址' } }) => Promise<unknown>;
   };
 }
 
@@ -68,8 +73,37 @@ export function createRepairSelectionClient(ports: RepairSelectionPorts) {
     return projectRepairTrade(result.value.value, tradeId);
   }
 
+  async function getContact(tradeId: string, scope: '交易联系' | '履约地址') {
+    if (!ports.transport.getContact) return null;
+    const requestId = await ports.createRequestId();
+    const result = parseCommandResult(await ports.transport.getContact({ protocolVersion: 1, requestId, objectId: tradeId,
+      operation: 'getContact', payload: { scope } }));
+    if (!result.ok || result.value.requestId !== requestId || result.value.status !== 'succeeded') return null;
+    const value = result.value.value;
+    if (!record(value)) return null;
+    const fields = value;
+    if (scope === '交易联系') {
+      if (fields.phone !== undefined && !validatePrivateAddressBookPhone(fields.phone).ok) return null;
+      if (fields.wechatHandle !== undefined && (typeof fields.wechatHandle !== 'string' || !fields.wechatHandle.trim()
+        || Array.from(fields.wechatHandle).length > 50)) return null;
+      return fields.phone !== undefined || fields.wechatHandle !== undefined
+        ? { scope, phone: typeof fields.phone === 'string' ? fields.phone : undefined,
+          wechatHandle: typeof fields.wechatHandle === 'string' ? fields.wechatHandle : undefined } as const : null;
+    }
+    const address = (input: unknown) => {
+      const parsed = parsePrivateAddressBookEntryDraft(input);
+      if (!parsed.ok) return null;
+      const a = parsed.value;
+      return { contact: a.contact, phone: a.phone, community: a.community, detailAddress: a.detailAddress };
+    };
+    const destination = address(fields.destination ?? fields.serviceAddress);
+    const pickup = fields.pickup === undefined ? undefined : address(fields.pickup);
+    return destination && pickup !== null ? { scope, destination, pickup } as const : null;
+  }
+
   return {
     getTrade: ports.transport.getTrade ? getTrade : undefined,
+    getContact: ports.transport.getContact ? getContact : undefined,
     readPending: client.readPending,
     getResult: client.getResult,
     withdraw: (applicationId: string, version: number, roundId: string) => submit('withdraw', applicationId, version, { roundId }),

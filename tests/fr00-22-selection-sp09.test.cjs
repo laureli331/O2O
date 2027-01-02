@@ -42,6 +42,7 @@ const { outputFiles: [bundle] } = buildSync({
     export * from './packages/shared/src/contracts/operation-result-query.ts';
     export * from './packages/shared/src/application/repair-publication-client.ts';
     export * from './packages/shared/src/application/repair-selection-client.ts';
+    export * from './packages/shared/src/application/repair-runtime.ts';
     export * from './packages/shared/src/application/use-repair-detail.ts';
     export * from './packages/shared/src/application/use-repair-orders.ts';
     export * from './packages/wechat-adapter/src/repair.ts';
@@ -124,7 +125,7 @@ function fixture(context, demandKind, settings = {}) {
     seed(repair.collections.applicationRevisions, revisionId, { applicationId: command.payload.applicationId, revision: 1,
       version: 1, action: 'submit', demandRevisionId: 'revision-1', timeVersion: 1, priceVersion: 1 });
   }
-  seed(applications, command.payload.applicationId, { objectId: command.objectId, round: 1, status: 'active',
+  if (!settings.noInitialApplication) seed(applications, command.payload.applicationId, { objectId: command.objectId, round: 1, status: 'active',
     ...(demandKind === 'repair' ? { roundId: 'round-1', acceptedDemandRevisionId: 'revision-1', version: 1,
       activeRevisionId: fixtureApplicationRevisionId(command.payload.applicationId, 1) } : {}),
     applicantAccountId: 'applicant', acceptedDemandVersion: 1, acceptedTimeVersion: 1, acceptedServiceFeeFen: 1230 });
@@ -2725,8 +2726,8 @@ test('FR00-71 bundled gateway runs the local repair journey and public withdrawa
     withdrawQuery: 6, list: 12, read: 17, readQuery: 12, select: 33, selectQuery: 5 });
 });
 
-function publicRepairFixture(t) {
-  const f = fixture(t, 'repair');
+function publicRepairFixture(t, settings = {}) {
+  const f = fixture(t, 'repair', settings);
   f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
   const output = require('../tools/fr00-25-release/build.cjs').buildCandidatePackages(
     require('node:fs').mkdtempSync(join(require('node:os').tmpdir(), 'o2o-fr00-72-')));
@@ -4537,7 +4538,7 @@ test('FR00-72 application.mine and trade.list page by verified owner and role, r
     await list({ side: '发布方', cursor }), await list({ side: '相对方', state: 'active', cursor }), await list({ side: '相对方', cursor: cursor + 'x' })]) {
     assert.equal(result.error.code, 'CURSOR_INVALID');
   }
-  for (const payload of [{ accountId: 'applicant' }, { kind: '跑腿' }, { side: 'fake' }, { state: 'wrong' }]) {
+  for (const payload of [{ accountId: 'applicant' }, { kind: '闲置' }, { side: 'fake' }, { state: 'wrong' }]) {
     assert.equal((await list(payload)).status, 'rejected');
   }
   const reply = await gateway.http('POST', '/api/v1/application/mine', JSON.stringify(query('mine')), applicant);
@@ -7012,8 +7013,8 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
 });
 
-test('FR00-140 connects public F04 publication and application to TX02', async t => {
-  const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog } = publicRepairFixture(t);
+test('FR00-140/141 connects public F04 selection to scoped orders, detail and contact', async t => {
+  const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog } = publicRepairFixture(t, { noInitialApplication: true });
   const provider = { ...invocation, openId: 'provider' };
   f.qualify('applicant');
   f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
@@ -7022,7 +7023,7 @@ test('FR00-140 connects public F04 publication and application to TX02', async t
     configurationVersion: '2026-12-11', revision: 1, approvedBy: 'operator', basis: '服务费', effectiveAt: 1, expiresAt: null, rateBps: 300, capFen: null });
   f.seed(catalog, 'errand-category', { taskType: '取送物品' });
   const trusted = { ...config.publicRepair,
-    readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: 'errand-profile' }),
+    readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: accountId === 'other' ? 'errand-other-profile' : 'errand-profile' }),
     async errandCatalog(tx, account, publication) {
       const community = await readCloudBaseTransactionDocument(tx, catalog, publication.communityId);
       const category = await readCloudBaseTransactionDocument(tx, catalog, publication.categoryId);
@@ -7137,6 +7138,15 @@ test('FR00-140 connects public F04 publication and application to TX02', async t
   assert.equal(list.status, 'succeeded');
   assert.doesNotMatch(JSON.stringify(list), /私密地址|私密取件|00000000001/);
   const item = list.value.items[0];
+  f.qualify('other');
+  f.seed(tables.controls, 'other', { accountId: 'other', revision: 0 });
+  f.seed(profiles, 'errand-other-profile', { accountId: 'other', kind: 'errand', active: true });
+  f.seed(policies, 'other:errand-policy', { accountId: 'other', policyId: 'errand-policy', kind: 'errand', active: true,
+    configurationVersion: '2026-12-11', revision: 1, approvedBy: 'operator', basis: '服务费', effectiveAt: 1, expiresAt: null, rateBps: 300, capFen: null });
+  const other = { ...invocation, openId: 'visitor' };
+  const otherApply = await post('application/submit', { ...apply, operationKey: '141-other-apply',
+    payload: { ...apply.payload, profileId: 'errand-other-profile' } }, other);
+  assert.equal(otherApply.status, 'succeeded', JSON.stringify(otherApply));
   const select = { protocolVersion: 1, requestId: '140-select', operationKey: '140-select', objectId: roundId, operation: 'selectApplicant',
     expectedVersion: roundVersion, payload: { demandVersion: 1, timeVersion: 1, priceVersion: 1, policyId: 'errand-policy',
       applicationId, applicationVersion: item.version, applicationRevisionId: item.applicationRevisionId } };
@@ -7166,4 +7176,180 @@ test('FR00-140 connects public F04 publication and application to TX02', async t
   assert.deepEqual([terms.serviceFeeFen, terms.advanceLimitFen, terms.rateBps, terms.capFen], [1230, 5000, 300, null]);
   assert.equal((await lookup(roundId, 'trade', 'selectApplicant', select.operationKey, provider)).status, 'unknown');
   assert.equal((await post('trade/selectApplicant', { ...select, operationKey: 'duplicate' })).status, 'rejected');
+  const tradeId = selected.value.tradeId;
+  const read = (operation, objectId, payload, caller = invocation) => cloud('trade', {
+    protocolVersion: 1, requestId: '141-read', objectId, operation, payload,
+  }, caller);
+  const beforeReads = f.calls.length;
+  const listQuery = { protocolVersion: 1, requestId: '141-list', objectId: 'me', operation: 'list',
+    payload: { kind: '跑腿', side: '相对方', state: 'active' } };
+  assert.deepEqual((await cloud('trade', listQuery, provider)).value.items.map(x => x.tradeId), [tradeId]);
+  assert.deepEqual((await cloud('trade', listQuery)).value.items, []);
+  const publisherList = await cloud('trade', { ...listQuery, payload: { kind: '跑腿', side: '发布方' } });
+  assert.deepEqual(publisherList.value.items.map(x => x.tradeId), [tradeId]);
+  assert.deepEqual((await cloud('trade', { ...listQuery, payload: { kind: '维修' } }, provider)).value.items, []);
+  for (const caller of [invocation, provider]) {
+    const detail = await read('get', tradeId, {}, caller);
+    assert.equal(detail.status, 'succeeded', JSON.stringify(detail));
+    assert.deepEqual([detail.value.terms.serviceFeeFen, detail.value.terms.advanceAllowed,
+      detail.value.terms.advanceLimitFen], [1230, true, 5000]);
+    assert.equal(detail.value.trade.dueAt, terms.dueAt);
+    assert.doesNotMatch(JSON.stringify(detail), /私密地址|私密取件|00000000001/);
+    const contact = await read('getContact', tradeId, { scope: '交易联系' }, caller);
+    assert.equal(contact.status, 'succeeded');
+    assert.equal(contact.value.phone, caller === invocation ? '00000000020' : '00000000010');
+  }
+  const fulfillment = await read('getContact', tradeId, { scope: '履约地址' }, provider);
+  assert.equal(fulfillment.status, 'succeeded');
+  assert.equal(fulfillment.value.destination.detailAddress, '私密地址');
+  assert.equal(fulfillment.value.pickup.detailAddress, '私密取件');
+  assert.equal((await read('getContact', tradeId, { scope: '履约地址' })).status, 'rejected');
+  const visitor = { ...invocation, openId: 'visitor' };
+  assert.equal((await read('get', tradeId, {}, visitor)).status, 'rejected');
+  assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, visitor)).status, 'rejected');
+  assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, visitor)).status, 'rejected');
+  assert.equal(f.calls.slice(beforeReads).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+  const grant = f.all(grants).find(g => g.viewerId === 'applicant' && g.scope === 'fulfillment-address');
+  const phoneGrant = f.all(grants).find(g => g.viewerId === 'applicant' && g.scope === 'trade-contact');
+  f.seed(grants, phoneGrant._id, { ...phoneGrant, state: 'revoked' });
+  assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, provider)).status, 'rejected');
+  f.seed(grants, phoneGrant._id, phoneGrant);
+  const version = f.read('synthetic_contact_versions', owner);
+  f.seed('synthetic_contact_versions', owner, { ...version, contactVersion: 99 });
+  assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, provider)).status, 'rejected');
+  assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+  f.seed('synthetic_contact_versions', owner, version);
+  for (const change of [{ state: 'revoked' }, { revokedAt: 1 }, { contactVersion: 99 },
+    { sourceVersion: 99 }, { subjectId: 'other' }, { grantedAtMs: 1 }]) {
+    f.seed(grants, grant._id, { ...grant, ...change });
+    assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+  }
+  f.seed(grants, grant._id, grant);
+  const trade = f.read('sp08_selection_trades', tradeId);
+  for (const change of [{ state: 'cancelled' }, { termsId: 'wrong' }, { applicationRevisionId: 'wrong' },
+    { contactAccessVersion: undefined }, { openObjectionId: 'unknown' }]) {
+    f.seed('sp08_selection_trades', tradeId, { ...trade, ...change });
+    assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+    assert.equal((await read('get', tradeId, {}, provider)).status, 'rejected');
+  }
+  f.seed('sp08_selection_trades', tradeId, trade);
+  const applicationPrivate = f.read(config.collections.applicationPrivate, trade.applicationRevisionId);
+  f.seed(config.collections.applicationPrivate, trade.applicationRevisionId, {
+    ...applicationPrivate, advanceTerms: { ...applicationPrivate.advanceTerms, advanceLimitFen: 1 },
+  });
+  assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+  assert.equal((await read('get', tradeId, {}, provider)).status, 'rejected');
+  f.seed(config.collections.applicationPrivate, trade.applicationRevisionId, applicationPrivate);
+  const storedTerms = f.read(termsCollection, trade.termsId);
+  f.seed(termsCollection, trade.termsId, { ...storedTerms, rateBps: 999 });
+  assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, provider)).status, 'rejected');
+  f.seed(termsCollection, trade.termsId, storedTerms);
+  const contactResponse = await gateway.http('POST', '/api/v1/trade/getContact', JSON.stringify({
+    protocolVersion: 1, requestId: '141-no-store', objectId: tradeId, operation: 'getContact', payload: { scope: '交易联系' },
+  }), provider);
+  assert.equal(contactResponse.headers['Cache-Control'], 'no-store');
+  let requestSequence = 0;
+  const runtime = await loaded.exports.openRepairRuntime({
+    namespace: '141-local', createRequestId: () => '141-runtime-' + ++requestSequence,
+    storage: { read: () => null, save() {}, clear() {} },
+    invoke: async ({ module, request }) => module === 'session'
+      ? { status: 'succeeded', requestId: request.requestId, value: { accountId: 'applicant' } }
+      : cloud(module, request, provider),
+  });
+  const orderStates = [];
+  const orders = () => {
+    let index = 0;
+    return loaded.exports.useRepairOrders(initial => {
+      const key = index++;
+      if (!(key in orderStates)) orderStates[key] = typeof initial === 'function' ? initial() : initial;
+      return [orderStates[key], value => { orderStates[key] = typeof value === 'function' ? value(orderStates[key]) : value; }];
+    }, runtime.orders);
+  };
+  orders().switchTab('trades');
+  await orders().load();
+  assert.equal(orders().message, '', JSON.stringify(orders().message));
+  assert.equal(orders().rows.length, 1, JSON.stringify(orders().rows));
+  const entry = orders().rows.find(row => row.id === tradeId).entry;
+  orders().open(entry);
+  assert.equal(orders().selected.initialTradeId, tradeId);
+  assert.equal((await orders().selected.client.getTrade(tradeId)).trade.side, '相对方');
+  assert.equal(f.calls.slice(beforeReads).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+
+  const buyPublish = { ...publish, requestId: '141-buy', operationKey: '141-buy',
+    payload: { form: { ...publish.payload.form, categoryId: 'category-代买日用品/菜/饭' },
+      privateData: { destination: address, purchaseDetail: '私密代买清单', estimatedGoodsYuan: '50.00', attachmentIds: [] } } };
+  const buy = await post('demand/publish', buyPublish);
+  assert.equal(buy.status, 'succeeded');
+  const buyApply = await post('application/submit', { ...apply, requestId: '141-buy-apply', operationKey: '141-buy-apply',
+    objectId: buy.value.roundId, expectedVersion: buy.value.roundVersion,
+    payload: { ...apply.payload, revisionId: buy.value.revisionId } }, provider);
+  assert.equal(buyApply.status, 'succeeded');
+  const buyAck = await post('application/ackPolicy', { ...ack, requestId: '141-buy-ack', operationKey: '141-buy-ack',
+    objectId: buyApply.value.applicationId, expectedVersion: buyApply.value.version,
+    payload: { ...ack.payload, applicationRevisionId: buyApply.value.applicationRevisionId } }, provider);
+  assert.equal(buyAck.status, 'succeeded');
+  const buySelect = { ...select, requestId: '141-buy-select', operationKey: '141-buy-select',
+    objectId: buy.value.roundId, expectedVersion: buy.value.roundVersion,
+    payload: { ...select.payload, applicationId: buyApply.value.applicationId, applicationVersion: buyAck.value.version,
+      applicationRevisionId: fixtureApplicationRevisionId(buyApply.value.applicationId, buyAck.value.version) } };
+  assert.equal(f.read(repair.collections.rounds, buy.value.roundId)?.demandId, buy.value.demandId,
+    JSON.stringify([buy.value, f.read(repair.collections.rounds, buy.value.roundId)]));
+  const buyResult = await cloud('trade', buySelect);
+  const buyRecovered = buyResult.status === 'unknown'
+    ? await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey) : null;
+  assert.equal(buyResult.status, 'succeeded', JSON.stringify([buyResult, buyRecovered, f.read(demands, buy.value.demandId).status]));
+  const buyTrade = buyResult.value.tradeId;
+  const buyAddress = await read('getContact', buyTrade, { scope: '履约地址' }, provider);
+  assert.equal(buyAddress.status, 'succeeded');
+  assert.equal(buyAddress.value.destination.detailAddress, '私密地址');
+  assert.equal(buyAddress.value.pickup, undefined);
+  assert.doesNotMatch(JSON.stringify(buyAddress), /私密代买清单|goodsEstimateFen/);
+  const page1 = await cloud('trade', listQuery, provider);
+  assert.equal(page1.value.items.length, 1);
+  assert.ok(page1.value.nextCursor);
+  const pageQuery = { ...listQuery, payload: { ...listQuery.payload, cursor: page1.value.nextCursor } };
+  const page2 = await cloud('trade', pageQuery, provider);
+  assert.equal(page2.value.items.length, 1);
+  assert.notEqual(page1.value.items[0].tradeId, page2.value.items[0].tradeId);
+  assert.equal((await cloud('trade', pageQuery)).error.code, 'CURSOR_INVALID');
+  assert.equal((await cloud('trade', { ...pageQuery, payload: { ...pageQuery.payload, state: 'ended' } }, provider)).error.code, 'CURSOR_INVALID');
+  assert.equal((await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey)).value.original.value.tradeId, buyTrade);
+  const states = [];
+  let caller = provider, seq = 0;
+  const send = module => request => cloud(module, request, caller);
+  const client = loaded.exports.createRepairSelectionClient({
+    createRequestId: () => '141-client-' + ++seq,
+    storage: { read: () => null, save() {}, clear() {} },
+    transport: { application: send('application'), selectApplicant: send('trade'), getResult: send('operation'),
+      getTrade: send('trade'), getContact: send('trade') },
+  });
+  const ports = { initialTradeId: tradeId, client, read: async () => null };
+  const screen = () => {
+    let index = 0;
+    return loaded.exports.useRepairDetail(initial => {
+      const key = index++;
+      if (!(key in states)) states[key] = typeof initial === 'function' ? initial() : initial;
+      return [states[key], value => { states[key] = typeof value === 'function' ? value(states[key]) : value; }];
+    }, ports);
+  };
+  await screen().load('detail');
+  assert.equal(screen().trade.kind, '跑腿');
+  await screen().loadContact('履约地址');
+  assert.equal(screen().contact.destination.detailAddress, '私密地址');
+  assert.equal(screen().back(), 'exit');
+  assert.equal(screen().contact, null);
+  await screen().openTrade();
+  assert.equal(screen().contact, null);
+  await screen().loadContact('履约地址');
+  f.seed(grants, grant._id, { ...grant, state: 'revoked' });
+  await screen().loadContact('履约地址');
+  assert.equal(screen().contact, null);
+  f.seed('sp08_selection_trades', tradeId, { ...trade, state: 'cancelled' });
+  await screen().openTrade();
+  assert.equal(screen().trade, null);
+  assert.equal(screen().contact, null);
+  caller = visitor;
+  await screen().openTrade();
+  assert.equal(screen().trade, null);
+  f.seed('sp08_selection_trades', tradeId, trade);
 });

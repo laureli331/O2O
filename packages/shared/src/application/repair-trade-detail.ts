@@ -55,7 +55,7 @@ function objectionProjection(value: unknown) {
 
 export function projectRepairTradeCard(trade: unknown) {
   if (!row(trade) || !id(trade.tradeId) || !positive(trade.version) || !id(trade.roundId) || !id(trade.termsId)
-    || trade.kind !== '维修' || (trade.side !== '发布方' && trade.side !== '相对方') || !time(trade.dueAt)
+    || (trade.kind !== '维修' && trade.kind !== '跑腿') || (trade.side !== '发布方' && trade.side !== '相对方') || !time(trade.dueAt)
     || (trade.state !== 'active' && trade.state !== 'ended' && trade.state !== 'cancelled' && trade.state !== '故障暂停')
     || (trade.state === 'active' || trade.state === '故障暂停' ? trade.endedAt !== undefined : !time(trade.endedAt))) return null;
   return { tradeId: trade.tradeId, version: trade.version, roundId: trade.roundId, kind: trade.kind, side: trade.side,
@@ -70,6 +70,8 @@ export function projectRepairTrade(value: unknown, tradeId: string) {
   if (!trade || trade.tradeId !== tradeId || terms.termsId !== trade.termsId || !positive(terms.revision) || !id(terms.content)
     || !time(terms.startAt) || !time(trade.dueAt) || terms.dueAt !== trade.dueAt || terms.startAt >= trade.dueAt
     || (terms.serviceFeeFen !== undefined && !isCnyFen(terms.serviceFeeFen))
+    || (trade.kind === '跑腿' && (!isCnyFen(terms.serviceFeeFen) || typeof terms.advanceAllowed !== 'boolean'
+      || (terms.advanceAllowed ? !isCnyFen(terms.advanceLimitFen) || terms.advanceLimitFen <= 0 : terms.advanceLimitFen !== null)))
     || (protectionUntil !== undefined && (!time(protectionUntil) || protectionUntil < trade.dueAt
       || (trade.state !== 'active' && trade.state !== '故障暂停')))
     || (feeState !== '待定' && feeState !== '待确认' && feeState !== '补费中' && feeState !== '异议中' && feeState !== '可计佣')
@@ -85,7 +87,9 @@ export function projectRepairTrade(value: unknown, tradeId: string) {
   return {
     trade,
     terms: { termsId: terms.termsId, revision: terms.revision, content: terms.content, startAt: terms.startAt, dueAt: trade.dueAt,
-      ...(isCnyFen(terms.serviceFeeFen) ? { serviceFeeFen: terms.serviceFeeFen } : {}) },
+      ...(isCnyFen(terms.serviceFeeFen) ? { serviceFeeFen: terms.serviceFeeFen } : {}),
+      ...(trade.kind === '跑腿' && typeof terms.advanceAllowed === 'boolean' && (terms.advanceLimitFen === null || isCnyFen(terms.advanceLimitFen))
+        ? { advanceAllowed: terms.advanceAllowed, advanceLimitFen: terms.advanceLimitFen } : {}) },
     changes: changes.filter(change => change !== null), objections: objections.filter(objection => objection !== null),
     ...(time(protectionUntil) ? { protectionUntil } : {}), feeState, actions: ['trade.get'],
   } as const;

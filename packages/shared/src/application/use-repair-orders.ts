@@ -6,7 +6,7 @@ import { projectRepairTradeCard } from './repair-trade-detail';
 import type { RepairDetailPorts } from './use-repair-detail';
 
 type Query = { protocolVersion: 1; requestId: string; objectId: 'me'; operation: 'mine' | 'list';
-  payload: { kind: '维修'; side?: '相对方'; cursor?: string } };
+  payload: { kind?: '维修' | '跑腿'; side?: '相对方'; cursor?: string } };
 
 export interface RepairOrdersPorts {
   readonly createRequestId: () => string | Promise<string>;
@@ -27,7 +27,7 @@ async function readPage(ports: RepairOrdersPorts, operation: Query['operation'],
   if (prior && !prior.nextCursor) return prior;
   const requestId = await ports.createRequestId();
   const request: Query = { protocolVersion: 1, requestId, objectId: 'me', operation, payload: {
-    kind: '维修', ...(operation === 'list' ? { side: '相对方' } : {}), ...(prior?.nextCursor ? { cursor: prior.nextCursor } : {}),
+    ...(operation === 'mine' ? { kind: '维修' } : { side: '相对方' }), ...(prior?.nextCursor ? { cursor: prior.nextCursor } : {}),
   } };
   const result = parseCommandResult(await ports.query(operation === 'mine' ? 'application' : 'trade', request));
   if (!result.ok || result.value.status !== 'succeeded' || result.value.requestId !== requestId

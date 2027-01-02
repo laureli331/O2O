@@ -102,7 +102,7 @@ export async function openRepairRuntime(ports: RepairRuntimePorts) {
   const selection = createRepairSelectionClient({ createRequestId, storage: slot<RepairSelectionRequest>('selection'),
     transport: {
       application: request => send('application', request), selectApplicant: request => send('trade', request),
-      getTrade: request => send('trade', request), getResult,
+      getTrade: request => send('trade', request), getContact: request => send('trade', request), getResult,
     } });
   function detail(demandId?: string, initialTradeId?: string): RepairDetailPorts {
     let roundId: string | undefined;

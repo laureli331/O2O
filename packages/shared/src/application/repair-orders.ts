@@ -7,6 +7,7 @@ import { readRepairApplicationTerms, type DetailPorts } from './repair-detail';
 import { publicRepairRevision } from './repair-request-version';
 import { readRepairTradeBinding, type ContactReadPorts } from './repair-trade-contact';
 import { projectRepairTradeCard } from './repair-trade-detail';
+import { readErrandTradeBinding, errandTradeCard } from './errand-trade-read';
 import type { RepairPublicGatewayPorts } from './repair-public-gateway';
 
 type Query = NonNullable<ReturnType<typeof parseRepairOrdersQuery>>;
@@ -116,8 +117,12 @@ async function readApplication<T>(tx: T, ports: Ports<T>, account: string, key: 
 
 async function readTrade<T>(tx: T, ports: Ports<T>, account: string, key: string) {
   const binding = await readRepairTradeBinding(ports, tx, key, account);
-  if (binding === undefined) return null;
-  if (!binding) throw Error('INVALID_TRADE');
+  if (!binding) {
+    const errand = await readErrandTradeBinding(ports, tx, key, account);
+    if (errand) return errandTradeCard(errand, account);
+    if (binding === undefined) return null;
+    throw Error('INVALID_TRADE');
+  }
   const { trade, publisher, selected } = binding;
   if (!id(trade.applicationRevisionId) || !matchesRepairApplicationRevision(selected,
     await ports.readApplicationRevision(tx, trade.applicationRevisionId), ports.sha256)) throw Error('INVALID_SELECTED_VERSION');
@@ -157,7 +162,7 @@ export function readRepairOrders<T>(ports: Ports<T>, query: Query):
   return ports.runAtomic(async tx => {
     const account = await ports.resolveAccount(tx);
     if (!account) return { status: 'rejected', requestId, error: { category: 'forbidden', code: 'ACCESS_DENIED', requestId } };
-    const scope = ['repair-orders', 1, operation, side ?? null, state ?? null];
+    const scope = ['repair-orders', 1, operation, query.kind ?? null, side ?? null, state ?? null];
     let anchor: string | undefined;
     if (cursor) {
       const decoded = ports.decode(account, cursor);
@@ -171,7 +176,8 @@ export function readRepairOrders<T>(ports: Ports<T>, query: Query):
     let last: string | undefined;
     for (const key of ids.slice(anchor ? ids.indexOf(anchor) + 1 : 0)) {
       const item = operation === 'mine' ? await readApplication(tx, ports, account, key) : await readTrade(tx, ports, account, key);
-      if (!item || (state && item.state !== state) || (side && (!('side' in item) || item.side !== side))) continue;
+      if (!item || (query.kind && 'kind' in item && item.kind !== query.kind)
+        || (state && item.state !== state) || (side && (!('side' in item) || item.side !== side))) continue;
       if (items.length === ports.pageSize) {
         return { status: 'succeeded', requestId, value: { items, nextCursor: ports.encode(account, [...scope, last]) } };
       }

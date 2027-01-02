@@ -23,12 +23,14 @@ function tradeView(detail: RepairTradeDetail) {
   const status = { active: '进行中', cancelled: '已取消', ended: '正常结束', 故障暂停: '故障暂停' };
   const proposals = { extension: '延期', cancel: '取消', content: '内容变更' };
   return {
-    id: trade.tradeId, role: trade.side === '发布方' ? '发布者' : '接单员', status: status[trade.state],
+    id: trade.tradeId, kind: trade.kind, role: trade.side === '发布方' ? '发布者' : '接单员', status: status[trade.state],
     content: terms.content, start: beijing(terms.startAt), due: beijing(trade.dueAt),
     ended: trade.endedAt ? beijing(trade.endedAt) : undefined,
     protection: protectionUntil ? beijing(protectionUntil) : undefined,
     fee: feeState === '待定' ? '待协商' : feeState,
     serviceFee: terms.serviceFeeFen === undefined ? undefined : formatCnyFen(terms.serviceFeeFen),
+    advance: terms.advanceAllowed === undefined ? undefined : terms.advanceAllowed && terms.advanceLimitFen != null
+      ? '允许垫付，最高 ¥' + formatCnyFen(terms.advanceLimitFen) : '无需垫付',
     changes: changes.map(change => ({
       id: change.changeId, label: proposals[change.kind] + '待确认',
       content: change.proposal?.content, due: change.dueAt ? beijing(change.dueAt) : undefined, reason: change.reason,
@@ -54,6 +56,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   const [completed, setCompleted] = useState('');
   const [tradeId, setTradeId] = useState(ports?.initialTradeId);
   const [trade, setTrade] = useState<RepairTradeDetail | null>(null);
+  const [contact, setContact] = useState<Awaited<ReturnType<NonNullable<RepairSelectionClient['getContact']>>>>(null);
   const [pending, setPending] = useState(() => ports?.client.readPending().status ?? 'none');
   const own = detail && !detail.owner ? detail.candidates[0] : undefined;
   const validatedNote = validateRepairApplicationNote(note);
@@ -68,6 +71,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
     setTradeId(id);
     setStep('trade');
     setTrade(null);
+    setContact(null);
     setBusy(true);
     setMessage('');
     try {
@@ -83,6 +87,24 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
 
   async function openTrade() {
     if (tradeId && !busy && pending === 'none') await loadTrade(tradeId);
+  }
+
+  async function loadContact(scope: '交易联系' | '履约地址') {
+    if (!tradeId || busy || !ports?.client.getContact) return;
+    setContact(null);
+    setBusy(true);
+    setMessage('');
+    try {
+      const value = await ports.client.getContact(tradeId, scope);
+      setContact(value);
+      if (!value) {
+        setTrade(null);
+        setMessage('履约信息暂不可用，请重新读取。');
+      }
+    } catch {
+      setTrade(null);
+      setMessage('履约信息暂不可用，请重新读取。');
+    } finally { setBusy(false); }
   }
 
   async function load(action: 'detail' | 'candidates') {
@@ -121,6 +143,7 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
 
   function back() {
     if (busy) return 'blocked';
+    if (step === 'trade') setContact(null);
     if (step === 'trade' && completed) {
       setTrade(null);
       setStep('confirm');
@@ -210,7 +233,8 @@ export function useRepairDetail(useState: UseState, ports?: RepairDetailPorts) {
   return {
     scrollTop: step === 'candidates' ? rosterScroll : 0,
     trackScroll: (top: number) => { if (step === 'candidates') setRosterScroll(top); },
-    step, heading: step === 'trade' ? headings.trade : pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
+    step, heading: step === 'trade' ? (trade?.trade.kind === '跑腿' ? '跑腿服务详情' : headings.trade) : pending === 'pending' || completed ? '操作结果' : step === 'application' && own ? '修改申请' : headings[step],
+    contact, loadContact, canReadContact: !!ports?.client.getContact,
     trade: trade ? tradeView(trade) : null, openTrade, canOpenTrade: !!tradeId && !!ports?.client.getTrade,
     detail, roster, choice, own, note, estimate, accepted, busy, blocked, dirty,
     canSave: !blocked && accepted && (!own || changed),
