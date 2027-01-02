@@ -190,7 +190,10 @@ function fixture(context, demandKind, settings = {}) {
     if (action === 'database.getDocument') {
       const filter = params.query && EJSON.parse(params.query);
       const field = name === notices ? 'recipientId' : name === applications ? 'applicantAccountId'
-        : name === 'sp08_selection_trades' ? (filter?.publisherAccountId ? 'publisherAccountId' : 'applicantAccountId') : null;
+        : name === 'sp08_selection_trades' ? (filter?.publisherAccountId ? 'publisherAccountId' : 'applicantAccountId')
+        : ['synthetic_errand_commissions', 'synthetic_bill_bills', 'synthetic_bill_items', 'synthetic_bill_dues',
+          'synthetic_bill_adjustments', 'synthetic_bill_credits'].includes(name) && filter
+          ? Object.keys(filter).find(key => key !== '_id') : null;
       if (field && filter && typeof filter[field] === 'string') {
         assert.equal(typeof transactionId, 'string');
         assert.deepEqual(EJSON.parse(params.order), { _id: -1 });
@@ -7070,6 +7073,11 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
   const ratingKey = eligibilityId => 'rating_' + require('node:crypto').createHash('sha256')
     .update(JSON.stringify(['o2o.errand.rating.v1', eligibilityId])).digest('hex');
   const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
+    ...(accountingPath === 'form' ? { errandBilling: {
+      bills: 'synthetic_bill_bills', items: 'synthetic_bill_items', dues: 'synthetic_bill_dues',
+      adjustments: 'synthetic_bill_adjustments', credits: 'synthetic_bill_credits',
+      pageSize: 2, scanLimit: 50, cursorKey: 'synthetic-billing-cursor-key-32-bytes-or-more',
+    } } : {}),
     errandRatings: { ratings, versions: scores, summaries, outbox: ratingOutbox,
         replies: { collection: replies,
           latestReply: async (tx, ratingId) => {
@@ -8100,6 +8108,91 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
   assert.deepEqual([buyFormed.value.basisFen, buyFormed.value.commissionFen], [1230, 37]);
   assert.equal(f.read(config.collections.demandPrivate, buy.value.revisionId).goodsEstimateFen, 5000);
   assert.equal((await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey, provider)).status, 'unknown');
+  if (accountingPath === 'form') {
+    const month = formed.value.month;
+    assert.equal(buyFormed.value.month, month);
+    const [year, m] = month.split('-').map(Number);
+    const scheduled = Date.UTC(year, m, 1, 0, 10) - 28800000;
+    const job = { source: 'internal-job', scope: 'job.issueBill', environmentId, objectId: 'applicant',
+      month, requestId: '150-issue' };
+    const issue = (ctx = job, lookupOnly = false) => gateway.issueErrandBill('applicant', { month }, ctx, lookupOnly);
+    for (const patch of [{ source: 'public' }, { environmentId: 'other' }, { objectId: owner }, { month: '2000-01' }])
+      assert.equal((await issue({ ...job, ...patch })).status, 'rejected');
+    assert.equal((await issue()).status, 'unknown');
+    const originalCommission = f.read(commissions, newTrade._id);
+    const originalTrade = f.read('sp08_selection_trades', newTrade._id);
+    for (const [key, patch] of [['150-cancelled', { state: 'cancelled' }],
+      ['150-objection', { feeObjectionId: 'unresolved' }]]) {
+      f.seed(commissions, key, { ...originalCommission, _id: key, tradeId: key });
+      f.seed('sp08_selection_trades', key, { ...originalTrade, _id: key, ...patch });
+    }
+    clock = scheduled + 60000;
+    const before = [f.all(commissions), f.all('synthetic_bill_bills'), f.all('synthetic_bill_items'), f.all('synthetic_bill_dues')];
+    for (const patch of [{ basisFen: 1 }, { commissionTerms: { rateBasisPoints: 300, capFen: null } },
+      { termsId: 'unbound' }, { month: '2000-01' }]) {
+      f.seed(commissions, newTrade._id, { ...originalCommission, ...patch });
+      assert.equal((await issue()).status, 'unknown');
+      assert.equal(f.all('synthetic_bill_bills').length, 0);
+      f.seed(commissions, newTrade._id, originalCommission);
+    }
+    for (const [collection, record] of [
+      ['synthetic_bill_adjustments', { commissionId: newTrade._id, state: 'approved', month }],
+      ['synthetic_bill_credits', { ownerId: 'applicant', state: 'approved', amountFen: 10, usedFen: 0 }],
+    ]) {
+      f.seed(collection, '150-unmapped', record);
+      assert.equal((await issue()).status, 'unknown');
+      assert.equal(f.all('synthetic_bill_bills').length, 0);
+      f.removeFixture(collection, '150-unmapped');
+    }
+    f.failInsert('synthetic_bill_dues');
+    assert.equal((await issue()).status, 'unknown');
+    f.failInsert(undefined);
+    assert.deepEqual([f.all(commissions), f.all('synthetic_bill_bills'), f.all('synthetic_bill_items'), f.all('synthetic_bill_dues')], before);
+    const entered = latch(), release = latch();
+    f.onCommit(async ({ writes }) => {
+      if (![...writes.keys()].some(k => k.startsWith('synthetic_bill_bills/'))) return false;
+      f.onCommit(undefined); entered.release(); await release.waiting; return false;
+    });
+    const firstHost = issue();
+    await entered.waiting;
+    f.onCommit(({ writes }) => {
+      if (![...writes.keys()].some(k => k.startsWith('synthetic_bill_bills/'))) return false;
+      f.onCommit(undefined); return true;
+    });
+    const secondHost = await secondGateway.issueErrandBill('applicant', { month }, job);
+    release.release();
+    assert.equal(secondHost.status, 'unknown');
+    assert.equal((await firstHost).status, 'unknown');
+    let offset = f.calls.length;
+    const recovered = await issue(job, true);
+    assert.equal(recovered.status, 'succeeded', JSON.stringify(recovered));
+    assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+    const bill = recovered.value;
+    assert.deepEqual([bill.itemCount, bill.dueFen, bill.issuedAt], [2, formed.value.commissionFen + 37, clock]);
+    const stored = f.read('synthetic_bill_bills', bill.billId);
+    assert.equal(stored.dueAt, clock + 72 * 3600000);
+    assert.equal(f.all('synthetic_bill_items').length, 2);
+    assert.equal(f.all('synthetic_bill_dues').length, 2);
+    assert.deepEqual(await issue(), recovered);
+    const query = (operation, objectId, payload = {}) => ({ protocolVersion: 1, requestId: '150-query', operation, objectId, payload });
+    offset = f.calls.length;
+    const list = await cloud('bill', query('list', 'me'), provider);
+    assert.equal(list.status, 'succeeded', JSON.stringify(list));
+    assert.equal(list.value.items[0].billId, bill.billId);
+    const detail = await post('bill/get', query('get', bill.billId), provider);
+    assert.equal(detail.status, 'succeeded', JSON.stringify(detail));
+    assert.equal(detail.value.bill.paidFen, 0);
+    assert.equal(detail.value.items.length, 2);
+    assert.equal((await cloud('bill', query('get', bill.billId), invocation)).status, 'rejected');
+    assert.deepEqual((await cloud('bill', query('list', 'me'), invocation)).value.items, []);
+    assert.equal(f.calls.slice(offset).some(c => /database\.(modify|insert|delete)Document/.test(c.action)), false);
+    assert.deepEqual(f.read(commissions, newTrade._id), originalCommission);
+    // A later source cannot silently alter an already published account-month bill.
+    f.seed(commissions, '150-late', { ...originalCommission, _id: '150-late', tradeId: '150-late' });
+    assert.deepEqual(await issue(), recovered);
+    assert.deepEqual(f.read('synthetic_bill_bills', bill.billId), stored);
+    assert.equal((await cloud('bill', query('issueBill', 'applicant'), provider))?.status === 'succeeded', false);
+  }
   if (verifyMine149) await t.test('FR00-149 rating.mine pages preserve bound facts and privacy', verifyMine149);
 });
 

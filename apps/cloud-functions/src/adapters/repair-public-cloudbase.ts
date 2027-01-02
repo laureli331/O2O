@@ -44,6 +44,9 @@ import { createErrandReopen } from '../../../../packages/shared/src/application/
 import { createErrandObjectionService } from '../../../../packages/shared/src/application/errand-objection';
 import { createErrandCommissionService, createErrandReviewEligibility, verifiedErrandPerson,
   type ErrandAccountingPorts } from '../../../../packages/shared/src/application/errand-accounting';
+import { billingMonth } from '../../../../packages/shared/src/application/errand-billing';
+import { readErrandTradeBinding } from '../../../../packages/shared/src/application/errand-trade-read';
+import { createLocalErrandBilling, type LocalBillingMapping } from './errand-billing-local';
 import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
@@ -60,6 +63,8 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
       readonly reviews: string;
       readonly readPerson: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
     };
+    /** Explicit local-only billing collections. Production mappings remain unverified. */
+    readonly errandBilling?: LocalBillingMapping;
     /** Explicit local mappings for first ratings. No production collection mapping is implied. */
     readonly errandRatings?: {
       readonly ratings: string; readonly versions: string; readonly summaries: string; readonly outbox: string;
@@ -261,6 +266,24 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     insertReview: (tx, id, value) => insert(tx, errandAccounting.reviews, id, value),
   };
   const errandCommission = errandAccountingPorts && createErrandCommissionService(errandAccountingPorts);
+  const billingMapping = trusted.errandBilling;
+  if (billingMapping) {
+    const names = [billingMapping.bills, billingMapping.items, billingMapping.dues, billingMapping.adjustments, billingMapping.credits];
+    const used = [...Object.values(c), ...Object.values(repair.collections), ...Object.values(localTx02SelectionCollections),
+      ...Object.values(localTx02EffectsCollections), ...Object.values(sp09IdentityCollections),
+      ...(errandAccounting ? [errandAccounting.commissions, errandAccounting.reviews] : []),
+      ...(errandObjections ? [errandObjections.objections, errandObjections.notes] : []),
+      ...(errandRatings ? [errandRatings.ratings, errandRatings.versions, errandRatings.summaries, errandRatings.outbox,
+        ...(errandRatings.replies ? [errandRatings.replies.collection] : [])] : []),
+      ...(trusted.supplement ? [trusted.supplement.admissions, trusted.supplement.commissions, trusted.supplement.objections,
+        trusted.supplement.objectionNotes, trusted.supplement.batch?.checkpoints, trusted.supplement.batch?.parked] : [])];
+    if (!errandAccounting || !lifecycle || names.some(name => used.includes(name))) throw Error('BILL_MAPPING_INVALID');
+  }
+  const billing = billingMapping && errandAccounting ? createLocalErrandBilling({
+    mapping: billingMapping, commissions: errandAccounting.commissions, atomic: runAtomic,
+    controls: accounts.writeControl, readTrade: common.readTrade, now: config.time.nowMilliseconds, hash: config.sha256,
+    readBinding: (tx, id, account) => readErrandTradeBinding({ ...common, readPrivate: (view, key) => read(view, c.applicationPrivate, key) }, tx, id, account, true),
+  }) : undefined;
   const supplement: RepairSupplementStore<SelectionTransaction> | undefined = supplementConfig && {
     ordering: batch?.ordering,
     readAdmission: (tx, id) => read(tx, supplementConfig.admissions, id),
@@ -370,6 +393,57 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         || !supplementId(data(job, 'requestId'))) return { status: 'rejected' } as const;
       return await errandCommission.form(tradeId);
     } catch { return { status: 'unknown' } as const; }
+  }
+  /** Internal business key is account plus month. No public issue command is registered. */
+  async function issueErrandBill(accountId: unknown, input: unknown, context: unknown, lookup = false) {
+    if (!billing || !lifecycle || trial || !supplementId(accountId) || !supplementRow(input)
+      || Object.keys(input).some(k => k !== 'month') || !billingMonth(input.month)) return { status: 'rejected' } as const;
+    let job: unknown;
+    try { job = lifecycle.readVerifiedInternalInvocation(context); } catch { return { status: 'rejected' } as const; }
+    if (data(job, 'source') !== 'internal-job' || data(job, 'scope') !== 'job.issueBill'
+      || data(job, 'environmentId') !== config.expectedEnvironmentId || data(job, 'objectId') !== accountId
+      || data(job, 'month') !== input.month || !supplementId(data(job, 'requestId'))) return { status: 'rejected' } as const;
+    try {
+      const value = lookup ? await billing.lookup(accountId, input.month) : await billing.issue(accountId, input.month);
+      return value ? { status: 'succeeded', value } as const : { status: 'unknown' } as const;
+    } catch { return { status: 'unknown' } as const; }
+  }
+  async function readErrandBills(input: unknown, context: unknown) {
+    if (!billing || !supplementRow(input) || Object.keys(input).some(k => !['protocolVersion','requestId','objectId','operation','payload'].includes(k))
+      || input.protocolVersion !== 1 || !supplementId(input.requestId) || !supplementId(input.objectId)
+      || (input.operation !== 'list' && input.operation !== 'get') || !supplementRow(input.payload)) return null;
+    const { requestId, objectId, operation, payload } = input;
+    if (Object.keys(payload).some(k => !(operation === 'list' ? ['month','state','cursor'] : ['cursor']).includes(k))
+      || (operation === 'list' && objectId !== 'me') || (payload.month !== undefined && !billingMonth(payload.month))
+      || (payload.state !== undefined && !['pending','partial','cleared','zero'].includes(String(payload.state)))
+      || (payload.cursor !== undefined && typeof payload.cursor !== 'string')) return rejectRepairPublic(requestId, 'invalid-input', 'INVALID_FIELD');
+    const actor = accountResolver(context);
+    if (!actor) return rejectRepairPublic(requestId, 'unauthenticated', 'ACCESS_DENIED');
+    try {
+      const account = await runAtomic(actor.resolveAccount);
+      if (!account) return rejectRepairPublic(requestId, 'forbidden', 'ACCESS_DENIED');
+      const scope = JSON.stringify([operation, objectId, payload.month ?? null, payload.state ?? null]);
+      let offset = 0;
+      if (typeof payload.cursor === 'string') {
+        const cursor = billing.codec.decode(account, payload.cursor);
+        if (!Array.isArray(cursor) || cursor.length !== 3 || cursor[0] !== 1 || cursor[1] !== scope
+          || !Number.isSafeInteger(cursor[2]) || cursor[2] < 1) return rejectRepairPublic(requestId, 'invalid-input', 'CURSOR_INVALID');
+        offset = cursor[2] as number;
+      }
+      if (operation === 'list') {
+        const items = await billing.list(account, payload.month as string | undefined, payload.state as string | undefined);
+        if (offset > items.length) return rejectRepairPublic(requestId, 'invalid-input', 'CURSOR_INVALID');
+        const end = offset + billing.pageSize;
+        return { status: 'succeeded', requestId, value: { items: items.slice(offset, end),
+          ...(end < items.length ? { nextCursor: billing.codec.encode(account, [1, scope, end]) } : {}) } } as const;
+      }
+      const detail = await billing.detail(account, objectId);
+      if (!detail) return rejectRepairPublic(requestId, 'forbidden', 'BILL_NOT_ISSUED');
+      if (offset > detail.items.length) return rejectRepairPublic(requestId, 'invalid-input', 'CURSOR_INVALID');
+      const end = offset + billing.pageSize;
+      return { status: 'succeeded', requestId, value: { ...detail, items: detail.items.slice(offset, end),
+        ...(end < detail.items.length ? { nextCursor: billing.codec.encode(account, [1, scope, end]) } : {}) } } as const;
+    } catch { return { status: 'unknown', requestId } as const; }
   }
   const scanBatch = batch && supplement && fee ? createRepairSupplementScan<SelectionTransaction>({
     source: batch.source, atomic: runAtomic, now: config.time.nowMilliseconds, token: randomUUID,
@@ -976,7 +1050,8 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       return await service(input, mode) ?? rejectRepairPublic(typeof requestId === 'string' ? requestId : '', 'invalid-input', 'INVALID_FIELD');
     } catch { return { status: 'unknown', requestId: typeof requestId === 'string' ? requestId : '' } as const; }
   }
-  return { reviewErrandRating: publication ? reviewErrandRating : undefined, publicErrandRatings: publication ? publicErrandRatings : undefined,
+  return { issueErrandBill, readErrandBills: billing ? readErrandBills : undefined,
+    reviewErrandRating: publication ? reviewErrandRating : undefined, publicErrandRatings: publication ? publicErrandRatings : undefined,
     rating: errandRatings ? (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup' | 'reply' | 'mine') => rating(input, context, mode) : undefined,
     readLocalDetail, readWechatSession, readWechatDetail, tradeDetail, orders, roster, legacySelectionAllowed, submit: (input: unknown, context: unknown) => handle('submit', input, context),
     file: (input: unknown, context: unknown) => handle('file', input, context), readRepairProof, uploadRepairProof, checkRepairProof,

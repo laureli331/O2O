@@ -18,6 +18,7 @@ interface RepairHandlers {
     readonly objection?: Handler; readonly objectionQuery?: Handler;
     readonly rating?: (input: unknown, context: unknown, mode: 'eligibility' | 'submit' | 'edit' | 'lookup' | 'reply' | 'mine') => Promise<unknown>;
     readonly publicErrandRatings?: Handler;
+    readonly readErrandBills?: Handler;
     readonly file: Handler };
 }
 const publicRoutes: Readonly<Record<string, { readonly module: string; readonly operation: string }>> = Object.freeze({
@@ -49,6 +50,7 @@ const localRoutes: Readonly<Record<string, string>> = Object.freeze({
 /** Local candidate routes expose the existing internal commands, never the internal notification consumer. */
 export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
+    if (handlers.publicRepair?.readErrandBills && ['/api/v1/bill/list','/api/v1/bill/get'].includes(path)) return true;
     if (path === '/api/v1/application/mine' || path === '/api/v1/trade/list') return true;
     if (publicRoutes[path]?.module === 'file') return true;
     if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/trade/requestCancel' || path === '/api/v1/account/bindPhone'
@@ -70,6 +72,8 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       const module = own(event, 'module');
       if (module === 'repairCandidate' || module === 'repairCandidateQuery') return true;
       const request = own(event, 'request');
+      if (handlers.publicRepair?.readErrandBills && module === 'bill' && record(request)
+        && ['list','get'].some(op => own(request, 'operation') === op)) return true;
       if (fileRoute(module, request)) return true;
       if (handlers.publicRepair?.publicErrandRatings && module === 'rating' && record(request) && own(request, 'operation') === 'publicList') return true;
       if (handlers.publicRepair?.rating && ((module === 'rating' && record(request) && ['eligibility','submit','edit','reply','mine'].some(op => own(request, 'operation') === op))
@@ -119,6 +123,12 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       if (method !== 'POST') return transport(405, 'METHOD_NOT_ALLOWED');
       let input: unknown;
       try { input = JSON.parse(body); } catch { return transport(400, 'INVALID_REQUEST_ENVELOPE'); }
+      if (handlers.publicRepair?.readErrandBills && ['/api/v1/bill/list','/api/v1/bill/get'].includes(path)) {
+        if (!record(input) || own(input, 'operation') !== path.split('/').at(-1)) return transport(400, 'INVALID_REQUEST_ENVELOPE');
+        const result = await handlers.publicRepair.readErrandBills(input, context);
+        const response = result ? httpResult(result as CommandResult<unknown>) : transport(400, 'INVALID_REQUEST_ENVELOPE');
+        return { ...response, headers: { ...response.headers, 'Cache-Control': 'no-store' } };
+      }
       if (path === '/api/v1/rating/publicList' && handlers.publicRepair?.publicErrandRatings) {
         const result = await handlers.publicRepair.publicErrandRatings(input, context);
         if (!result) return transport(400, 'INVALID_REQUEST_ENVELOPE');
@@ -180,6 +190,9 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
       try {
         if (!record(event) || Object.keys(event).some(k => k !== 'module' && k !== 'request')) return { transportError: 'INVALID_REQUEST_ENVELOPE' };
         const module = own(event, 'module'); const request = own(event, 'request');
+        if (handlers.publicRepair?.readErrandBills && module === 'bill' && record(request)
+          && ['list','get'].some(op => own(request, 'operation') === op))
+          return await handlers.publicRepair.readErrandBills(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         if (handlers.publicRepair?.publicErrandRatings && module === 'rating' && record(request) && own(request, 'operation') === 'publicList')
           return await handlers.publicRepair.publicErrandRatings(request, context) ?? { transportError: 'INVALID_REQUEST_ENVELOPE' };
         if (handlers.publicRepair?.rating && module === 'rating' && record(request)) {

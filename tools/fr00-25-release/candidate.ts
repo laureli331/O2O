@@ -191,6 +191,7 @@ export function bindRepairApiGatewayCandidate(database: Database, notifications:
   return { ...gateway, wechat, readLocalDetail: publicRepair?.readLocalDetail,
     reviewErrandRating: publicRepair?.reviewErrandRating,
     expireTrade: publicRepair?.expireTrade, formErrandCommission: publicRepair?.formErrandCommission,
+    issueErrandBill: publicRepair?.issueErrandBill,
     scanRepairSupplement: publicRepair?.scanRepairSupplement, scanDue: publicRepair?.scanDue, readRepairProof: publicRepair?.readRepairProof,
     uploadRepairProof: publicRepair?.uploadRepairProof, checkRepairProof: publicRepair?.checkRepairProof };
 }
