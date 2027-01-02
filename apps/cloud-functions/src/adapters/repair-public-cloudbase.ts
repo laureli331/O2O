@@ -35,6 +35,7 @@ import { createAccountCursor, readAccountRowIds } from './notification-inbox-clo
 import { readErrandRoster } from '../../../../packages/shared/src/application/errand-roster';
 import { createErrandRosterCommands } from '../../../../packages/shared/src/application/errand-roster-command';
 import { createErrandPublicEntry, type ErrandCatalogResolver } from '../../../../packages/shared/src/application/errand-public-entry';
+import { createErrandReopen } from '../../../../packages/shared/src/application/errand-reopen';
 import type { ErrandPublicPublication } from '../../../../packages/shared/src/contracts/errand-public-command';
 
 type WriteArguments = Parameters<typeof createCloudBaseRequestWritePorts<SelectionTransaction>>;
@@ -43,6 +44,8 @@ export type RepairPublicTrustedPorts = Pick<RepairPublicGatewayPorts<SelectionTr
     readonly catalogLabels?: (tx: SelectionTransaction, communityId: string, categoryId: string) => Promise<unknown>;
     readonly readApplicantContext?: (tx: SelectionTransaction, accountId: string) => Promise<unknown>;
     readonly errandCatalog?: ErrandCatalogResolver<SelectionTransaction>;
+    /** Local candidate source with stable, bounded cursor ordering for due errand trade IDs. */
+    readonly errandScan?: (tx: SelectionTransaction, input: { cursor: string | null; batchSize: number; at: number }) => Promise<unknown>;
     readonly readProtection?: (tx: SelectionTransaction, protectionId: string) => Promise<unknown>;
     readonly singleTradeTrial?: SingleRepairTradeTrial;
     readonly lifecycle?: RepairLifecycleFacts<SelectionTransaction> & { readonly readVerifiedInternalInvocation: (context: unknown) => unknown };
@@ -216,6 +219,14 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     const proposal = fee?.proposal;
     const ordinary = proposal?.ordinary;
     return createRepairLifecycle<SelectionTransaction>({ ...common, ...accounts.writeControl, resolveAccount, ...lifecycle,
+      errand: { sha256: config.sha256, readApplicationRevision: common.readApplicationRevision,
+        readPrivate: (tx, id) => read(tx, c.applicationPrivate, id) },
+      async recordErrandTerminal(tx, roundId, tradeId, state) {
+        const round = await common.readRound(tx, roundId);
+        if (data(round, '_id') !== roundId || data(round, 'state') !== 'selected' || data(round, 'terminalTradeId') !== undefined)
+          throw Error('ERRAND_TERMINAL_UNCONFIRMED');
+        await update(tx, repair.collections.rounds, roundId, { terminalTradeId: tradeId, terminalState: state });
+      },
       updateTrade: (tx, id, fields) => update(tx, 'sp08_selection_trades', id, fields),
       updateGrant: (tx, id, fields) => update(tx, localTx02EffectsCollections.grants, id, fields),
       notify: insertRepairLifecycleNotice,
@@ -293,7 +304,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     scan: (item, guard) => ordered(item.tradeId, () => feeService(async () => null).scan(item.tradeId, guard)),
   }) : undefined;
   async function scanDue(objectId: unknown, input: unknown, context: unknown) {
-    if (trial || !scanBatch || !lifecycle || objectId !== 'scan') return { status: 'rejected' } as const;
+    if (trial || !lifecycle || objectId !== 'scan') return { status: 'rejected' } as const;
     let job: unknown;
     try { job = lifecycle.readVerifiedInternalInvocation(context); }
     catch { return { status: 'rejected' } as const; }
@@ -306,6 +317,29 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       || !supplementTime(roundSequence) || !parsed) {
       return { status: 'rejected' } as const;
     }
+    if (data(job, 'kind') === 'errand') {
+      if (!trusted.errandScan) return { status: 'rejected' } as const;
+      try {
+        const at = config.time.nowMilliseconds();
+        const page = await runAtomic(tx => trusted.errandScan!(tx, { ...parsed, at }));
+        const ids = data(page, 'tradeIds'), cursor = data(page, 'nextCursor');
+        if (!Array.isArray(ids) || ids.length > parsed.batchSize || new Set(ids).size !== ids.length
+          || !ids.every(supplementId) || (cursor !== undefined && (typeof cursor !== 'string' || !/^[\w-]{1,128}$/.test(cursor) || cursor === parsed.cursor)))
+          return { status: 'rejected' } as const;
+        let processed = 0, deferred = 0;
+        for (const id of ids) {
+          const belongs = await runAtomic(async tx => {
+            const trade = await common.readTrade(tx, id), objectId = data(trade, 'objectId');
+            return typeof objectId === 'string' && data(await common.readDemand(tx, objectId), 'kind') === 'errand';
+          });
+          if (!belongs) { deferred++; continue; }
+          const result = await lifecycleService(async () => null).expire(id, requestId);
+          if (result.blocked) deferred++; else processed++;
+        }
+        return { processed, deferred, ...(typeof cursor === 'string' ? { nextCursor: cursor } : {}) };
+      } catch { return { processed: 0, deferred: 0, error: 'SCAN_INCOMPLETE' } as const; }
+    }
+    if (!scanBatch) return { status: 'rejected' } as const;
     return scanBatch(parsed, round, roundSequence, requestId);
   }
   function accountResolver(context: unknown) {
@@ -435,7 +469,23 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
       ...common, resolveAccount,
       ...selectionAndTerms, write,
     });
+    const reopen = !trial && trusted.errandCatalog && lifecycle ? createErrandReopen({
+      base: { ...common, ...selectionAndTerms, resolveAccount, write }, ...accounts.writeControl,
+      readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+      catalog: trusted.errandCatalog, readQualification: (tx, id) => accounts.readQualification(tx, id, true),
+      toEpochMilliseconds: config.time.toEpochMilliseconds,
+      async save(tx, input) {
+        await update(tx, repair.collections.rounds, input.oldRoundId, { historicalDemandJson: JSON.stringify(input.historicalDemand) });
+        await insert(tx, c.demandPrivate, input.newRoundId, input.privateRecord);
+        await insert(tx, repair.collections.rounds, input.newRoundId, input.round);
+        await update(tx, c.demands, input.demandId, input.demandPatch);
+      },
+    }) : null;
     try {
+      if (reopen && (mode === 'submit' || mode === 'query')) {
+        const result = await reopen.execute(input, mode === 'query');
+        if (result !== null) return result;
+      }
       if (mode === 'submit' && errandPublic) {
         const result = await errandPublic.submit(input);
         if (result !== undefined) return result;
@@ -531,7 +581,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
         if (repairContact !== undefined) return repairContact;
         const kind = await versionedErrandTrade(query.tradeId, resolveAccount);
         if (kind === 'errand') return await readErrandTradeContact({
-          ...common, resolveAccount, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+          ...common, resolveAccount, lifecycle, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
         }, query);
         return kind === 'legacy' ? undefined : rejectRepairPublic(requestId, 'forbidden', 'GRANT_EXPIRED');
       }
@@ -647,7 +697,7 @@ export function createCloudBaseRepairPublicGateway(database: CloudBaseF09Transac
     if (!actor || trial) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
     try {
       if (await versionedErrandTrade(query.tradeId, actor.resolveAccount) === 'errand') return await readErrandTradeDetail({
-        ...common, resolveAccount: actor.resolveAccount, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
+        ...common, resolveAccount: actor.resolveAccount, lifecycle, readPrivate: (tx, id) => read(tx, c.applicationPrivate, id),
       }, query);
       if (!lifecycle) return rejectRepairPublic(query.requestId, 'forbidden', 'TRADE_NOT_VISIBLE');
       return await readRepairTradeDetail({ ...common, resolveAccount: actor.resolveAccount, readLifecycle: lifecycle.readLifecycle,

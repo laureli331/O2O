@@ -7013,8 +7013,8 @@ test('FR00-139 routes errand roster, acknowledgement and selection through the l
   assert.deepEqual([terms.serviceFeeFen, terms.advanceAllowed, terms.advanceLimitFen, terms.rateBps], [1230, true, 7000, 300]);
 });
 
-test('FR00-140/141 connects public F04 selection to scoped orders, detail and contact', async t => {
-  const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog } = publicRepairFixture(t, { noInitialApplication: true });
+test('FR00-140/141/142 connects public errand selection, lifecycle and reopened rounds', async t => {
+  const { f, bundle, config, notifications, profiles, policies, termsCollection, catalog, output } = publicRepairFixture(t, { noInitialApplication: true });
   const provider = { ...invocation, openId: 'provider' };
   f.qualify('applicant');
   f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
@@ -7022,7 +7022,33 @@ test('FR00-140/141 connects public F04 selection to scoped orders, detail and co
   f.seed(policies, 'applicant:errand-policy', { accountId: 'applicant', policyId: 'errand-policy', kind: 'errand', active: true,
     configurationVersion: '2026-12-11', revision: 1, approvedBy: 'operator', basis: '服务费', effectiveAt: 1, expiresAt: null, rateBps: 300, capFen: null });
   f.seed(catalog, 'errand-category', { taskType: '取送物品' });
-  const trusted = { ...config.publicRepair,
+  let clock = config.time.nowMilliseconds();
+  const protectedTrades = new Set();
+  let scanIds = [];
+  const changeCollection = 'synthetic_errand_changes';
+  const lifecycle = {
+    readVerifiedInternalInvocation: context => context,
+    async readLifecycle(tx, id) {
+      const trade = await readCloudBaseTransactionDocument(tx, 'sp08_selection_trades', id);
+      return trade && { complete: true, tradeId: id, tradeVersion: trade.version, termsId: trade.termsId,
+        protected: protectedTrades.has(id), effectiveDeadline: trade.dueAt, feeState: 'none',
+        openObjectionId: trade.openObjectionId, feeObjectionId: trade.feeObjectionId,
+        pendingCancelId: trade.pendingCancelId, pendingExtensionId: trade.pendingExtensionId, pendingFeeId: trade.pendingFeeId };
+    },
+    readChange: (tx, id) => readCloudBaseTransactionDocument(tx, changeCollection, id),
+    async createChange(tx, id, fields) {
+      const receipt = requireSingleDocumentAddReceipt(await tx.collection(changeCollection).add({ ...fields, _id: id }), 'transaction');
+      assert.equal(receipt.documentId, id);
+    },
+    async updateChange(tx, id, version, state, at, declineReason) {
+      const change = await lifecycle.readChange(tx, id);
+      if (change?.version !== version || change.state !== 'pending') return 0;
+      return (await tx.collection(changeCollection).doc(id).update({ version: version + 1, state, decidedAt: at,
+        ...(declineReason ? { declineReason } : {}) })).updated;
+    },
+    readAccountScope: async () => null, verifyPhone: async () => null, updatePhone: async () => 0,
+  };
+  const trusted = { ...config.publicRepair, lifecycle, errandScan: async () => ({ tradeIds: scanIds }),
     readApplicantContext: async (_tx, accountId) => ({ accountId, profileId: accountId === 'other' ? 'errand-other-profile' : 'errand-profile' }),
     async errandCatalog(tx, account, publication) {
       const community = await readCloudBaseTransactionDocument(tx, catalog, publication.communityId);
@@ -7035,7 +7061,8 @@ test('FR00-140/141 connects public F04 selection to scoped orders, detail and co
       } : null;
     } };
   let wx;
-  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...config, publicRepair: trusted, getWXContext: () => wx });
+  const gateway = bundle.bindLocalRuntime(f.database, notifications, { ...config, time: { ...config.time, nowMilliseconds: () => clock },
+    publicRepair: trusted, getWXContext: () => wx });
   const post = async (path, request, caller = invocation) => {
     const response = await gateway.http('POST', '/api/v1/' + path, JSON.stringify(request), caller);
     return JSON.parse(response.body);
@@ -7352,4 +7379,172 @@ test('FR00-140/141 connects public F04 selection to scoped orders, detail and co
   await screen().openTrade();
   assert.equal(screen().trade, null);
   f.seed('sp08_selection_trades', tradeId, trade);
+  const cancelRequest = (id, key, version) => ({ protocolVersion: 1, requestId: key, operationKey: key, objectId: id,
+    operation: 'requestCancel', expectedVersion: version, payload: { reason: '双方协商取消' } });
+  const request = cancelRequest(tradeId, '142-request', trade.version);
+  assert.equal((await post('trade/requestCancel', request, visitor)).status, 'rejected');
+  f.failInsert(changeCollection);
+  const beforeCancel = f.businessState();
+  assert.equal((await post('trade/requestCancel', request)).status, 'unknown');
+  assert.deepEqual(f.businessState(), beforeCancel);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await post('trade/requestCancel', request)).status, 'unknown');
+  const proposed = (await lookup(tradeId, 'trade', 'requestCancel', request.operationKey)).value.original;
+  assert.equal(proposed.status, 'succeeded', JSON.stringify(proposed));
+  assert.deepEqual(await post('trade/requestCancel', request), proposed);
+  for (const caller of [invocation, provider]) {
+    const detail = await read('get', tradeId, {}, caller);
+    assert.equal(detail.status, 'succeeded');
+    assert.equal(detail.value.changes[0].changeId, proposed.value.changeId);
+    assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, caller)).status, 'succeeded');
+  }
+  const decision = { protocolVersion: 1, requestId: '142-decide', operationKey: '142-decide', objectId: proposed.value.changeId,
+    operation: 'decideChange', expectedVersion: 1, payload: { decision: '同意' } };
+  assert.equal((await post('trade/decideChange', decision)).status, 'rejected');
+  assert.equal((await post('trade/decideChange', { ...decision, payload: { decision: '拒绝', reason: '继续履约' } }, provider)).status, 'succeeded');
+  const reverseVersion = f.read('sp08_selection_trades', tradeId).version;
+  const proposals = await Promise.all(['142-reverse', '142-race'].map(key =>
+    post('trade/requestCancel', cancelRequest(tradeId, key, reverseVersion), provider)));
+  assert.equal(proposals.filter(x => x.status === 'succeeded').length, 1);
+  const reverse = proposals.find(x => x.status === 'succeeded');
+  assert.equal(reverse.status, 'succeeded', JSON.stringify(reverse));
+  const agree = { ...decision, objectId: reverse.value.changeId, requestId: '142-agree', operationKey: '142-agree' };
+  let failSecondGrant = false, grantWrites = 0;
+  f.guardRequests((params, send) => {
+    if (failSecondGrant && params.action === 'database.modifyDocument' && params.collectionName === grants && ++grantWrites === 2)
+      throw Error('synthetic second grant failure');
+    return send();
+  });
+  const beforeAgree = [f.businessState(), f.all(changeCollection), f.all(config.collections.idempotency)];
+  failSecondGrant = true;
+  assert.equal((await post('trade/decideChange', agree)).status, 'unknown');
+  failSecondGrant = false;
+  assert.deepEqual([f.businessState(), f.all(changeCollection), f.all(config.collections.idempotency)], beforeAgree);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await post('trade/decideChange', agree)).status, 'unknown');
+  const cancelled = (await lookup(agree.objectId, 'trade', 'decideChange', agree.operationKey)).value.original;
+  assert.equal(cancelled.status, 'succeeded', JSON.stringify(cancelled));
+  assert.deepEqual(await post('trade/decideChange', agree), cancelled);
+  assert.deepEqual((await lookup(agree.objectId, 'trade', 'decideChange', agree.operationKey)).value.original, cancelled);
+  const consume = require(join(output, 'fr00Tx02Notice25', 'index.js')).bindLocalRuntime(f.database, {
+    nowMilliseconds: () => clock, readVerifiedInternalInvocation: v => v, collections: notifications.collections,
+  });
+  const intents = f.all(outbox).filter(i => i.tradeId === tradeId && ['cancel-requested', 'cancel-declined', 'trade-cancelled'].includes(i.result));
+  assert.equal(intents.length, 5);
+  for (const intent of intents) {
+    const job = { source: 'internal-job', environmentId, scope: 'tx02-notice-consume', intentId: intent._id };
+    assert.equal(await consume(intent._id, job), 'delivered');
+    assert.equal(await consume(intent._id, job), 'replayed');
+  }
+  assert.ok(f.all(grants).filter(g => g.tradeId === tradeId).every(g => g.state === 'revoked'));
+  for (const caller of [invocation, provider]) {
+    assert.equal((await read('get', tradeId, {}, caller)).value.trade.state, 'cancelled');
+    for (const scope of ['交易联系', '履约地址']) assert.equal((await read('getContact', tradeId, { scope }, caller)).status, 'rejected');
+    const history = await cloud('trade', { ...listQuery, payload: { kind: '跑腿', state: 'cancelled' } }, caller);
+    assert.deepEqual(history.value.items.map(x => x.tradeId), [tradeId]);
+  }
+  assert.equal((await read('get', tradeId, {}, visitor)).status, 'rejected');
+  const cancelledDemand = f.read(demands, demandId);
+  const reopen = { protocolVersion: 1, requestId: '142-reopen', operationKey: '142-reopen', objectId: demandId,
+    operation: 'reopen', expectedVersion: cancelledDemand.version, payload: { previousRoundId: roundId,
+      form: { ...publish.payload.form, serviceFeeYuan: '15.00', time: { startDateTime: '2026-12-23T16:00', endDateTime: '2026-12-24T12:00' } },
+      privateData: { ...publish.payload.privateData, destination: { ...address, detailAddress: '新私密地址' } } } };
+  assert.equal((await post('demand/reopen', reopen, provider)).status, 'rejected');
+  assert.equal((await post('demand/reopen', { ...reopen, payload: { ...reopen.payload, form: { ...reopen.payload.form, title: '变更标题' } } })).status, 'rejected');
+  f.failInsert(config.collections.demandPrivate);
+  const beforeReopen = f.businessState();
+  const failedReopen = await post('demand/reopen', reopen);
+  assert.equal(failedReopen.status, 'unknown', JSON.stringify(failedReopen));
+  assert.deepEqual(f.businessState(), beforeReopen);
+  f.failInsert(undefined);
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.equal((await post('demand/reopen', reopen)).status, 'unknown');
+  const reopened = (await lookup(demandId, 'demand', 'reopen', reopen.operationKey)).value.original;
+  assert.equal(reopened.status, 'succeeded', JSON.stringify(reopened));
+  assert.notEqual(reopened.value.roundId, roundId);
+  assert.deepEqual(await post('demand/reopen', reopen), reopened);
+  assert.deepEqual(f.read(demands, demandId).applicationIds, []);
+  assert.equal(f.read(repair.collections.rounds, roundId).terminalTradeId, tradeId);
+  assert.ok(f.read(repair.collections.rounds, roundId).historicalDemandJson);
+  assert.equal(f.read(demands, demandId).serviceFeeFen, 1500);
+  assert.equal((await lookup(roundId, 'trade', 'selectApplicant', select.operationKey)).value.original.value.tradeId, tradeId);
+  assert.equal((await read('get', tradeId, {}, provider)).value.terms.serviceFeeFen, 1230);
+  assert.equal((await read('getContact', tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+  const newRound = reopened.value.roundId;
+  const newApply = { ...apply, objectId: newRound, operationKey: '142-apply-new', requestId: '142-apply-new',
+    expectedVersion: reopened.value.roundVersion, payload: { ...apply.payload, timeVersion: cancelledDemand.timeVersion + 1,
+      priceVersion: reopened.value.version } };
+  const appliedNew = await post('application/submit', newApply, provider);
+  assert.equal(appliedNew.status, 'succeeded', JSON.stringify(appliedNew));
+  assert.notEqual(appliedNew.value.applicationId, applicationId);
+  const ackNew = await post('application/ackPolicy', { ...ack, objectId: appliedNew.value.applicationId,
+    operationKey: '142-ack-new', requestId: '142-ack-new', expectedVersion: appliedNew.value.version,
+    payload: { ...ack.payload, applicationRevisionId: appliedNew.value.applicationRevisionId } }, provider);
+  assert.equal(ackNew.status, 'succeeded', JSON.stringify(ackNew));
+  const newSelect = { ...select, objectId: newRound, operationKey: '142-select-new', requestId: '142-select-new',
+    expectedVersion: reopened.value.roundVersion, payload: { ...select.payload, demandVersion: reopened.value.version,
+      priceVersion: reopened.value.version, timeVersion: cancelledDemand.timeVersion + 1,
+      applicationId: appliedNew.value.applicationId, applicationVersion: ackNew.value.version,
+      applicationRevisionId: f.read(applications, appliedNew.value.applicationId).activeRevisionId } };
+  const newDemand = f.read(demands, demandId);
+  for (const privateRevisionId of [undefined, demandId, roundId]) {
+    f.seed(demands, demandId, { ...newDemand, privateRevisionId });
+    assert.equal((await post('trade/selectApplicant', newSelect)).status, 'rejected');
+  }
+  f.seed(demands, demandId, newDemand);
+  assert.equal((await post('trade/selectApplicant', { ...newSelect, payload: { ...newSelect.payload, applicationId } })).status, 'rejected');
+  const selectedNew = await post('trade/selectApplicant', newSelect);
+  assert.equal(selectedNew.status, 'succeeded', JSON.stringify(selectedNew));
+  assert.notEqual(selectedNew.value.tradeId, tradeId);
+  assert.equal((await read('getContact', selectedNew.value.tradeId, { scope: '履约地址' }, provider)).value.destination.detailAddress, '新私密地址');
+  const selectedDemand = f.read(demands, demandId);
+  for (const privateRevisionId of [undefined, demandId, roundId]) {
+    f.seed(demands, demandId, { ...selectedDemand, privateRevisionId });
+    assert.equal((await read('getContact', selectedNew.value.tradeId, { scope: '履约地址' }, provider)).status, 'rejected');
+  }
+  f.seed(demands, demandId, selectedDemand);
+  assert.equal((await read('getContact', tradeId, { scope: '交易联系' }, provider)).status, 'rejected');
+  assert.equal((await read('get', tradeId, {}, invocation)).value.trade.state, 'cancelled');
+  assert.equal((await read('get', tradeId, {}, visitor)).status, 'rejected');
+  for (const caller of [invocation, provider]) {
+    const history = await cloud('trade', { ...listQuery, payload: { kind: '跑腿', state: 'cancelled' } }, caller);
+    assert.deepEqual(history.value.items.map(x => x.tradeId), [tradeId]);
+  }
+  assert.ok(f.all(grants).filter(g => g.tradeId === tradeId).every(g => g.state === 'revoked'));
+  const newTrade = f.read('sp08_selection_trades', selectedNew.value.tradeId);
+  const expiry = () => gateway.expireTrade(newTrade._id, { source: 'internal-job', scope: 'job.expireTrade',
+    environmentId, tradeId: newTrade._id, requestId: '142-expire' });
+  clock = newTrade.dueAt;
+  assert.equal((await expiry()).blocked, true);
+  scanIds = [newTrade._id];
+  const scan = () => gateway.scanDue('scan', { batchSize: 10 }, { source: 'internal-job', scope: 'job.scanDue',
+    objectId: 'scan', kind: 'errand', environmentId, requestId: '142-scan', roundId: 'scan-round', roundSequence: 1 });
+  assert.deepEqual(await scan(), { processed: 0, deferred: 1 });
+  clock++;
+  protectedTrades.add(newTrade._id);
+  assert.equal((await expiry()).blocked, true);
+  assert.deepEqual(await scan(), { processed: 0, deferred: 1 });
+  protectedTrades.delete(newTrade._id);
+  f.seed('sp08_selection_trades', newTrade._id, { ...newTrade, openObjectionId: 'synthetic-delivery-objection' });
+  assert.equal((await expiry()).blocked, true);
+  f.seed('sp08_selection_trades', newTrade._id, newTrade);
+  const beforeExpiry = f.businessState();
+  grantWrites = 0; failSecondGrant = true;
+  assert.deepEqual(await scan(), { processed: 0, deferred: 0, error: 'SCAN_INCOMPLETE' });
+  failSecondGrant = false;
+  assert.deepEqual(f.businessState(), beforeExpiry);
+  assert.deepEqual(await scan(), { processed: 1, deferred: 0 });
+  assert.equal((await expiry()).state, 'ended');
+  assert.equal((await read('get', newTrade._id, {}, provider)).value.trade.state, 'ended');
+  const endedGrants = f.all(grants).filter(g => g.tradeId === newTrade._id);
+  assert.equal(endedGrants.length, 3);
+  assert.ok(endedGrants.every(g => g.state === 'revoked'));
+  for (const caller of [invocation, provider]) {
+    for (const scope of ['交易联系', '履约地址']) assert.equal((await read('getContact', newTrade._id, { scope }, caller)).status, 'rejected');
+    const history = await cloud('trade', { ...listQuery, payload: { kind: '跑腿', state: 'ended' } }, caller);
+    assert.deepEqual(history.value.items.map(x => x.tradeId), [newTrade._id]);
+  }
+  assert.equal((await post('demand/reopen', { ...reopen, operationKey: '142-ended', expectedVersion: f.read(demands, demandId).version,
+    payload: { ...reopen.payload, previousRoundId: newRound } })).status, 'rejected');
 });

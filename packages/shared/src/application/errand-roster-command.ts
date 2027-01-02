@@ -105,9 +105,13 @@ export function createErrandRosterCommands<T>(p: Ports<T>) {
         if (!record(round) || round._id !== c.objectId || round.demandId !== demandId || round.revisionId !== demandId || round.roundNo !== demand.round
           || round.state !== 'open' || round.version !== c.expectedVersion || q.demandVersion !== demand.version
           || q.timeVersion !== demand.timeVersion || q.priceVersion !== demand.version) return rejectRepairPublic(c.requestId, 'version-conflict', 'ROUND_STALE');
-        if (demand.categoryId !== undefined) {
-          const source = await p.readDemandPrivate(tx, demandId);
-          if (!record(source) || source._id !== demandId || source.accountId !== account || !Array.isArray(source.attachmentAssetIds)
+        if (demand.categoryId !== undefined || (typeof demand.round === 'number' && demand.round > 1)) {
+          const privateId = demand.round === 1 ? demandId : demand.privateRevisionId;
+          if (!id(privateId) || (demand.round === 1 ? demand.privateRevisionId !== undefined && demand.privateRevisionId !== demandId
+            : privateId !== demand.currentRoundId)) return rejectRepairPublic(c.requestId, 'version-conflict', 'DEMAND_STALE');
+          const source = await p.readDemandPrivate(tx, privateId);
+          if (!record(source) || source._id !== privateId || (privateId !== demandId && source.roundId !== demand.currentRoundId)
+            || source.accountId !== account || !Array.isArray(source.attachmentAssetIds)
             || source.attachmentAssetIds.length !== 0 || !parsePrivateAddressBookEntryDraft(source.destination).ok
             || (demand.taskType === '代买日用品/菜/饭' ? source.pickup !== undefined || !id(source.purchaseDescription)
               || !isCnyFen(source.goodsEstimateFen) || source.goodsEstimateFen <= 0

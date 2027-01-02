@@ -4,11 +4,13 @@ import { parsePrivateAddressBookEntryDraft, validatePrivateAddressBookPhone } fr
 import type { parseRepairContactQuery, parseRepairTradeQuery } from '../contracts/repair-public-command';
 import { errandRoundId, matchesRepairApplicationRevision } from './repair-application-version';
 import { contactVersion, permittedFields, type ContactReadPorts } from './repair-trade-contact';
-import { projectRepairTrade, projectRepairTradeCard } from './repair-trade-detail';
+import { projectRepairTrade, projectRepairTradeCard, readTradeChanges } from './repair-trade-detail';
+import type { RepairLifecycleFacts } from './repair-lifecycle';
 import type { RepairPublicGatewayPorts } from './repair-public-gateway';
 
 type Ports<T> = ContactReadPorts<T> & Pick<RepairPublicGatewayPorts<T>, 'sha256' | 'readApplicationRevision'> & {
   readonly readPrivate: (tx: T, id: string) => Promise<unknown>;
+  readonly lifecycle?: Pick<RepairLifecycleFacts<T>, 'readLifecycle' | 'readChange'>;
 };
 type Row = Record<string, unknown>;
 function row(v: unknown): v is Row { return typeof v === 'object' && v !== null && !Array.isArray(v); }
@@ -16,7 +18,8 @@ function id(v: unknown): v is string { return typeof v === 'string' && !!v && v.
 function positive(v: unknown): v is number { return typeof v === 'number' && Number.isSafeInteger(v) && v > 0; }
 
 /** Versioned local selections only. Legacy rows cannot establish the required bindings. */
-export async function readErrandTradeBinding<T>(p: Ports<T>, tx: T, tradeId: string, viewer: string) {
+export async function readErrandTradeBinding<T>(p: Ports<T>, tx: T, tradeId: string, viewer: string,
+  lifecycle = false) {
   const trade = await p.readTrade(tx, tradeId);
   if (!row(trade) || trade._id !== tradeId || !id(trade.objectId) || !positive(trade.round)
     || !id(trade.publisherAccountId) || !id(trade.applicantAccountId) || trade.publisherAccountId === trade.applicantAccountId
@@ -27,14 +30,22 @@ export async function readErrandTradeBinding<T>(p: Ports<T>, tx: T, tradeId: str
     || !positive(p.nowMilliseconds()) || trade.confirmedAt > p.nowMilliseconds()
     || trade.confirmedAt >= trade.dueAt || trade.roundId !== errandRoundId(trade.objectId, trade.round, p.sha256)
     || trade.demandRevisionId !== trade.objectId) return null;
-  const demand = await p.readDemand(tx, trade.objectId);
+  const round = await p.readRound(tx, trade.roundId);
+  const currentDemand = await p.readDemand(tx, trade.objectId);
+  let historical: unknown = null;
+  if (lifecycle && trade.state !== 'active' && row(round) && round.terminalTradeId === tradeId
+    && round.terminalState === trade.state && typeof round.historicalDemandJson === 'string') {
+    try { historical = JSON.parse(round.historicalDemandJson) as unknown; } catch { return null; }
+  }
+  const demand = historical ?? currentDemand;
   if (!row(demand) || demand._id !== trade.objectId || demand.kind !== 'errand' || demand.status !== 'selected'
     || demand.ownerAccountId !== trade.publisherAccountId || demand.round !== trade.round
     || demand.currentRoundId !== trade.roundId || demand.activeRevisionId !== trade.demandRevisionId
+    || (trade.round === 1 ? demand.privateRevisionId !== undefined && demand.privateRevisionId !== trade.demandRevisionId
+      : demand.privateRevisionId !== trade.roundId)
     || demand.errandApplicationKeyVersion !== 1 || !positive(demand.version)
     || !ERRAND_TASK_TYPES.some(type => type === demand.taskType)
     || !Array.isArray(demand.applicationIds) || !demand.applicationIds.includes(trade.applicationId)) return null;
-  const round = await p.readRound(tx, trade.roundId);
   if (!row(round) || round._id !== trade.roundId || round.demandId !== trade.objectId || round.revisionId !== trade.demandRevisionId
     || round.roundNo !== trade.round || round.state !== 'selected' || round.selectedApplicationId !== trade.applicationId) return null;
   const selected = await p.readApplication(tx, trade.applicationId);
@@ -67,27 +78,46 @@ export async function readErrandTradeBinding<T>(p: Ports<T>, tx: T, tradeId: str
     || privateApplication.acceptedServiceFeeFen !== terms.serviceFeeFen || !row(privateApplication.advanceTerms)
     || privateApplication.advanceTerms.willingToAdvance !== terms.advanceAllowed
     || privateApplication.advanceTerms.advanceLimitFen !== terms.advanceLimitFen) return null;
-  // No lifecycle evidence exists for changed terms in this candidate.
-  if (trade.state !== 'active' || trade.endedAt != null
+  // Changed terms require a separate verified revision.
+  if ((!lifecycle && (trade.state !== 'active' || trade.endedAt != null
     || ['pendingChangeId', 'pendingCancelId', 'pendingExtensionId', 'openObjectionId', 'feeObjectionId', 'pendingFeeId']
-      .some(k => trade[k] != null) || (Array.isArray(trade.activeProtectionIds) && trade.activeProtectionIds.length)) return null;
+      .some(k => trade[k] != null) || (Array.isArray(trade.activeProtectionIds) && trade.activeProtectionIds.length)))
+    || (lifecycle && (trade.state === 'active' ? trade.endedAt != null
+      : (trade.state !== 'ended' && trade.state !== 'cancelled') || !positive(trade.endedAt)
+        || trade.endedAt < trade.confirmedAt || trade.endedAt > p.nowMilliseconds()
+        || !positive(trade.terminalVersion) || trade.terminalVersion > trade.version))) return null;
   return { trade, demand, terms, selected, publisher: trade.publisherAccountId, applicant: trade.applicantAccountId };
+}
+
+async function errandChanges<T>(p: Ports<T>, tx: T, trade: Row, viewer: string) {
+  if (['openObjectionId', 'feeObjectionId', 'pendingFeeId', 'pendingChangeId'].some(k => trade[k] != null)
+    || (Array.isArray(trade.activeProtectionIds) && trade.activeProtectionIds.length)) return null;
+  if (trade.state !== 'active') return [];
+  if (!p.lifecycle) return trade.pendingCancelId == null && trade.pendingExtensionId == null ? [] : null;
+  const facts = await p.lifecycle.readLifecycle(tx, String(trade._id));
+  if (!row(facts) || facts.complete !== true || facts.tradeId !== trade._id || facts.tradeVersion !== trade.version
+    || facts.termsId !== trade.termsId || facts.protected !== false || facts.effectiveDeadline !== trade.dueAt
+    || facts.feeState !== 'none' || ['pendingCancelId', 'pendingExtensionId', 'openObjectionId', 'feeObjectionId', 'pendingFeeId']
+      .some(k => (facts[k] ?? null) !== (trade[k] ?? null))) return null;
+  return readTradeChanges(p.lifecycle, tx, trade, facts, viewer, p.nowMilliseconds());
 }
 
 export function errandTradeCard(binding: NonNullable<Awaited<ReturnType<typeof readErrandTradeBinding>>>, viewer: string) {
   const { trade, publisher } = binding;
   return projectRepairTradeCard({ tradeId: trade._id, version: trade.version, roundId: trade.roundId, kind: '跑腿',
-    side: viewer === publisher ? '发布方' : '相对方', state: trade.state, termsId: trade.termsId, dueAt: trade.dueAt });
+    side: viewer === publisher ? '发布方' : '相对方', state: trade.state, termsId: trade.termsId, dueAt: trade.dueAt,
+    endedAt: trade.endedAt ?? undefined });
 }
 
 export async function readErrandTradeDetail<T>(p: Ports<T>, q: NonNullable<ReturnType<typeof parseRepairTradeQuery>>) {
   return p.runAtomic(async tx => {
     const viewer = await p.resolveAccount(tx);
-    const binding = viewer ? await readErrandTradeBinding(p, tx, q.tradeId, viewer) : null;
+    const binding = viewer ? await readErrandTradeBinding(p, tx, q.tradeId, viewer, true) : null;
     const card = binding && viewer ? errandTradeCard(binding, viewer) : null;
     const terms = binding?.terms;
-    const value = card && terms ? projectRepairTrade({ trade: card, terms: { ...terms, termsId: terms._id },
-      changes: [], objections: [], feeState: '待定', actions: ['trade.get'] }, q.tradeId) : null;
+    const changes = binding && viewer ? await errandChanges(p, tx, binding.trade, viewer) : null;
+    const value = changes && card && terms ? projectRepairTrade({ trade: card, terms: { ...terms, termsId: terms._id },
+      changes, objections: [], feeState: '待定', actions: ['trade.get'] }, q.tradeId) : null;
     return value ? { status: 'succeeded', requestId: q.requestId, value } as const
       : { status: 'rejected', requestId: q.requestId, error: { category: 'forbidden', code: 'TRADE_NOT_VISIBLE', requestId: q.requestId } } as const;
   });
@@ -97,8 +127,9 @@ export async function readErrandTradeContact<T>(p: Ports<T>, q: NonNullable<Retu
   const denied = { status: 'rejected', requestId: q.requestId, error: { category: 'forbidden', code: 'GRANT_EXPIRED', requestId: q.requestId } } as const;
   return p.runAtomic(async tx => {
     const viewer = await p.resolveAccount(tx);
-    const b = viewer ? await readErrandTradeBinding(p, tx, q.tradeId, viewer) : null;
-    if (!viewer || !b || (q.scope === 'fulfillment-address' && viewer !== b.applicant)) return denied;
+    const b = viewer ? await readErrandTradeBinding(p, tx, q.tradeId, viewer, true) : null;
+    if (!viewer || !b || b.trade.state !== 'active' || (q.scope === 'fulfillment-address' && viewer !== b.applicant)) return denied;
+    if (!await errandChanges(p, tx, b.trade, viewer)) return denied;
     const subject = viewer === b.publisher ? b.applicant : b.publisher;
     const now = p.nowMilliseconds();
     const grant = await p.readGrant(tx, q.tradeId, viewer, q.scope);
@@ -110,8 +141,10 @@ export async function readErrandTradeContact<T>(p: Ports<T>, q: NonNullable<Retu
       || !contactVersion(await p.readContactVersion(tx, viewer), viewer)
       || contactVersion(await p.readContactVersion(tx, subject), subject) !== grant.contactVersion) return denied;
     if (q.scope === 'fulfillment-address') {
-      const source = await p.readDemandPrivate(tx, String(b.trade.demandRevisionId));
-      if (!row(source) || source._id !== b.trade.demandRevisionId || source.accountId !== b.publisher
+      const privateId = b.trade.round === 1 ? b.trade.demandRevisionId : b.demand.privateRevisionId;
+      if (!id(privateId) || (b.trade.round === 1 ? privateId !== b.trade.demandRevisionId : privateId !== b.trade.roundId)) return denied;
+      const source = await p.readDemandPrivate(tx, privateId);
+      if (!row(source) || source._id !== privateId || (privateId === b.trade.roundId && source.roundId !== b.trade.roundId) || source.accountId !== b.publisher
         || !Array.isArray(source.attachmentAssetIds) || source.attachmentAssetIds.length !== 0) return denied;
       const destination = parsePrivateAddressBookEntryDraft(source.destination);
       const buy = b.demand.taskType === '代买日用品/菜/饭';

@@ -22,6 +22,7 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/file/prepare': { module: 'file', operation: 'prepare' },
   '/api/v1/file/complete': { module: 'file', operation: 'complete' },
   '/api/v1/demand/publish': { module: 'demand', operation: 'publish' },
+  '/api/v1/demand/reopen': { module: 'demand', operation: 'reopen' },
   '/api/v1/application/submit': { module: 'application', operation: 'submit' },
   '/api/v1/application/mine': { module: 'application', operation: 'mine' },
   '/api/v1/application/list': { module: 'application', operation: 'list' },
@@ -32,6 +33,7 @@ const publicRoutes: Readonly<Record<string, { readonly module: string; readonly 
   '/api/v1/trade/get': { module: 'trade', operation: 'get' },
   '/api/v1/trade/getContact': { module: 'trade', operation: 'getContact' },
   '/api/v1/trade/decideChange': { module: 'trade', operation: 'decideChange' },
+  '/api/v1/trade/requestCancel': { module: 'trade', operation: 'requestCancel' },
   '/api/v1/account/bindPhone': { module: 'account', operation: 'bindPhone' },
 });
 const localRoutes: Readonly<Record<string, string>> = Object.freeze({
@@ -45,7 +47,7 @@ export function createLocalRepairRouter(handlers: RepairHandlers) {
   function ownsHttp(path: string, body: string) {
     if (path === '/api/v1/application/mine' || path === '/api/v1/trade/list') return true;
     if (publicRoutes[path]?.module === 'file') return true;
-    if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/account/bindPhone'
+    if (path === '/api/v1/trade/get' || path === '/api/v1/trade/getContact' || path === '/api/v1/trade/decideChange' || path === '/api/v1/trade/requestCancel' || path === '/api/v1/account/bindPhone'
       || (path.startsWith('/api/v1/job/') && internalRepairJob(path.slice('/api/v1/job/'.length)))) return true;
     if (handlers.publicRepair?.objection && path === '/api/v1/trade/raiseObjection') return true;
     if (handlers.publicRepair?.fee && feeOperation(path)) return true;
@@ -212,12 +214,12 @@ function fileRoute(module: unknown, request: unknown) {
 function publicCloud(module: unknown, request: unknown) {
   if (!record(request)) return false;
   const operation = own(request, 'operation');
-  return (module === 'demand' && operation === 'publish')
+  return (module === 'demand' && (operation === 'publish' || operation === 'reopen'))
     || (module === 'application' && (operation === 'submit' || operation === 'update' || operation === 'ackPolicy' || operation === 'list'))
     || (module === 'trade' && (operation === 'selectApplicant' || operation === 'getContact' || operation === 'get'));
 }
 function lifecycleRoute(module: unknown, request: unknown) {
-  return record(request) && ((module === 'trade' && own(request, 'operation') === 'decideChange')
+  return record(request) && ((module === 'trade' && ['decideChange', 'requestCancel'].some(op => own(request, 'operation') === op))
     || (module === 'account' && own(request, 'operation') === 'bindPhone'));
 }
 function feeOperation(path: string) {
@@ -250,7 +252,7 @@ function internalRepairJob(operation: unknown) {
 }
 function lifecycleQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return !!q && ((q.payload.module === 'trade' && q.payload.originalOperation === 'decideChange')
+  return !!q && ((q.payload.module === 'trade' && ['decideChange', 'requestCancel'].includes(q.payload.originalOperation))
     || (q.payload.module === 'account' && q.payload.originalOperation === 'bindPhone'));
 }
 function otherForm(request: Record<string, unknown>) {
@@ -260,7 +262,7 @@ function otherForm(request: Record<string, unknown>) {
 }
 function publicQuery(input: unknown) {
   const q = parseOperationResultQuery(input);
-  return !!q && ((q.payload.module === 'demand' && q.payload.originalOperation === 'publish')
+  return !!q && ((q.payload.module === 'demand' && ['publish', 'reopen'].includes(q.payload.originalOperation))
     || (q.payload.module === 'application' && ['submit', 'update', 'ackPolicy'].includes(q.payload.originalOperation))
     || (q.payload.module === 'trade' && q.payload.originalOperation === 'selectApplicant'));
 }

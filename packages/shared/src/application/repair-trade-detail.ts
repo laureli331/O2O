@@ -97,7 +97,7 @@ export function projectRepairTrade(value: unknown, tradeId: string) {
 
 export type RepairTradeDetail = NonNullable<ReturnType<typeof projectRepairTrade>>;
 
-async function readChanges<T>(ports: Ports<T>, tx: T, trade: Row, facts: Row, viewer: string, now: number) {
+export async function readTradeChanges<T>(ports: Pick<Ports<T>, 'readChange'>, tx: T, trade: Row, facts: Row, viewer: string, now: number) {
   const changes = [];
   for (const [kind, key] of [['content', facts.pendingChangeId], ['cancel', trade.pendingCancelId],
     ['extension', trade.pendingExtensionId]] as const) {
@@ -202,7 +202,7 @@ export async function readRepairTradeDetail<T>(ports: Ports<T>, query: Query): P
       || ['pendingCancelId', 'pendingExtensionId', 'openObjectionId', 'feeObjectionId', 'pendingFeeId']
         .some(field => (trade[field] ?? null) !== (facts[field] ?? null))
       || (trade.pendingChangeId != null && facts.pendingChangeId !== trade.pendingChangeId)) return denied;
-    const changes = await readChanges(ports, tx, trade, facts, viewer, now);
+    const changes = await readTradeChanges(ports, tx, trade, facts, viewer, now);
     const objections = await readObjections(ports, tx, trade, viewer, now);
     const protection = await readProtection(ports, tx, trade, facts, now);
     const feeState = await readFeeState(ports, tx, trade, facts);

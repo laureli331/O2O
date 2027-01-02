@@ -400,6 +400,8 @@ V03展示约定：已有申请显示“修改申请”，首次申请显示“�
 
 取消后重新申请、重新选人，形成独立新次服务、独立费率/封顶快照与一次上限；旧申请、旧费用、旧垫付/联系/地址权限均不恢复。闲置双方取消后须卖家主动重新开放，不自动在售；已售后再次出售发新帖，可复制本人公开内容为草稿，不复活旧交易或授权。
 
+跑腿双方明确同意取消后，原发布者可主动重新开放原帖并开启独立新一轮。重开须重新核实发布资格、内容审核、未来服务时间、正数服务费及取送信息。旧申请、垫付承诺和联系及地址授权均不恢复，新轮须重新申请和选人。正常到期仅保留历史，不适用此重开入口。
+
 ## 6. 服务起止、自动结束、延期和异议
 
 技术对应为[交易约定](#t-tradeterms)、[交易故障保护](#t-tradeprotections)、[到期作业](#op-job-expiretrade)和[异议操作](#op-trade-raiseobjection)。
@@ -4790,9 +4792,9 @@ V01、V02、V04、V06、V09 · SP15。公开接口只返回公开投影，私密
 | 入口 | `POST /api/v1/demand/reopen` |
 | 调用方式 | 版本命令，必须传 operationKey 和目标 expectedVersion。objectId 填 `demandId` |
 | 权限 | 允许重开的原发布者 |
-| 请求 payload | `previousRoundId:Id`、[`time?:ServiceTime`](#dto-servicetime) |
+| 请求 payload | `previousRoundId:Id`、[`time?:ServiceTime`](#dto-servicetime)。跑腿本地候选另传 `form` 和 `privateData`，沿用跑腿发布字段，明确重新确认时间、服务费与取送信息。标题、说明、社区、分类及地标须与原帖一致。 |
 | 成功返回 value | `roundId:Id`、`roundVersion:Ver`、`listedAt:Time`、`version:Ver` |
-| 业务处理 | 未选关闭、维修或其它取消、闲置取消按规则新开一轮。核实未来时间，保留首次发布时间，不继承旧申请和授权。已售再卖须发新帖。 |
+| 业务处理 | 未选关闭、维修或其它取消、闲置取消及跑腿双方确认取消后按规则新开一轮。跑腿须重新确认未来时间、服务费和取送信息，并核实资格及审核。保留首次发布时间，不继承旧申请和授权。正常到期保留历史，已售再卖须发新帖。 |
 | 异常示例 | `REOPEN_NOT_ALLOWED` |
 | 主要数据表 | [demands](#t-demands)、[rounds](#t-rounds)、[trades](#t-trades)、[demandRevisions](#t-demandrevisions) |
 

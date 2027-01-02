@@ -118,7 +118,7 @@ async function readApplication<T>(tx: T, ports: Ports<T>, account: string, key: 
 async function readTrade<T>(tx: T, ports: Ports<T>, account: string, key: string) {
   const binding = await readRepairTradeBinding(ports, tx, key, account);
   if (!binding) {
-    const errand = await readErrandTradeBinding(ports, tx, key, account);
+    const errand = await readErrandTradeBinding(ports, tx, key, account, true);
     if (errand) return errandTradeCard(errand, account);
     if (binding === undefined) return null;
     throw Error('INVALID_TRADE');

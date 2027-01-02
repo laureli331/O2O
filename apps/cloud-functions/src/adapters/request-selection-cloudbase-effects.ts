@@ -103,7 +103,8 @@ export async function readLocalSelectionGrant(view: CloudBaseDocumentReadPort, t
   return grant?._id === id ? grant : null;
 }
 
-const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话' } as const;
+const lifecycleSummaries = { 'trade-ended': '交易已正常结束', 'trade-cancelled': '交易已取消', 'phone-changed': '对方已更新联系电话',
+  'cancel-requested': '对方提出取消交易', 'cancel-declined': '对方拒绝取消交易' } as const;
 const proposalSummaries = { 'change-proposed': '对方提出履约内容变更', 'fee-proposed': '对方提出费用方案',
   'change-withdrawn': '对方撤回履约内容变更', 'fee-withdrawn': '对方撤回费用方案',
   'linked-withdrawn': '对方已撤回关联的履约内容和费用方案' } as const;
@@ -142,11 +143,12 @@ export async function insertRepairFeeNotice(tx: SelectionTransaction, source: { 
 }
 
 export async function insertRepairLifecycleNotice(tx: SelectionTransaction, trade: { _id: string; objectId: string; round: number },
-  result: LifecycleResult, recipientId: string, sourceVersion: number, createdAtMs: number, requestId: string) {
+  result: LifecycleResult, recipientId: string, sourceVersion: number, createdAtMs: number, requestId: string, receiptId?: string) {
   const eventKey = stableKey('repair-lifecycle', trade._id, sourceVersion, result, recipientId);
   const id = stableKey('outbox', eventKey, recipientId, 'in-app');
   await insert(tx, outbox, id, { tradeId: trade._id, objectId: trade.objectId, round: trade.round,
-    sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs });
+    sourceVersion, eventKey, recipientId, channel: 'in-app', result, requestId, state: 'pending', createdAtMs,
+    ...(receiptId ? { receiptId } : {}) });
 }
 
 async function validNotice(tx: SelectionTransaction, intent: Record<string, unknown>, repairReceiptCollection?: string) {
@@ -220,6 +222,18 @@ async function validNotice(tx: SelectionTransaction, intent: Record<string, unkn
   const trade = await read(tx, tradeCollection, tradeId);
   if (!trade || trade._id !== tradeId || trade.contactAccessVersion !== 1 || trade.objectId !== objectId || trade.round !== round
     || (trade.publisherAccountId !== recipientId && trade.applicantAccountId !== recipientId)) return false;
+  if (result === 'cancel-requested' || result === 'cancel-declined') {
+    if (!repairReceiptCollection || typeof intent.receiptId !== 'string' || !/^idem_v1_[a-f0-9]{64}$/.test(intent.receiptId)
+      || !positive(trade.version) || trade.version < sourceVersion) return false;
+    const receipt = await read(tx, repairReceiptCollection, intent.receiptId);
+    return !!receipt && receipt.requestId === intent.requestId && receipt.accountId !== recipientId
+      && (receipt.accountId === trade.publisherAccountId || receipt.accountId === trade.applicantAccountId)
+      && receipt.operation === (result === 'cancel-requested' ? 'trade.requestCancel' : 'trade.decideChange')
+      && (result === 'cancel-requested' ? receipt.objectId === tradeId : receipt.value !== undefined)
+      && typeof receipt.value === 'object' && receipt.value !== null
+      && 'state' in receipt.value && (result === 'cancel-requested' ? 'changeId' in receipt.value && receipt.value.state === 'pending'
+        : 'tradeId' in receipt.value && receipt.value.tradeId === tradeId && receipt.value.state === 'declined');
+  }
   if (result === 'phone-changed') {
     const grant = await readLocalSelectionGrant(tx, tradeId, recipientId, 'trade-contact');
     const subject = recipientId === trade.publisherAccountId ? trade.applicantAccountId : trade.publisherAccountId;

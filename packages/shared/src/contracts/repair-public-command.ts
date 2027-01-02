@@ -139,9 +139,20 @@ export function parseRepairLifecycleCommand(input: unknown) {
     if (operation === 'bindPhone' && only(payload, ['phoneCode']) && id(payload.phoneCode)) {
       return { ...base, operation: 'account.bindPhone', phoneCode: payload.phoneCode } as const;
     }
+    if (operation === 'requestCancel' && only(payload, ['reason', 'imageIds', 'keepIncurredFee'])
+      && typeof payload.reason === 'string' && Array.from(payload.reason.trim()).length >= 1 && Array.from(payload.reason.trim()).length <= 500
+      && (payload.imageIds === undefined || (Array.isArray(payload.imageIds) && payload.imageIds.length === 0))
+      && (payload.keepIncurredFee === undefined || typeof payload.keepIncurredFee === 'boolean')) {
+      return { ...base, operation: 'trade.requestCancel', reason: payload.reason.trim(), keepIncurredFee: payload.keepIncurredFee } as const;
+    }
+    if (operation === 'decideChange' && only(payload, ['decision', 'reason', 'keepIncurredFee']) && payload.decision === '拒绝'
+      && typeof payload.reason === 'string' && Array.from(payload.reason.trim()).length >= 1 && Array.from(payload.reason.trim()).length <= 500
+      && payload.keepIncurredFee === undefined) {
+      return { ...base, operation: 'trade.decideChange', decision: '拒绝', reason: payload.reason.trim(), keepIncurredFee: undefined } as const;
+    }
     if (operation === 'decideChange' && only(payload, ['decision', 'keepIncurredFee']) && payload.decision === '同意'
       && (payload.keepIncurredFee === undefined || typeof payload.keepIncurredFee === 'boolean')) {
-      return { ...base, operation: 'trade.decideChange', keepIncurredFee: payload.keepIncurredFee } as const;
+      return { ...base, operation: 'trade.decideChange', decision: '同意', keepIncurredFee: payload.keepIncurredFee } as const;
     }
     return null;
   } catch { return null; }
