@@ -7819,6 +7819,13 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
   const providerRatingId = secondSuccess.value.ratingId;
   const providerRating = f.read(ratings, providerRatingId);
   const firstScore = f.read(scores, providerRating.activeScoreId);
+  const verifyMine149 = accountingPath === 'form' ? require('./helpers/fr00-149-rating-mine.cjs')({
+    f, config, repair, termsCollection, ratings, scores, reviews, replies, newTrade, eligibility,
+    loaded: loaded.exports, mine: (side, caller, cursor) => post('rating/mine', {
+      protocolVersion: 1, requestId: '149-mine', objectId: 'me', operation: 'mine',
+      payload: { side, ...(cursor ? { cursor } : {}) },
+    }, caller), invocation, provider, other, clock, getClock: () => clock, setClock: value => { clock = value; },
+  }) : null;
   const { isCurrentErrandRatingContentCandidate } = loaded.exports;
   assert.equal(isCurrentErrandRatingContentCandidate(providerRating, firstScore), true);
   const reviewCommand = (id, decision = '通过') => ({ protocolVersion: 1, requestId: '147-' + id,
@@ -8093,6 +8100,7 @@ for (const accountingPath of ['form', 'scan']) test(`FR00-140/141/142/143/145/14
   assert.deepEqual([buyFormed.value.basisFen, buyFormed.value.commissionFen], [1230, 37]);
   assert.equal(f.read(config.collections.demandPrivate, buy.value.revisionId).goodsEstimateFen, 5000);
   assert.equal((await lookup(buy.value.roundId, 'trade', 'selectApplicant', buySelect.operationKey, provider)).status, 'unknown');
+  if (verifyMine149) await t.test('FR00-149 rating.mine pages preserve bound facts and privacy', verifyMine149);
 });
 
 test('FR00-144 resumes only unsubmitted errand review eligibility without refreshing repeated releases', async () => {
