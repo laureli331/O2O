@@ -6579,3 +6579,43 @@ test('FR00-75 verified phone changes cover the account scope, never revive grant
   assertLifecycleTrace(observed, { phone: ['账号换号，四笔交易', 56], phoneQuery: ['换号原键查回', 6],
     phoneReplay: ['换号同键重放', 6], lateDelivery: ['取消后延迟投递换号通知', 7] });
 });
+
+test('FR00-136 compares original-key recovery and duplicate submission for repair and errand selection', async (context) => {
+  for (const kind of ['repair', 'errand']) {
+    await context.test(kind, async (t) => {
+      const f = fixture(t, kind);
+      const [original] = await persistLocalJourney(f, kind);
+      const start = f.calls.length;
+      f.onCommit(() => { f.onCommit(undefined); return true; });
+      assert.deepEqual(await f.entrypoints.submit(original, invocation),
+        { status: 'unknown', requestId: original.requestId });
+      const submissionCalls = f.calls.slice(start);
+      assert.equal(submissionCalls.filter(({ action }) => action === 'database.commitTransaction').length, 1);
+      const committed = f.businessState();
+      const queryStart = f.calls.length;
+      const recovered = await f.entrypoints.query({ ...original, requestId: 'lookup-original' }, invocation);
+      assert.equal(recovered.status, 'succeeded');
+      assert.equal(recovered.requestId, original.requestId);
+      assert.equal(f.read('sp08_selection_trades', recovered.transactionId).applicationId, original.payload.applicationId);
+      assert.equal(f.all('sp08_selection_trades').length, 1);
+      assert.equal(f.all('sp08_selection_receipts').length, 1);
+      assert.equal(f.all(grants).length, kind === 'errand' ? 3 : 2);
+      assert.equal(f.all(outbox).length, 3);
+      const duplicate = { ...original, requestId: 'duplicate-request', operationKey: 'different-key' };
+      assert.deepEqual(await f.entrypoints.query(duplicate, invocation),
+        { status: 'unknown', requestId: duplicate.requestId });
+      assert.deepEqual(await f.entrypoints.query(original, { ...invocation, openId: 'provider' }),
+        { status: 'rejected', requestId: original.requestId, code: 'forbidden' });
+      const queryCalls = f.calls.slice(queryStart);
+      assert.equal(queryCalls.some(({ action }) => /database\.(modify|insert|delete)Document/.test(action)), false);
+      const deniedStart = f.calls.length;
+      await f.entrypoints.query(original, { ...invocation, openId: 'provider' });
+      assert.equal(receiptWasRead(f.calls.slice(deniedStart)), false);
+      const duplicateResult = await f.entrypoints.submit(duplicate, invocation);
+      assert.deepEqual(duplicateResult, { status: 'rejected', requestId: duplicate.requestId, code: 'stale-or-invalid' });
+      assert.deepEqual(f.businessState(), committed);
+      assert.deepEqual(await f.entrypoints.query(original, invocation), recovered);
+      assert.deepEqual(f.businessState(), committed);
+    });
+  }
+});
