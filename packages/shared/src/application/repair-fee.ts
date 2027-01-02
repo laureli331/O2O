@@ -393,6 +393,7 @@ export function createRepairFeeService<T>(p: Ports<T>) {
       if (!expired && !commission) return deferred;
       const coveredDeadline = expired && positive(expired.expiresAt)
         ? (commission ? Math.max(expired.expiresAt, eligibility.until) : expired.expiresAt) : eligibility.until;
+      if (trial && !store.ordering) return deferred;
       if (store.ordering && !await coversRepairSupplement(store.ordering, tx, tradeId, coveredDeadline, now)) return deferred;
       for (const party of [trade.publisherAccountId, trade.applicantAccountId]) await claimAccountWriteControl(tx, party, p);
       const tradePatch = { version: trade.version + 1, ...(expired ? { pendingFeeId: null } : {}) };

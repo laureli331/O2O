@@ -111,7 +111,7 @@ function candidateSupplementFixture(ctx, makeBatch) {
     assert.deepEqual(replay.writes, []);
     return replay.result.value;
   }
-  return { mapping, gateway, send, lookup, scan, unchanged, bindSupplement, job, open, first, revised, recovery };
+  return { mapping, supplement, gateway, send, lookup, scan, unchanged, bindSupplement, job, open, first, revised, recovery };
 }
 
 async function verifyCandidateSupplement(ctx, mode) {

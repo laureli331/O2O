@@ -493,4 +493,4 @@ async function verifyCandidateBatch(ctx, mode) {
   }
 }
 
-module.exports = { verifyCandidateBatch };
+module.exports = { verifyCandidateBatch, batchPorts };

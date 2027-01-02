@@ -24,6 +24,7 @@ const { outputFiles: [bundle] } = buildSync({
     export { standaloneProofs, proofGrants, matchesUploadedProofs } from './packages/shared/src/application/repair-linked-proposal.ts';
     export { supplementEligibility, buildRepairMainCommission } from './packages/shared/src/application/repair-supplement.ts';
     export { createRepairFeeService } from './packages/shared/src/application/repair-fee.ts';
+    export { createCloudBaseRepairPublicGateway } from './apps/cloud-functions/src/adapters/repair-public-cloudbase.ts';
     export * from './apps/cloud-functions/src/adapters/request-selection-cloudbase-submit.ts';
     export * from './apps/cloud-functions/src/adapters/private-address-book-cloudbase-transaction-document-reader.ts';
     export * from './apps/cloud-functions/src/adapters/cloudbase-add-result.ts';
@@ -5908,6 +5909,79 @@ for (const sameKey of [true, false]) test('FR00-133 two clients, ' + (sameKey ? 
   assert.deepEqual([main.value.basisFen, main.value.commissionFen], [2010, 101]);
   assert.deepEqual(await readOnly(() => scan(data.tradeId, other)), main);
   assert.equal(f.all(mapping.commissions).length, 1);
+});
+
+test('Single-trade commission requires sealed ingress before any business write', { timeout: 10000 }, async t => {
+  const { proofScope } = require('./helpers/fr00-85-linked-withdrawal.cjs');
+  const { candidateSupplementFixture, until, expiresAt } = require('./helpers/fr00-95-supplement.cjs');
+  const { batchPorts } = require('./helpers/fr00-97-batch-scan.cjs');
+  const scene = linkedProposalFixture(t, proofScope, true);
+  const { f, runtime, notifications } = scene;
+  const ctx = { ...scene, invocation, owner, tables, grants, outbox, environmentId, proofScope,
+    readDocument: readCloudBaseTransactionDocument };
+  let host;
+  const s = candidateSupplementFixture(ctx, mapping => (host = batchPorts(ctx, mapping)).batch);
+  const bind = (request, tradeId, batch) => loaded.exports.createCloudBaseRepairPublicGateway(f.database, {
+    ...runtime, orders: notifications, expectedWechatAppId: appId, expectedEnvironmentId: environmentId,
+    trusted: { ...runtime.publicRepair, fee: scene.fee, supplement: { ...s.supplement, batch },
+      singleTradeTrial: { tradeId, feeId: request.objectId, publisherId: owner, applicantId: 'applicant',
+        requestId: request.requestId, operationKey: request.operationKey } },
+  });
+  const scan = (target, tradeId) => target.scanRepairSupplement(tradeId, { ...s.job(tradeId, 'job.formCommission'), requestId: 'B3' });
+  const readOnly = async (target, id = tradeId) => {
+    const { result, writes } = await s.unchanged(() => scan(target, id));
+    assert.deepEqual(writes, []);
+    return result;
+  };
+  const data = await s.first('trial-coverage');
+  const { tradeId } = data;
+  const request = data.decide('approve', data.base.feeVersionId);
+  f.setClock(until + 1);
+  const missing = bind(request, tradeId);
+  const ordered = bind(request, tradeId, host.batch);
+  assert.deepEqual(await readOnly(missing), { status: 'deferred' });
+  assert.deepEqual(await readOnly(ordered), { status: 'deferred' });
+  await host.seal(tradeId, until - 1);
+  assert.deepEqual(await readOnly(ordered), { status: 'deferred' });
+  await host.seal(tradeId, until, true);
+  assert.deepEqual(await readOnly(ordered), { status: 'deferred' });
+  await host.seal(tradeId, until);
+  const table = 'synthetic_fr97_trade_order';
+  const sealed = f.read(table, tradeId);
+  assert.equal(sealed.sequence, f.all(s.mapping.admissions).length);
+  for (const invalid of [{ tradeId: 'other' }, { through: until + 2 }, { sequence: -1 }, { pending: undefined }]) {
+    f.seed(table, tradeId, { ...sealed, ...invalid });
+    assert.deepEqual(await readOnly(ordered), { status: 'deferred' });
+  }
+  f.seed(table, tradeId, sealed);
+  const both = latch();
+  let attempts = 0;
+  f.onCommit(async session => {
+    if (!session.writes.has(s.mapping.commissions + '/' + tradeId)) return;
+    if (++attempts === 2) both.release();
+    await both.waiting;
+  });
+  const rival = bind(request, tradeId, host.batch);
+  const results = await Promise.all([scan(ordered, tradeId), scan(rival, tradeId)]);
+  f.onCommit(undefined);
+  assert.deepEqual(results.map(result => result.status).sort(), ['succeeded', 'unknown']);
+  const main = results.find(result => result.status === 'succeeded');
+  assert.deepEqual([main.value.basisFen, main.value.commissionFen], [1010, 51]);
+  assert.deepEqual(f.all(s.mapping.commissions).map(row => row._id), [tradeId]);
+  assert.deepEqual(await readOnly(ordered), main);
+  assert.deepEqual(await readOnly(missing), main);
+
+  const revised = await s.revised('trial-revision');
+  const revision = revised.decide('confirm', revised.next.feeVersionId);
+  f.setClock(expiresAt + 1);
+  assert.deepEqual(await readOnly(bind(revision, revised.tradeId), revised.tradeId), { status: 'deferred' });
+  await host.seal(revised.tradeId, expiresAt - 1);
+  const revisionScan = bind(revision, revised.tradeId, host.batch);
+  assert.deepEqual(await readOnly(revisionScan, revised.tradeId), { status: 'deferred' });
+  assert.equal(f.read(scene.fees, revision.objectId).state, 'pending');
+  await host.seal(revised.tradeId, expiresAt);
+  assert.equal((await scan(revisionScan, revised.tradeId)).status, 'succeeded');
+  assert.equal(f.read(scene.fees, revision.objectId).state, 'expired');
 });
 
 test('FR00-134 B-1 replays the three FR00-111 business snapshots without a concurrent decision', async t => {
