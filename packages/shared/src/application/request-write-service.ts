@@ -3,7 +3,7 @@ import { resolveAccountIdentity, type ResolveAccountIdentityPorts, type Verified
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import type { PrivateAddressBookTaskSnapshot } from '../contracts/private-address-book';
 import { readCurrentRepairVersion, repairVersionId, verifiedRepairFacts, type RepairVersionPorts } from './repair-request-version';
-import { matchesRepairApplicationRevision, repairApplicationId, repairApplicationRevisionId,
+import { matchesRepairApplicationRevision, repairApplicationId, repairApplicationRevisionId, errandApplicationId, errandRoundId,
   type RepairApplicationVersionPorts } from './repair-application-version';
 
 /** Selection-compatible public demand projection. Collection names remain adapter-owned candidates. */
@@ -22,6 +22,7 @@ export interface RequestWritePublicDemand {
   readonly activeRevisionId?: string;
   readonly currentRoundId?: string;
   readonly repairApplicationKeyVersion?: 1;
+  readonly errandApplicationKeyVersion?: 1;
 }
 
 export type RequestWriteProjection = { readonly kind: 'publication' | 'application'; readonly resultId: string };
@@ -164,20 +165,52 @@ export async function persistNewRequestCommand<T>(
         digest, resultId: applicationId, demandVersion: command.expectedVersion, applicationRevisionId: revisionId });
       return { kind: 'application', resultId: applicationId };
     }
-    const applicationId = key;
-    const application = { _id: applicationId, objectId: command.objectId, demandId: command.objectId, round: demand.round,
-      applicantAccountId: accountId, status: 'active', acceptedDemandVersion: command.expectedVersion,
-      acceptedTimeVersion: command.payload.acceptedTimeVersion,
-      ...(repairVersion ? { roundId: repairVersion.round._id, acceptedDemandRevisionId: repairVersion.revision._id } : {}),
-      ...(applicationPlan.kind === 'errand' ? { acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen } : {}) };
-    const privateRecord = { explanation: command.payload.explanation ?? null, acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen,
-      advanceTerms: applicationPlan.advanceTerms };
-    await ports.createApplication(transaction, applicationId, application);
-    await ports.createApplicationPrivate(transaction, applicationId, { accountId, ...privateRecord });
-    await ports.appendApplicationId(transaction, demand, applicationId);
-    await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId, digest,
-      resultId: applicationId, demandVersion: command.expectedVersion });
-    return { kind: 'application', resultId: applicationId };
+    if (applicationPlan.kind === 'errand') {
+      if (!ports.repairApplications || demand.errandApplicationKeyVersion !== 1
+        || !Array.isArray(demand.applicationIds) || demand.applicationIds.some((id) =>
+          typeof id !== 'string' || !/^errand_app_v1_[a-f0-9]{64}$/.test(id))
+        || new Set(demand.applicationIds).size !== demand.applicationIds.length) throw new Error('REQUEST_WRITE_ERRAND_APPLICATION_LEGACY');
+      const roundId = errandRoundId(command.objectId, demand.round, ports.sha256Utf8Hex);
+      const applicationId = errandApplicationId(roundId, accountId, ports.sha256Utf8Hex);
+      const previous = await ports.repairApplications.readApplication(transaction, applicationId);
+      const exists = previous !== null;
+      if (exists !== demand.applicationIds.includes(applicationId)) throw new Error('REQUEST_WRITE_ERRAND_APPLICATION_LEGACY');
+      let version = 1;
+      if (exists) {
+        if (!isRecord(previous) || previous._id !== applicationId || previous.objectId !== command.objectId
+          || previous.demandId !== command.objectId || previous.round !== demand.round || previous.roundId !== roundId
+          || previous.applicantAccountId !== accountId || previous.status !== 'withdrawn'
+          || !positive(previous.version) || previous.version >= Number.MAX_SAFE_INTEGER) throw new Error('REQUEST_WRITE_ERRAND_APPLICATION_EXISTS');
+        const priorRevision = typeof previous.activeRevisionId === 'string'
+          ? await ports.repairApplications.readRevision(transaction, previous.activeRevisionId) : null;
+        if (!matchesRepairApplicationRevision(previous, priorRevision, ports.sha256Utf8Hex)
+          || priorRevision.action !== 'withdraw' || priorRevision.revision !== previous.version
+          || previous.acceptedDemandRevisionId !== command.objectId) throw new Error('REQUEST_WRITE_ERRAND_APPLICATION_LEGACY');
+        version = previous.version + 1;
+      }
+      const now = ports.nowMilliseconds();
+      if (!positive(now)) throw new Error('REQUEST_WRITE_INVALID_CLOCK');
+      const revisionId = repairApplicationRevisionId(applicationId, version, ports.sha256Utf8Hex);
+      const application = { objectId: command.objectId, demandId: command.objectId, round: demand.round, roundId,
+        applicantAccountId: accountId, status: 'active', version, activeRevisionId: revisionId,
+        acceptedDemandVersion: command.expectedVersion, acceptedTimeVersion: command.payload.acceptedTimeVersion,
+        acceptedDemandRevisionId: command.objectId, acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen, rankAt: now, updatedAt: now };
+      await ports.repairApplications.createRevision(transaction, revisionId, { _id: revisionId, applicationId,
+        revision: version, version: 1, action: exists ? 'reapply' : 'submit', demandRevisionId: command.objectId,
+        timeVersion: command.payload.acceptedTimeVersion, priceVersion: command.expectedVersion, createdAt: now, updatedAt: now });
+      await ports.createApplicationPrivate(transaction, revisionId, { accountId, applicationId, revisionId,
+        explanation: command.payload.explanation ?? null, acceptedServiceFeeFen: applicationPlan.acceptedServiceFeeFen,
+        advanceTerms: applicationPlan.advanceTerms, version: 1, createdAt: now, updatedAt: now });
+      if (exists) await ports.repairApplications.updateApplication(transaction, applicationId, application);
+      else {
+        await ports.createApplication(transaction, applicationId, { _id: applicationId, ...application, createdAt: now });
+        await ports.appendApplicationId(transaction, demand, applicationId);
+      }
+      await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,
+        digest, resultId: applicationId, demandVersion: command.expectedVersion, applicationRevisionId: revisionId });
+      return { kind: 'application', resultId: applicationId };
+    }
+    throw new Error('REQUEST_WRITE_INVALID_APPLICATION_KIND');
   }
 
   if (parsed.kind === 'repair-publication') return persistPublication(transaction, accountId, parsed.kind, parsed.value.command,
@@ -219,7 +252,7 @@ async function persistPublication<T>(transaction: T, accountId: string, kind: 'r
     status: 'open', round: 1, version: 1, timeVersion: 1, serviceStartsAtEpochMs: start,
     serviceExpiresAtEpochMs: end, ownerAccountId: accountId, applicationIds: [],
     ...(fee === undefined ? {} : { serviceFeeFen: fee }), ...repairPointers,
-    ...(kind === 'repair-publication' ? { repairApplicationKeyVersion: 1 as const } : {}) };
+    ...(kind === 'repair-publication' ? { repairApplicationKeyVersion: 1 as const } : { errandApplicationKeyVersion: 1 as const }) };
   await ports.createPublicDemand(transaction, publicDemand);
   await ports.createDemandPrivate(transaction, repairPointers?.activeRevisionId ?? command.objectId, privateRecord);
   await ports.createIdempotency(transaction, key, { accountId, operation: command.operation, objectId: command.objectId,

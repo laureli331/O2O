@@ -94,7 +94,12 @@ export function matchesCurrentSelectionFacts(command: RequestSelectionCommand, f
         && command.payload.applicationVersion === facts.repairApplicationVersion
         && typeof facts.repairApplicationRevisionId === 'string' && facts.repairApplicationRevisionId.length > 0
         && command.payload.applicationRevisionId === facts.repairApplicationRevisionId
-      : command.payload.applicationVersion === undefined && command.payload.applicationRevisionId === undefined)
+      : facts.repairApplicationVersion !== undefined
+        ? Number.isSafeInteger(facts.repairApplicationVersion) && facts.repairApplicationVersion > 0
+          && command.payload.applicationVersion === facts.repairApplicationVersion
+          && typeof facts.repairApplicationRevisionId === 'string' && facts.repairApplicationRevisionId.length > 0
+          && command.payload.applicationRevisionId === facts.repairApplicationRevisionId
+        : command.payload.applicationVersion === undefined && command.payload.applicationRevisionId === undefined)
     && facts.demandId === command.objectId
     && facts.applicationDemandId === facts.demandId
     && command.expectedVersion === facts.demandVersion

@@ -2,7 +2,7 @@ import { parseCommandEnvelope, type CommandEnvelope } from '../contracts/command
 import { createIdempotencyDocumentId, type IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 import { claimAccountWriteControl, type AccountWriteControlStore } from './claim-account-write-control';
 import { resolveAccountIdentity, type ResolveAccountIdentityPorts, type VerifiedWechatIdentity } from './resolve-account-identity';
-import { matchesRepairApplicationRevision, repairApplicationRevisionId, type RepairApplicationVersionPorts } from './repair-application-version';
+import { matchesRepairApplicationRevision, repairApplicationRevisionId, errandRoundId, type RepairApplicationVersionPorts } from './repair-application-version';
 import { readCurrentRepairVersion, type RepairVersionPorts } from './repair-request-version';
 import { parseOperationResultQuery } from '../contracts/operation-result-query';
 
@@ -55,12 +55,17 @@ export async function withdrawRepairApplication<T>(input: unknown, ports: Repair
     if (main.status !== 'active' || main.roundId !== command.payload.roundId || main.version !== command.expectedVersion
       || !positive(main.version) || main.version >= Number.MAX_SAFE_INTEGER || !identifier(main.objectId)) return { kind: 'stale-or-invalid' } as const;
     const demand = await ports.readDemand(tx, main.objectId);
-    const current = await readCurrentRepairVersion(tx, demand, ports.versions);
+    const current = record(demand) && demand.kind === 'repair' ? await readCurrentRepairVersion(tx, demand, ports.versions) : null;
+    const validRound = record(demand) && (demand.kind === 'repair'
+      ? demand.repairApplicationKeyVersion === 1 && command.objectId.startsWith('repair_app_v1_') && current?.round._id === main.roundId
+      : demand.kind === 'errand' && demand.errandApplicationKeyVersion === 1 && command.objectId.startsWith('errand_app_v1_') && positive(demand.round)
+        && errandRoundId(String(demand._id), demand.round, ports.sha256Utf8Hex) === main.roundId
+        && main.acceptedDemandRevisionId === demand._id);
     if (!record(demand) || demand._id !== main.objectId || main.demandId !== main.objectId || main.round !== demand.round
       || demand.status !== 'open' || !identifier(demand.ownerAccountId) || demand.ownerAccountId === account.accountId
-      || demand.repairApplicationKeyVersion !== 1 || !Array.isArray(demand.applicationIds)
+      || !validRound || !Array.isArray(demand.applicationIds)
       || !demand.applicationIds.every(identifier) || new Set(demand.applicationIds).size !== demand.applicationIds.length
-      || !demand.applicationIds.includes(command.objectId) || !current || current.round._id !== main.roundId
+      || !demand.applicationIds.includes(command.objectId)
       || !identifier(main.activeRevisionId)) return { kind: 'stale-or-invalid' } as const;
     const revision = await ports.applications.readRevision(tx, main.activeRevisionId);
     if (!matchesRepairApplicationRevision(main, revision, ports.sha256Utf8Hex)

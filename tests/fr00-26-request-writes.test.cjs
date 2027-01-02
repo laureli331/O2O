@@ -274,7 +274,7 @@ test('shared persistence creates selection fields, replays normalized key, rejec
     if (command.operation === 'errand.apply') state.set(`demand/${command.objectId}`, {
       _id: command.objectId, kind: 'errand', status: 'open', ownerAccountId: 'owner', round: 1, version: 1, timeVersion: 1,
       serviceStartsAtEpochMs: Date.parse('2026-12-22T00:00:00Z'), serviceExpiresAtEpochMs: Date.parse('2026-12-23T00:00:00Z'),
-      serviceFeeFen: 1000,
+      serviceFeeFen: 1000, errandApplicationKeyVersion: 1, applicationIds: [],
     });
     const input = command.operation.endsWith('.apply')
       ? { ...command, payload: { ...command.payload, explanation: ' 说明 ' } } : command;
@@ -307,7 +307,7 @@ test('shared persistence creates selection fields, replays normalized key, rejec
       assert.deepEqual((await run(input)).result, first);
       assert.equal((await lookup(command)).kind, 'payload-mismatch');
     } else if (command.operation === 'errand.apply') {
-      assert.equal(state.get('applicationPrivate/' + first.resultId).explanation, ' 说明 ');
+      assert.equal(state.get('applicationPrivate/' + savedApplication.activeRevisionId).explanation, ' 说明 ');
     }
     const before = new Map(state);
     const altered = structuredClone(command);

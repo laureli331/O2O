@@ -1,13 +1,24 @@
 import type { IdempotencySha256Utf8Hex } from '../contracts/idempotency';
 
 /** Candidate keys are scoped to a trusted account and a specific service round. */
+export function errandRoundId(demandId: string, round: number, sha256: IdempotencySha256Utf8Hex) {
+  if (!Number.isSafeInteger(round) || round < 1) throw new Error('ERRAND_INVALID_ROUND');
+  return derive(['o2o.errand.round.v1', demandId, round], 'errand_round_v1_', sha256);
+}
+
 export function repairApplicationId(roundId: string, accountId: string, sha256: IdempotencySha256Utf8Hex) {
   return derive(['o2o.repair.application.v1', roundId, accountId], 'repair_app_v1_', sha256);
 }
 
+export function errandApplicationId(roundId: string, accountId: string, sha256: IdempotencySha256Utf8Hex) {
+  return derive(['o2o.errand.application.v1', roundId, accountId], 'errand_app_v1_', sha256);
+}
+
 export function repairApplicationRevisionId(applicationId: string, revision: number, sha256: IdempotencySha256Utf8Hex) {
   if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('REPAIR_INVALID_APPLICATION_REVISION');
-  return derive(['o2o.repair.application-revision.v1', applicationId, revision], 'repair_app_rev_v1_', sha256);
+  return applicationId.startsWith('errand_app_v1_')
+    ? derive(['o2o.errand.application-revision.v1', applicationId, revision], 'errand_app_rev_v1_', sha256)
+    : derive(['o2o.repair.application-revision.v1', applicationId, revision], 'repair_app_rev_v1_', sha256);
 }
 
 function derive(parts: readonly (string | number)[], prefix: string, sha256: IdempotencySha256Utf8Hex) {
@@ -28,7 +39,10 @@ export function matchesRepairApplicationRevision(main: Record<string, unknown>, 
   sha256: IdempotencySha256Utf8Hex): revision is Record<string, unknown> {
   if (!record(revision) || !identifier(main._id) || !identifier(main.activeRevisionId) || !identifier(main.roundId)
     || !identifier(main.applicantAccountId) || !positive(main.version) || !positive(revision.revision)) return false;
-  return main._id === repairApplicationId(main.roundId, main.applicantAccountId, sha256)
+  const expectedId = main._id.startsWith('errand_app_v1_')
+    ? errandApplicationId(main.roundId, main.applicantAccountId, sha256)
+    : repairApplicationId(main.roundId, main.applicantAccountId, sha256);
+  return main._id === expectedId
     && main.activeRevisionId === repairApplicationRevisionId(main._id, revision.revision, sha256)
     && revision._id === main.activeRevisionId && revision.applicationId === main._id
     && revision.demandRevisionId === main.acceptedDemandRevisionId

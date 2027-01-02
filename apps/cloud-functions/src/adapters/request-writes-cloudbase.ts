@@ -170,6 +170,7 @@ export function createCloudBaseRequestWritePorts<T extends CloudBaseF09Transacti
       ...(row.serviceFeeFen === undefined ? {} : { serviceFeeFen: row.serviceFeeFen }), ownerAccountId: row.ownerAccountId,
       applicationIds: [...row.applicationIds],
       ...(row.repairApplicationKeyVersion === undefined ? {} : { repairApplicationKeyVersion: row.repairApplicationKeyVersion }),
+      ...(row.errandApplicationKeyVersion === undefined ? {} : { errandApplicationKeyVersion: row.errandApplicationKeyVersion }),
       ...(row.activeRevisionId === undefined ? {} : { activeRevisionId: row.activeRevisionId, currentRoundId: row.currentRoundId }),
     }),
     appendApplicationId: async (tx, demand, applicationId) => {

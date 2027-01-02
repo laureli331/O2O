@@ -7,7 +7,7 @@ import {
 import type { SelectionSubmitPorts, SelectionTransaction } from './request-selection-cloudbase-submit';
 import { readCurrentRepairVersion } from '../../../../packages/shared/src/application/repair-request-version';
 import { createCloudBaseRepairVersionReadPorts, type RepairVersionCollections } from './repair-version-cloudbase';
-import { matchesRepairApplicationRevision } from '../../../../packages/shared/src/application/repair-application-version';
+import { matchesRepairApplicationRevision, errandRoundId, errandApplicationId } from '../../../../packages/shared/src/application/repair-application-version';
 import { sha256Utf8Hex } from './sha256-utf8';
 
 export const localTx02SelectionCollections = {
@@ -18,7 +18,7 @@ export const localTx02SelectionCollections = {
 const ownershipFields = { _id: true, ownerAccountId: true } as const;
 const demandFields = { ...ownershipFields, kind: true, status: true, round: true, version: true,
   timeVersion: true, serviceStartsAtEpochMs: true, serviceExpiresAtEpochMs: true, serviceFeeFen: true,
-  activeRevisionId: true, currentRoundId: true, repairApplicationKeyVersion: true } as const;
+  activeRevisionId: true, currentRoundId: true, repairApplicationKeyVersion: true, errandApplicationKeyVersion: true } as const;
 const applicationFields = { _id: true, objectId: true, round: true, applicantAccountId: true, status: true,
   acceptedDemandVersion: true, acceptedTimeVersion: true, acceptedServiceFeeFen: true,
   roundId: true, acceptedDemandRevisionId: true, activeRevisionId: true, version: true, rankAt: true } as const;
@@ -83,6 +83,40 @@ export function createLocalCloudBaseSelectionRecords(
           repairApplicationRevisionId: application.activeRevisionId, repairApplicationVersion: application.version };
       }
 
+      if (current.kind === 'errand') {
+        const row = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, demandFields);
+        const roster = await readCloudBaseTransactionDocument(transaction, demands, demand.objectId, { _id: true, applicationIds: true });
+        if (!Array.isArray(roster?.applicationIds) || !roster.applicationIds.includes(applicationId)
+          || new Set(roster.applicationIds).size !== roster.applicationIds.length) return null;
+        if (row?.errandApplicationKeyVersion === 1) {
+          if (roster.applicationIds.some((id: unknown) => typeof id !== 'string' || !/^errand_app_v1_[a-f0-9]{64}$/.test(id))
+            || !repairCollections?.applicationRevisions || !positiveInteger(application.version)
+            || typeof application.activeRevisionId !== 'string' || application.roundId !== errandRoundId(demand.objectId, current.round, sha256Utf8Hex)
+            || applicationId !== errandApplicationId(application.roundId, application.applicantAccountId, sha256Utf8Hex)
+            || application.acceptedDemandRevisionId !== demand.objectId) return null;
+          const revision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, application.activeRevisionId);
+          if (!matchesRepairApplicationRevision(application, revision, sha256Utf8Hex) || revision.action === 'withdraw'
+            || revision.priceVersion !== current.version) return null;
+          repairLinks = { repairRoundId: String(application.roundId), repairDemandRevisionId: demand.objectId,
+            repairApplicationRevisionId: application.activeRevisionId, repairApplicationVersion: application.version };
+        } else {
+          if (row?.errandApplicationKeyVersion !== undefined
+            || roster.applicationIds.some((id: unknown) => typeof id !== 'string' || id.startsWith('errand_app_v1_'))
+            || application.version !== undefined || application.activeRevisionId !== undefined) return null;
+          // Legacy operation-key records may contain duplicate active applications.
+          const actors = new Set<string>();
+          for (const id of roster.applicationIds) {
+            if (!identifier(id)) return null;
+            const legacy = await readCloudBaseTransactionDocument(transaction, applications, id, applicationFields);
+            if (!legacy || legacy.objectId !== demand.objectId || legacy.round !== current.round
+              || !identifier(legacy.applicantAccountId) || legacy.version !== undefined || legacy.activeRevisionId !== undefined) return null;
+            if (legacy.status === 'active') {
+              if (actors.has(legacy.applicantAccountId)) return null;
+              actors.add(legacy.applicantAccountId);
+            }
+          }
+        }
+      }
       const facts = {
         demandId: demand.objectId, applicationDemandId: demand.objectId, demandKind: current.kind,
         applicationId, applicationActorId: application.applicantAccountId, applicationIsActive: true,
@@ -109,6 +143,13 @@ export function createLocalCloudBaseSelectionRecords(
         || current.acceptedTimeVersion !== facts.applicationAcceptedTimeVersion
         || (facts.demandKind === 'errand' && (!isCnyFen(current.acceptedServiceFeeFen)
           || formatCnyFen(current.acceptedServiceFeeFen) !== facts.acceptedErrandFeeYuan))) return 0;
+      if (facts.demandKind === 'errand' && facts.repairApplicationVersion !== undefined) {
+        if (!repairCollections?.applicationRevisions || current.version !== facts.repairApplicationVersion
+          || current.activeRevisionId !== facts.repairApplicationRevisionId || current.roundId !== facts.repairRoundId) return 0;
+        const revision = await readCloudBaseTransactionDocument(transaction, repairCollections.applicationRevisions, String(current.activeRevisionId));
+        if (!matchesRepairApplicationRevision(current, revision, sha256Utf8Hex) || revision.action === 'withdraw'
+          || revision.priceVersion !== demand.version) return 0;
+      }
       if (facts.demandKind === 'repair') {
         if (!repairCollections?.applicationRevisions || !positiveInteger(current.version)
           || current.version !== facts.repairApplicationVersion || typeof current.activeRevisionId !== 'string'

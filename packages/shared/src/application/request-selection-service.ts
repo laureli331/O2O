@@ -124,7 +124,7 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     const facts = { ...current, trustedNowEpochMs };
     const { demandKind } = facts;
     if ((demandKind !== 'repair' && demandKind !== 'errand') || facts.applicationActorId === accountId
-      || (demandKind === 'repair' && !identifier(facts.repairApplicationRevisionId))
+      || ((demandKind === 'repair' || facts.repairApplicationVersion !== undefined) && !identifier(facts.repairApplicationRevisionId))
       || !matchesCurrentSelectionFacts(command, facts)) {
       return { kind: 'stale-or-invalid' } as const;
     }
@@ -133,7 +133,7 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
       objectId: command.objectId, round: demand.round, publisherAccountId: accountId,
       applicationId: facts.applicationId, applicantAccountId: facts.applicationActorId,
       commissionPolicyVersion: CURRENT_COMMISSION_POLICY.version, commissionTerms: CURRENT_COMMISSION_POLICY.terms[demandKind],
-      ...(demandKind === 'repair' && facts.repairRoundId && facts.repairDemandRevisionId && facts.repairApplicationRevisionId
+      ...((demandKind === 'repair' || demandKind === 'errand') && facts.repairRoundId && facts.repairDemandRevisionId && facts.repairApplicationRevisionId
         ? { roundId: facts.repairRoundId, demandRevisionId: facts.repairDemandRevisionId,
           applicationRevisionId: facts.repairApplicationRevisionId, applicationVersion: facts.repairApplicationVersion } : {}),
     };
@@ -150,7 +150,7 @@ export async function submitRequestSelection<T>(input: unknown, ports: RequestSe
     await ports.insertNotificationIntent(transaction, transactionId, trade, commitContext);
     await ports.insertOriginal(transaction, claimId, {
       accountId, objectId: command.objectId, requestId: command.requestId, digest, round: demand.round, transactionId,
-      ...(demandKind === 'repair' ? { applicationVersion: command.payload.applicationVersion,
+      ...(command.payload.applicationVersion !== undefined ? { applicationVersion: command.payload.applicationVersion,
         applicationRevisionId: command.payload.applicationRevisionId } : {}),
     });
     return { kind: 'selected', requestId: command.requestId, round: demand.round, transactionId } as const;
