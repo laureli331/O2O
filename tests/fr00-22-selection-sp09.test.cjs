@@ -6619,3 +6619,107 @@ test('FR00-136 compares original-key recovery and duplicate submission for repai
     });
   }
 });
+
+test('FR00-137 checks errand publisher fee, acceptance, advance and recovery through local entrypoints', async (t) => {
+  const f = fixture(t, 'errand');
+  f.setClock(Date.parse('2026-12-21T10:00:00+08:00'));
+  const publish = { protocolVersion: 1, requestId: '137-publish', objectId: '137-errand',
+    operation: 'errand.publish', operationKey: '137-publish', payload: { title: '社区服务', description: '请帮忙取送',
+      community: '幸福社区', taskType: '取送物品', serviceFeeYuan: '12.30', attachmentAssetIds: [],
+      pickupAddress: '测试取件处', deliveryAddress: '测试送达处', startDateTime: '2026-12-21T16:00', endDateTime: '2026-12-22T12:00' } };
+  const provider = { ...invocation, openId: 'provider' };
+  f.qualify('applicant');
+  f.seed(tables.controls, 'applicant', { accountId: 'applicant', revision: 0 });
+  async function lostWrite(command, caller) {
+    f.onCommit(() => { f.onCommit(undefined); return true; });
+    assert.deepEqual(await f.writeEntrypoint(command, caller), { status: 'unknown' });
+    const before = f.businessState();
+    const offset = f.calls.length;
+    const recovered = await f.writeQuery(command, caller);
+    assert.equal(recovered.kind, 'replayed');
+    assert.equal(f.calls.slice(offset).some(({ action }) => /database\.(modify|insert|delete)Document/.test(action)), false);
+    assert.deepEqual(f.businessState(), before);
+    const replay = await f.writeEntrypoint(command, caller);
+    assert.equal(replay.status, 'succeeded');
+    assert.equal(replay.result.resultId, recovered.result.resultId);
+    assert.deepEqual(f.businessState(), before);
+    return recovered.result.resultId;
+  }
+  await lostWrite(publish, invocation);
+  assert.equal(f.read(demands, publish.objectId).serviceFeeFen, 1230);
+  const apply = { protocolVersion: 1, requestId: '137-apply', objectId: publish.objectId, operation: 'errand.apply',
+    operationKey: '137-apply', expectedVersion: 1, payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30',
+      advanceTerms: { willingToAdvance: true, advanceLimitYuan: '50.00' } } };
+  const beforeInvalid = f.businessState();
+  for (const [payload, code] of [
+    [{ ...apply.payload, acceptedServiceFeeYuan: '12.31' }, 'write-failed'],
+    [{ ...apply.payload, acceptedServiceFeeYuan: '50.00' }, 'write-failed'],
+    [{ ...apply.payload, advanceTerms: { willingToAdvance: true, advanceLimitYuan: '0' } }, 'invalid-command'],
+    [{ ...apply.payload, serviceFeeYuan: '50.00' }, 'invalid-command'],
+  ]) {
+    const offset = f.calls.length;
+    assert.deepEqual(await f.writeEntrypoint({ ...apply, payload }, provider), { status: 'rejected', code });
+    assert.deepEqual(f.businessState(), beforeInvalid);
+    assert.equal(f.calls.slice(offset).some(({ name, action }) => name === applications && action === 'database.insertDocument'), false);
+  }
+  assert.equal((await f.writeEntrypoint(apply, invocation)).status, 'rejected');
+  const applicationId = await lostWrite(apply, provider);
+  assert.equal(f.read(applications, applicationId).acceptedServiceFeeFen, 1230);
+  const privateApplication = f.read('sp08_fr00_26_application_private_candidate', applicationId);
+  assert.deepEqual(privateApplication.advanceTerms, { willingToAdvance: true, advanceLimitFen: 5000 });
+  assert.equal(privateApplication.acceptedServiceFeeFen, 1230);
+  const afterApply = f.businessState();
+  assert.deepEqual(await f.writeQuery(apply, invocation), { kind: 'unknown' });
+  assert.deepEqual(await f.writeQuery({ ...apply, payload: { ...apply.payload, acceptedServiceFeeYuan: '12.31' } }, provider),
+    { kind: 'payload-mismatch' });
+  assert.deepEqual(await f.writeEntrypoint({ ...apply, payload: { ...apply.payload, acceptedServiceFeeYuan: '12.31' } }, provider),
+    { status: 'rejected', code: 'write-failed' });
+  assert.deepEqual(f.businessState(), afterApply);
+  const select = { protocolVersion: 1, requestId: '137-select', objectId: publish.objectId, operation: 'request.select',
+    operationKey: '137-select', expectedVersion: 1, payload: { applicationId, acceptedTimeVersion: 1 } };
+  const savedApplication = f.read(applications, applicationId);
+  const savedDemand = f.read(demands, publish.objectId);
+  f.seed(applications, applicationId, { ...savedApplication, acceptedServiceFeeFen: 1231 });
+  assert.equal((await f.entrypoints.submit(select, invocation)).code, 'stale-or-invalid');
+  f.seed(applications, applicationId, savedApplication);
+  f.seed(demands, publish.objectId, { ...savedDemand, serviceFeeFen: 1231 });
+  assert.equal((await f.entrypoints.submit(select, invocation)).code, 'stale-or-invalid');
+  f.seed(demands, publish.objectId, savedDemand);
+  assert.equal(f.all('sp08_selection_trades').length, 0);
+  assert.equal(f.all(grants).length, 0);
+  assert.deepEqual(await f.entrypoints.submit(select, provider), { status: 'rejected', requestId: select.requestId, code: 'forbidden' });
+  f.onCommit(() => { f.onCommit(undefined); return true; });
+  assert.deepEqual(await f.entrypoints.submit(select, invocation), { status: 'unknown', requestId: select.requestId });
+  const committed = f.businessState();
+  const offset = f.calls.length;
+  const selected = await f.entrypoints.query(select, invocation);
+  assert.equal(selected.status, 'succeeded');
+  assert.equal(f.read('sp08_selection_trades', selected.transactionId).applicationId, applicationId);
+  assert.equal(f.all('sp08_selection_trades').length, 1);
+  assert.equal(f.all('sp08_selection_receipts').length, 1);
+  assert.equal(f.all(grants).length, 3);
+  assert.equal(f.all(outbox).length, 2);
+  assert.equal((await f.entrypoints.query(select, provider)).code, 'forbidden');
+  assert.equal(f.calls.slice(offset).some(({ action }) => /database\.(modify|insert|delete)Document/.test(action)), false);
+  assert.deepEqual(await f.entrypoints.submit(select, invocation), selected);
+  assert.equal((await f.entrypoints.submit({ ...select, operationKey: '137-new-key' }, invocation)).status, 'rejected');
+  assert.deepEqual(f.businessState(), committed);
+  const trade = f.read('sp08_selection_trades', selected.transactionId);
+  assert.deepEqual(trade.commissionTerms, { rateBasisPoints: 300, capFen: null });
+  assert.equal(loaded.exports.calculateCommissionFen(f.read(applications, applicationId).acceptedServiceFeeFen, trade.commissionTerms), 37);
+  assert.equal(loaded.exports.calculateCommissionFen(1200, { rateBasisPoints: 1500, capFen: null }), 180);
+});
+
+test('FR00-137 records distinct-key active errand application behavior', async (t) => {
+  const f = fixture(t, 'errand');
+  const [selection] = await persistLocalJourney(f, 'errand');
+  const duplicate = { protocolVersion: 1, requestId: '137-second-apply', objectId: selection.objectId,
+    operation: 'errand.apply', operationKey: '137-second-apply', expectedVersion: 1,
+    payload: { acceptedTimeVersion: 1, acceptedServiceFeeYuan: '12.30', advanceTerms: { willingToAdvance: false } } };
+  const provider = { ...invocation, openId: 'provider' };
+  const result = await f.writeEntrypoint(duplicate, provider);
+  assert.equal(result.status, 'succeeded');
+  assert.notEqual(result.result.resultId, selection.payload.applicationId);
+  assert.equal(f.all(applications).filter(row => row.objectId === selection.objectId && row.applicantAccountId === 'applicant' && row.status === 'active').length, 2);
+  assert.equal((await f.writeQuery(duplicate, provider)).result.resultId, result.result.resultId);
+});
